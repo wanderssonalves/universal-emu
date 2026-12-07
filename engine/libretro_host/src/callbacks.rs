@@ -179,7 +179,45 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                 (*(data as *mut retro_log_callback)).log = log_callback;
                 true
             }
-            RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS | RETRO_ENVIRONMENT_SET_CONTROLLER_INFO => true,
+            RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS
+            | RETRO_ENVIRONMENT_SET_CONTROLLER_INFO
+            | RETRO_ENVIRONMENT_SET_ROTATION
+            | RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL
+            | RETRO_ENVIRONMENT_SET_VARIABLES
+            | RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME
+            | RETRO_ENVIRONMENT_SET_MEMORY_MAPS
+            | RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS => true,
+            RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE => {
+                if !data.is_null() {
+                    *(data as *mut bool) = false;
+                }
+                true
+            }
+            RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY | RETRO_ENVIRONMENT_GET_LIBRETRO_PATH => {
+                if data.is_null() {
+                    return false;
+                }
+                *(data as *mut *const c_char) = ctx.system_dir.as_ptr();
+                true
+            }
+            RETRO_ENVIRONMENT_GET_LANGUAGE => {
+                if !data.is_null() {
+                    *(data as *mut c_uint) = 0; // English default
+                }
+                true
+            }
+            RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE => {
+                if !data.is_null() {
+                    *(data as *mut c_uint) = 3; // Video + Audio enabled
+                }
+                true
+            }
+            RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION => {
+                if !data.is_null() {
+                    *(data as *mut c_uint) = 0;
+                }
+                true
+            }
             RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE => {
                 if data.is_null() {
                     return false;

@@ -6,6 +6,7 @@ use std::sync::{Arc, RwLock};
 
 use crate::audio::AudioRing;
 use crate::ffi_types::*;
+use crate::hw_render::{get_proc_address, GlOffscreen};
 use crate::video::{convert_to_rgba8888, FrameBuffer, PixelFormat};
 
 /// Estado da thread de emulação acessível pelos callbacks C do libretro.
@@ -20,6 +21,9 @@ pub struct CallbackContext {
     pub input_bitmasks: [u16; 4],
     /// Interface opcional de troca de disco registrada pelo core.
     pub disk_control: Option<retro_disk_control_interface>,
+    /// Contexto OpenGL offscreen + callbacks HW Render (para cores 3D).
+    pub hw_render: Option<retro_hw_render_callback>,
+    pub gl_ctx: Option<GlOffscreen>,
 }
 
 thread_local! {
@@ -115,6 +119,44 @@ pub fn current_fps() -> f64 {
             .filter(|&fps| fps > 1.0)
             .unwrap_or(60.0)
     })
+}
+
+pub unsafe extern "C" fn hw_get_current_framebuffer() -> usize {
+    ACTIVE_CTX.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .and_then(|c| c.gl_ctx.as_ref())
+            .map(|gl| gl.fbo as usize)
+            .unwrap_or(0)
+    })
+}
+
+pub fn notify_hw_context_reset() {
+    let reset_fn = ACTIVE_CTX.with(|cell| {
+        let mut borrow = cell.borrow_mut();
+        let ctx = borrow.as_mut()?;
+        if ctx.hw_render.is_some() && ctx.gl_ctx.is_none() {
+            let w = ctx.av_info.geometry.max_width.max(640);
+            let h = ctx.av_info.geometry.max_height.max(480);
+            ctx.gl_ctx = GlOffscreen::new(w, h);
+        }
+        ctx.hw_render.and_then(|hw| hw.context_reset)
+    });
+    if let Some(f) = reset_fn {
+        unsafe { f() };
+    }
+}
+
+pub fn notify_hw_context_destroy() {
+    let destroy_fn = ACTIVE_CTX.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .and_then(|c| c.hw_render)
+            .and_then(|hw| hw.context_destroy)
+    });
+    if let Some(f) = destroy_fn {
+        unsafe { f() };
+    }
 }
 
 pub unsafe extern "C" fn log_callback(level: c_uint, fmt: *const c_char) {
@@ -218,6 +260,33 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                 }
                 true
             }
+            RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER => {
+                if !data.is_null() {
+                    *(data as *mut c_uint) = RETRO_HW_CONTEXT_OPENGL;
+                }
+                true
+            }
+            RETRO_ENVIRONMENT_SET_HW_RENDER => {
+                if data.is_null() {
+                    return false;
+                }
+                let cb = &mut *(data as *mut retro_hw_render_callback);
+                match cb.context_type {
+                    RETRO_HW_CONTEXT_OPENGL
+                    | RETRO_HW_CONTEXT_OPENGL_CORE
+                    | RETRO_HW_CONTEXT_OPENGLES2
+                    | RETRO_HW_CONTEXT_OPENGLES3 => {
+                        cb.get_current_framebuffer = Some(hw_get_current_framebuffer);
+                        cb.get_proc_address = Some(get_proc_address);
+                        if ctx.gl_ctx.is_none() {
+                            ctx.gl_ctx = GlOffscreen::new(640, 480);
+                        }
+                        ctx.hw_render = Some(*cb);
+                        ctx.gl_ctx.is_some()
+                    }
+                    _ => false,
+                }
+            }
             RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE => {
                 if data.is_null() {
                     return false;
@@ -253,7 +322,35 @@ pub unsafe extern "C" fn video_refresh_callback(
     pitch: usize,
 ) {
     // Frame dupe: reutilizar último framebuffer válido.
-    if data.is_null() || width == 0 || height == 0 || pitch == 0 {
+    if data.is_null() || width == 0 || height == 0 {
+        return;
+    }
+
+    // HW Render (OpenGL FBO): lê os pixels renderizados na GPU direto para RGBA8888.
+    if data == RETRO_HW_FRAME_BUFFER_VALID {
+        ACTIVE_CTX.with(|cell| {
+            let mut borrow = cell.borrow_mut();
+            let Some(ctx) = borrow.as_mut() else {
+                return;
+            };
+            let flip_y = ctx
+                .hw_render
+                .map(|hw| hw.bottom_left_origin)
+                .unwrap_or(true);
+            if let Some(ref mut gl) = ctx.gl_ctx {
+                gl.ensure_size(width, height);
+                if let Ok(mut fb) = ctx.framebuffer.write() {
+                    fb.width = width;
+                    fb.height = height;
+                    fb.frame_id = fb.frame_id.wrapping_add(1);
+                    gl.read_rgba(width, height, flip_y, &mut fb.pixels_rgba);
+                };
+            }
+        });
+        return;
+    }
+
+    if pitch == 0 {
         return;
     }
 

@@ -18,8 +18,8 @@ use crate::audio::AudioRing;
 use crate::callbacks::{
     audio_sample_batch_callback, audio_sample_callback, clear_context, current_fps,
     environment_callback, input_poll_callback, input_state_callback, install_context,
-    set_audio_volume, set_system_av_info, swap_disc, update_input_bitmask, video_refresh_callback,
-    CallbackContext,
+    notify_hw_context_destroy, notify_hw_context_reset, set_audio_volume, set_system_av_info,
+    swap_disc, update_input_bitmask, video_refresh_callback, CallbackContext,
 };
 use crate::ffi_types::*;
 use crate::video::{FrameBuffer, PixelFormat};
@@ -206,6 +206,8 @@ fn run_core_thread(
             av_info: retro_system_av_info::default(),
             input_bitmasks: [0; 4],
             disk_control: None,
+            hw_render: None,
+            gl_ctx: None,
         });
 
         // 1. Registrar os 5 callbacks obrigatórios antes de retro_init()
@@ -248,6 +250,7 @@ fn run_core_thread(
         let mut av_info = retro_system_av_info::default();
         retro_get_system_av_info(&mut av_info);
         set_system_av_info(av_info);
+        notify_hw_context_reset();
 
         // Carregar SRAM existente (.srm)
         let sram_path = sram_path_for(&config.save_dir, &config.rom_path);
@@ -379,6 +382,7 @@ fn run_core_thread(
             let _ = std::fs::write(&sram_path, slice);
         }
 
+        notify_hw_context_destroy();
         retro_unload_game();
         retro_deinit();
     }

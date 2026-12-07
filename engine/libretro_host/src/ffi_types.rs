@@ -19,6 +19,7 @@ pub const RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: c_uint = 9;
 pub const RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: c_uint = 10;
 pub const RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS: c_uint = 11;
 pub const RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE: c_uint = 13;
+pub const RETRO_ENVIRONMENT_SET_HW_RENDER: c_uint = 14;
 pub const RETRO_ENVIRONMENT_GET_VARIABLE: c_uint = 15;
 pub const RETRO_ENVIRONMENT_SET_VARIABLES: c_uint = 16;
 pub const RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: c_uint = 17;
@@ -35,6 +36,36 @@ pub const RETRO_ENVIRONMENT_GET_LANGUAGE: c_uint = 39;
 pub const RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS: c_uint = 44;
 pub const RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE: c_uint = 47;
 pub const RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: c_uint = 52;
+pub const RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: c_uint = 56;
+
+// HW Render context types
+pub const RETRO_HW_CONTEXT_OPENGL: c_uint = 1;
+pub const RETRO_HW_CONTEXT_OPENGLES2: c_uint = 2;
+pub const RETRO_HW_CONTEXT_OPENGL_CORE: c_uint = 3;
+pub const RETRO_HW_CONTEXT_OPENGLES3: c_uint = 4;
+
+pub const RETRO_HW_FRAME_BUFFER_VALID: *const c_void = (-1isize) as *const c_void;
+
+pub type retro_hw_context_reset_t = unsafe extern "C" fn();
+pub type retro_hw_get_current_framebuffer_t = unsafe extern "C" fn() -> usize;
+pub type retro_hw_get_proc_address_t = unsafe extern "C" fn(sym: *const c_char) -> *const c_void;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct retro_hw_render_callback {
+    pub context_type: c_uint,
+    pub context_reset: Option<retro_hw_context_reset_t>,
+    pub get_current_framebuffer: Option<retro_hw_get_current_framebuffer_t>,
+    pub get_proc_address: Option<retro_hw_get_proc_address_t>,
+    pub depth: bool,
+    pub stencil: bool,
+    pub bottom_left_origin: bool,
+    pub version_major: c_uint,
+    pub version_minor: c_uint,
+    pub cache_context: bool,
+    pub context_destroy: Option<retro_hw_context_reset_t>,
+    pub debug_context: bool,
+}
 
 // Memory types
 pub const RETRO_MEMORY_SAVE_RAM: c_uint = 0;

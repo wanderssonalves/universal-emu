@@ -3,6 +3,7 @@
 pub mod audio;
 pub mod callbacks;
 pub mod ffi_types;
+pub mod hw_render;
 pub mod session;
 pub mod video;
 

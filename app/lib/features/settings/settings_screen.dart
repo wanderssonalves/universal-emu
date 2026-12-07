@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
 import '../../../core/widgets/status_badge.dart';
 import 'widgets/gamepad_diagram.dart';
+import 'widgets/ryujinx_controller_config.dart';
 
 enum BiosValidationStatus { valid, missing, invalid }
 
@@ -798,63 +799,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildControlsTab() {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-      children: [
-        GamepadDiagram(bindings: _bindings),
-        const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Remapeamento de Botões',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-            ),
-            FocusableButton(
-              onPressed: _restoreDefaultBindings,
-              backgroundColor: const Color(0xFF1F2737),
-              borderColor: AppColors.yellowAlert.withValues(alpha: 0.6),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.restore_rounded,
-                      size: 16, color: AppColors.yellowAlert),
-                  SizedBox(width: 6),
-                  Text('Restaurar Padrão'),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        for (final entry in _bindings.entries) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: AppTheme.neonCardDecoration(),
-            child: Row(
-              children: [
-                StatusBadge(label: entry.key, variant: BadgeVariant.info),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Text(
-                    entry.value,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                FocusableButton(
-                  onPressed: () => _editBinding(entry.key),
-                  backgroundColor: const Color(0xFF1F2737),
-                  borderColor: AppColors.border,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                  child: const Text('Editar'),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
-      ],
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+      child: RyujinxControllerConfig(
+        initialBindings: _bindings,
+        onSaveBindings: (updated) async {
+          setState(() => _bindings = updated);
+          await _saveSettings();
+        },
+      ),
     );
   }
 }

@@ -1,0 +1,891 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../core/theme/app_theme.dart';
+
+/// Tela de configuração de controle inspirada fielmente no layout 3-colunas do Ryujinx:
+/// Player/Profile/Input Device/Controller Type no topo, ombros/sticks/D-Pad/botões nas laterais,
+/// silhueta Pro Controller + círculos de zona morta dos analógicos + Trigger Threshold + Motion/Rumble/LED no centro.
+class RyujinxControllerConfig extends StatefulWidget {
+  final Map<String, String> initialBindings;
+  final ValueChanged<Map<String, String>> onSaveBindings;
+
+  const RyujinxControllerConfig({
+    super.key,
+    required this.initialBindings,
+    required this.onSaveBindings,
+  });
+
+  @override
+  State<RyujinxControllerConfig> createState() =>
+      _RyujinxControllerConfigState();
+}
+
+class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
+  String _player = 'Jogador 1';
+  String _profile = 'Padrão';
+  String _inputDevice = 'Teclado / Controle XInput (0)';
+  String _controllerType = 'Pro Controller';
+
+  late Map<String, String> _map;
+  String? _listeningKey;
+
+  // Left stick config
+  bool _lInvertX = false;
+  bool _lInvertY = false;
+  bool _lRotate90 = false;
+  double _lDeadzone = 0.10;
+  double _lRange = 1.00;
+
+  // Right stick config
+  bool _rInvertX = false;
+  bool _rInvertY = false;
+  bool _rRotate90 = false;
+  double _rDeadzone = 0.10;
+  double _rRange = 1.00;
+
+  // Center options
+  double _triggerThreshold = 0.50;
+  bool _motion = true;
+  bool _rumble = false;
+  bool _led = false;
+  bool _confirmReset = false;
+
+  static const Map<String, String> _defaults = {
+    'ZL': 'Left Trigger (Q)',
+    'L': 'Left Shoulder (Q)',
+    '-': 'Select (Shift)',
+    'ZR': 'Right Trigger (E)',
+    'R': 'Right Shoulder (E)',
+    '+': 'Start (Enter)',
+    'L Stick Button': 'L3',
+    'Left Stick': 'WASD / Left Stick',
+    'R Stick Button': 'R3',
+    'Right Stick': 'Right Stick',
+    'Up': 'Up / W',
+    'Down': 'Down / S',
+    'Left': 'Left / A',
+    'Right': 'Right / D',
+    'A': 'X / Botão A',
+    'B': 'Z / Botão B',
+    'X': 'V / Botão X',
+    'Y': 'C / Botão Y',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _map = Map<String, String>.from(_defaults)..addAll(widget.initialBindings);
+  }
+
+  Future<void> _captureBinding(String key) async {
+    setState(() => _listeningKey = key);
+    final focusNode = FocusNode();
+    final captured = await showDialog<String>(
+      context: context,
+      builder: (ctx) => KeyboardListener(
+        focusNode: focusNode,
+        autofocus: true,
+        onKeyEvent: (event) {
+          if (event is KeyDownEvent) {
+            final label = event.logicalKey.keyLabel.isNotEmpty
+                ? event.logicalKey.keyLabel.toUpperCase()
+                : event.logicalKey.debugName ?? 'KEY';
+            Navigator.of(ctx).pop(label);
+          }
+        },
+        child: AlertDialog(
+          backgroundColor: AppColors.bgSecondary,
+          title: Text('Mapear "$key"'),
+          content: const Text(
+            'Pressione qualquer tecla no teclado para atribuir a este botão...',
+            style: TextStyle(color: AppColors.textSecondary),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancelar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    focusNode.dispose();
+    if (mounted) {
+      setState(() {
+        _listeningKey = null;
+        if (captured != null && captured.isNotEmpty) {
+          _map[key] = captured;
+        }
+      });
+    }
+  }
+
+  void _resetAll() {
+    setState(() {
+      _map = Map<String, String>.from(_defaults);
+      _lInvertX = false;
+      _lInvertY = false;
+      _lRotate90 = false;
+      _lDeadzone = 0.10;
+      _lRange = 1.00;
+      _rInvertX = false;
+      _rInvertY = false;
+      _rRotate90 = false;
+      _rDeadzone = 0.10;
+      _rRange = 1.00;
+      _triggerThreshold = 0.50;
+      _motion = true;
+      _rumble = false;
+      _led = false;
+      _confirmReset = false;
+    });
+    widget.onSaveBindings(Map<String, String>.from(_map));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text('Configurações de controle restauradas para o padrão.'),
+      ),
+    );
+  }
+
+  void _applyAndSave() {
+    widget.onSaveBindings(Map<String, String>.from(_map));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text('Mapeamento de controle salvo com sucesso!'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isWide = MediaQuery.sizeOf(context).width >= 960;
+
+    return Column(
+      children: [
+        // Top header bar (Player, Profile, Input Device, Controller Type)
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: AppTheme.neonCardDecoration(radius: 10),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  const SizedBox(
+                    width: 82,
+                    child: Text('Jogador',
+                        style: TextStyle(
+                            fontSize: 12, color: AppColors.textSecondary)),
+                  ),
+                  Expanded(
+                    child: _dropdown(
+                      value: _player,
+                      items: const [
+                        'Jogador 1',
+                        'Jogador 2',
+                        'Jogador 3',
+                        'Jogador 4'
+                      ],
+                      onChanged: (v) => setState(() => _player = v),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  const SizedBox(
+                    width: 64,
+                    child: Text('Perfil',
+                        style: TextStyle(
+                            fontSize: 12, color: AppColors.textSecondary)),
+                  ),
+                  Expanded(
+                    child: _dropdown(
+                      value: _profile,
+                      items: const ['Padrão', 'Portátil', 'Arcade'],
+                      onChanged: (v) => setState(() => _profile = v),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _squareIconBtn(Icons.save_outlined, 'Salvar perfil', _applyAndSave),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const SizedBox(
+                    width: 82,
+                    child: Text('Dispositivo',
+                        style: TextStyle(
+                            fontSize: 12, color: AppColors.textSecondary)),
+                  ),
+                  Expanded(
+                    child: _dropdown(
+                      value: _inputDevice,
+                      items: const [
+                        'Teclado / Controle XInput (0)',
+                        'PS4 / DualSense Controller (0)',
+                        'Xbox Series Controller (0)',
+                        'Somente Teclado',
+                      ],
+                      onChanged: (v) => setState(() => _inputDevice = v),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _squareIconBtn(Icons.refresh_rounded, 'Atualizar dispositivos', () {}),
+                  const SizedBox(width: 16),
+                  const SizedBox(
+                    width: 64,
+                    child: Text('Tipo',
+                        style: TextStyle(
+                            fontSize: 12, color: AppColors.textSecondary)),
+                  ),
+                  Expanded(
+                    child: _dropdown(
+                      value: _controllerType,
+                      items: const [
+                        'Pro Controller',
+                        'Gamepad Clássico',
+                        'Portátil (GBA/PSP)',
+                      ],
+                      onChanged: (v) => setState(() => _controllerType = v),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // 3-Column Ryujinx Body
+        if (isWide)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 26, child: _buildLeftColumn()),
+              const SizedBox(width: 12),
+              Expanded(flex: 48, child: _buildCenterColumn()),
+              const SizedBox(width: 12),
+              Expanded(flex: 26, child: _buildRightColumn()),
+            ],
+          )
+        else
+          Column(
+            children: [
+              _buildCenterColumn(),
+              const SizedBox(height: 12),
+              _buildLeftColumn(),
+              const SizedBox(height: 12),
+              _buildRightColumn(),
+            ],
+          ),
+
+        const SizedBox(height: 14),
+
+        // Bottom Bar (Reset Settings + Checkbox | Aplicar / Salvar)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: AppTheme.neonCardDecoration(radius: 10),
+          child: Row(
+            children: [
+              OutlinedButton(
+                onPressed: _confirmReset ? _resetAll : null,
+                child: const Text('Resetar Ajustes'),
+              ),
+              const SizedBox(width: 10),
+              Checkbox(
+                value: _confirmReset,
+                activeColor: AppColors.bluePrimary,
+                onChanged: (v) => setState(() => _confirmReset = v ?? false),
+              ),
+              const Expanded(
+                child: Text(
+                  'Quero resetar minhas configurações.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.bluePrimary,
+                ),
+                onPressed: _applyAndSave,
+                child: const Text('Aplicar & Salvar'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLeftColumn() {
+    return Column(
+      children: [
+        _sectionCard(
+          child: Column(
+            children: [
+              _bindRow('ZL', _map['ZL'] ?? 'Left Trigger'),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(child: _bindRow('L', _map['L'] ?? 'L')),
+                  const SizedBox(width: 6),
+                  Expanded(child: _bindRow('-', _map['-'] ?? 'Select')),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        _sectionCard(
+          title: 'Analógico Esquerdo',
+          child: Column(
+            children: [
+              _bindRow('Botão', _map['L Stick Button'] ?? 'L3', keyName: 'L Stick Button'),
+              const SizedBox(height: 6),
+              _bindRow('Stick', _map['Left Stick'] ?? 'Left Stick', keyName: 'Left Stick'),
+              const Divider(height: 18),
+              _checkRow('Inverter Eixo X', _lInvertX, (v) => setState(() => _lInvertX = v)),
+              _checkRow('Inverter Eixo Y', _lInvertY, (v) => setState(() => _lInvertY = v)),
+              _checkRow('Girar 90° Horário', _lRotate90, (v) => setState(() => _lRotate90 = v)),
+              const Divider(height: 16),
+              _sliderRow('Zona Morta', _lDeadzone, 0.0, 0.5, (v) => setState(() => _lDeadzone = v)),
+              _sliderRow('Alcance', _lRange, 0.5, 1.5, (v) => setState(() => _lRange = v)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        _sectionCard(
+          title: 'Direcional (D-Pad)',
+          child: Column(
+            children: [
+              _bindRow('Cima', _map['Up'] ?? 'Up', keyName: 'Up'),
+              const SizedBox(height: 6),
+              _bindRow('Baixo', _map['Down'] ?? 'Down', keyName: 'Down'),
+              const SizedBox(height: 6),
+              _bindRow('Esquerda', _map['Left'] ?? 'Left', keyName: 'Left'),
+              const SizedBox(height: 6),
+              _bindRow('Direita', _map['Right'] ?? 'Right', keyName: 'Right'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCenterColumn() {
+    return Column(
+      children: [
+        _sectionCard(
+          child: Column(
+            children: [
+              SizedBox(
+                height: 250,
+                width: double.infinity,
+                child: CustomPaint(
+                  painter: _ProControllerPainter(
+                    highlightedButton: _listeningKey,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              // Two analog stick deadzone/range visualizers (just like Ryujinx!)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  _stickVisualizer(_lDeadzone, 'L'),
+                  const SizedBox(width: 28),
+                  _stickVisualizer(_rDeadzone, 'R'),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        _sectionCard(
+          title: 'Limite de Gatilho (Trigger Threshold)',
+          child: _sliderRow(
+            '',
+            _triggerThreshold,
+            0.05,
+            0.95,
+            (v) => setState(() => _triggerThreshold = v),
+          ),
+        ),
+        const SizedBox(height: 10),
+        _sectionCard(
+          child: Row(
+            children: [
+              Expanded(
+                child: _featureToggle('Motion', _motion, (v) => setState(() => _motion = v)),
+              ),
+              Container(width: 1, height: 48, color: AppColors.borderSubtle),
+              Expanded(
+                child: _featureToggle('Rumble', _rumble, (v) => setState(() => _rumble = v)),
+              ),
+              Container(width: 1, height: 48, color: AppColors.borderSubtle),
+              Expanded(
+                child: _featureToggle('LED', _led, (v) => setState(() => _led = v)),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRightColumn() {
+    return Column(
+      children: [
+        _sectionCard(
+          child: Column(
+            children: [
+              _bindRow('ZR', _map['ZR'] ?? 'Right Trigger'),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(child: _bindRow('+', _map['+'] ?? 'Start')),
+                  const SizedBox(width: 6),
+                  Expanded(child: _bindRow('R', _map['R'] ?? 'R')),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        _sectionCard(
+          title: 'Botões',
+          child: Column(
+            children: [
+              _bindRow('A', _map['A'] ?? 'A'),
+              const SizedBox(height: 6),
+              _bindRow('B', _map['B'] ?? 'B'),
+              const SizedBox(height: 6),
+              _bindRow('X', _map['X'] ?? 'X'),
+              const SizedBox(height: 6),
+              _bindRow('Y', _map['Y'] ?? 'Y'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        _sectionCard(
+          title: 'Analógico Direito',
+          child: Column(
+            children: [
+              _bindRow('Botão', _map['R Stick Button'] ?? 'R3', keyName: 'R Stick Button'),
+              const SizedBox(height: 6),
+              _bindRow('Stick', _map['Right Stick'] ?? 'Right Stick', keyName: 'Right Stick'),
+              const Divider(height: 18),
+              _checkRow('Inverter Eixo X', _rInvertX, (v) => setState(() => _rInvertX = v)),
+              _checkRow('Inverter Eixo Y', _rInvertY, (v) => setState(() => _rInvertY = v)),
+              _checkRow('Girar 90° Horário', _rRotate90, (v) => setState(() => _rRotate90 = v)),
+              const Divider(height: 16),
+              _sliderRow('Zona Morta', _rDeadzone, 0.0, 0.5, (v) => setState(() => _rDeadzone = v)),
+              _sliderRow('Alcance', _rRange, 0.5, 1.5, (v) => setState(() => _rRange = v)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _sectionCard({String? title, required Widget child}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: AppTheme.neonCardDecoration(radius: 10),
+      child: Column(
+        children: [
+          if (title != null) ...[
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          child,
+        ],
+      ),
+    );
+  }
+
+  Widget _bindRow(String label, String value, {String? keyName}) {
+    final k = keyName ?? label;
+    final active = _listeningKey == k;
+    return Row(
+      children: [
+        SizedBox(
+          width: 58,
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+          ),
+        ),
+        Expanded(
+          child: GestureDetector(
+            onTap: () => _captureBinding(k),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: active
+                      ? AppColors.bluePrimary.withValues(alpha: 0.25)
+                      : AppColors.bgSecondary,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: active ? AppColors.blueAccent : AppColors.border,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  active ? '...' : value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _checkRow(String label, bool val, ValueChanged<bool> onChanged) {
+    return SizedBox(
+      height: 28,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 24,
+            height: 24,
+            child: Checkbox(
+              value: val,
+              activeColor: AppColors.bluePrimary,
+              onChanged: (v) => onChanged(v ?? false),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sliderRow(
+    String label,
+    double value,
+    double min,
+    double max,
+    ValueChanged<double> onChanged,
+  ) {
+    return Column(
+      children: [
+        if (label.isNotEmpty)
+          Text(label,
+              style:
+                  const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+        Row(
+          children: [
+            Expanded(
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 3,
+                  thumbShape:
+                      const RoundSliderThumbShape(enabledThumbRadius: 6),
+                ),
+                child: Slider(
+                  value: value.clamp(min, max),
+                  min: min,
+                  max: max,
+                  activeColor: AppColors.bluePrimary,
+                  onChanged: onChanged,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 34,
+              child: Text(
+                value.toStringAsFixed(2).replaceAll('.', ','),
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontFamily: 'Consolas',
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _stickVisualizer(double deadzone, String label) {
+    return Container(
+      width: 78,
+      height: 78,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: AppColors.bgSecondary,
+        border: Border.all(color: AppColors.border, width: 1.4),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: 78 * deadzone.clamp(0.08, 0.9),
+            height: 78 * deadzone.clamp(0.08, 0.9),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: AppColors.blueAccent.withValues(alpha: 0.45),
+              ),
+            ),
+          ),
+          Container(
+            width: 6,
+            height: 6,
+            decoration: const BoxDecoration(
+              color: Color(0xFFF59E0B),
+              shape: BoxShape.circle,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _featureToggle(String label, bool val, ValueChanged<bool> onChanged) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: Checkbox(
+                value: val,
+                activeColor: AppColors.bluePrimary,
+                onChanged: (v) => onChanged(v ?? false),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(label,
+                style: const TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.w600)),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: AppColors.bgSecondary,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: const Icon(Icons.settings,
+              size: 14, color: AppColors.textSecondary),
+        ),
+      ],
+    );
+  }
+
+  Widget _dropdown({
+    required String value,
+    required List<String> items,
+    required ValueChanged<String> onChanged,
+  }) {
+    return Container(
+      height: 34,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: AppColors.bgSecondary,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: value,
+          isExpanded: true,
+          dropdownColor: AppColors.bgSecondary,
+          style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary),
+          items: items
+              .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+              .toList(),
+          onChanged: (v) {
+            if (v != null) onChanged(v);
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _squareIconBtn(IconData icon, String tooltip, VoidCallback onTap) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: AppColors.bgSecondary,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Icon(icon, size: 17, color: AppColors.textSecondary),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProControllerPainter extends CustomPainter {
+  final String? highlightedButton;
+
+  _ProControllerPainter({this.highlightedButton});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final cy = size.height / 2 + 6;
+    final w = size.width * 0.72;
+    final h = size.height * 0.78;
+
+    // Shoulders L / R
+    final shoulderPaint = Paint()..color = const Color(0xFF28303E);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+            center: Offset(cx - w * 0.28, cy - h * 0.42),
+            width: w * 0.28,
+            height: h * 0.14),
+        const Radius.circular(14),
+      ),
+      shoulderPaint,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+            center: Offset(cx + w * 0.28, cy - h * 0.42),
+            width: w * 0.28,
+            height: h * 0.14),
+        const Radius.circular(14),
+      ),
+      shoulderPaint,
+    );
+
+    // Grips
+    final gripPaint = Paint()..color = const Color(0xFF1A202C);
+    final leftGrip = Path()
+      ..moveTo(cx - w * 0.44, cy - h * 0.18)
+      ..quadraticBezierTo(cx - w * 0.54, cy + h * 0.28, cx - w * 0.44, cy + h * 0.46)
+      ..quadraticBezierTo(cx - w * 0.34, cy + h * 0.54, cx - w * 0.24, cy + h * 0.32)
+      ..lineTo(cx - w * 0.18, cy + h * 0.10)
+      ..close();
+    final rightGrip = Path()
+      ..moveTo(cx + w * 0.44, cy - h * 0.18)
+      ..quadraticBezierTo(cx + w * 0.54, cy + h * 0.28, cx + w * 0.44, cy + h * 0.46)
+      ..quadraticBezierTo(cx + w * 0.34, cy + h * 0.54, cx + w * 0.24, cy + h * 0.32)
+      ..lineTo(cx + w * 0.18, cy + h * 0.10)
+      ..close();
+    canvas.drawPath(leftGrip, gripPaint);
+    canvas.drawPath(rightGrip, gripPaint);
+
+    // Center Pro Controller body
+    final body = Path()
+      ..moveTo(cx - w * 0.36, cy - h * 0.38)
+      ..quadraticBezierTo(cx, cy - h * 0.44, cx + w * 0.36, cy - h * 0.38)
+      ..quadraticBezierTo(cx + w * 0.48, cy - h * 0.26, cx + w * 0.42, cy + h * 0.14)
+      ..quadraticBezierTo(cx + w * 0.30, cy + h * 0.24, cx, cy + h * 0.22)
+      ..quadraticBezierTo(cx - w * 0.30, cy + h * 0.24, cx - w * 0.42, cy + h * 0.14)
+      ..quadraticBezierTo(cx - w * 0.48, cy - h * 0.26, cx - w * 0.36, cy - h * 0.38)
+      ..close();
+    canvas.drawPath(body, Paint()..color = const Color(0xFF0E121A));
+
+    // Left stick & Right stick (Pro Controller asymmetric layout)
+    final stickFill = Paint()..color = const Color(0xFF333B4A);
+    final stickRing = Paint()
+      ..color = Colors.white54
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+
+    final lStick = Offset(cx - w * 0.28, cy - h * 0.14);
+    final rStick = Offset(cx + w * 0.12, cy + h * 0.04);
+    for (final pt in [lStick, rStick]) {
+      canvas.drawCircle(pt, h * 0.105, stickFill);
+      canvas.drawCircle(pt, h * 0.105, stickRing);
+    }
+
+    // D-Pad
+    final dpad = Offset(cx - w * 0.14, cy + h * 0.05);
+    final dpadPaint = Paint()..color = const Color(0xFF3B4354);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: dpad, width: h * 0.24, height: h * 0.08),
+        const Radius.circular(3),
+      ),
+      dpadPaint,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: dpad, width: h * 0.08, height: h * 0.24),
+        const Radius.circular(3),
+      ),
+      dpadPaint,
+    );
+
+    // Center small buttons (-, +, Capture, Home)
+    final smallPaint = Paint()..color = const Color(0xFF454E60);
+    canvas.drawCircle(Offset(cx - w * 0.12, cy - h * 0.24), h * 0.032, smallPaint);
+    canvas.drawCircle(Offset(cx + w * 0.12, cy - h * 0.24), h * 0.032, smallPaint);
+    canvas.drawRect(
+      Rect.fromCenter(
+          center: Offset(cx - w * 0.06, cy - h * 0.12),
+          width: h * 0.06,
+          height: h * 0.06),
+      smallPaint,
+    );
+    canvas.drawCircle(Offset(cx + w * 0.08, cy - h * 0.12), h * 0.038, smallPaint);
+
+    // ABXY buttons
+    final btnR = h * 0.058;
+    final abxy = Offset(cx + w * 0.28, cy - h * 0.14);
+    final d = h * 0.11;
+    Paint btnPaint(String name) => Paint()
+      ..color = highlightedButton == name
+          ? AppColors.blueAccent
+          : const Color(0xFF3B4354);
+
+    canvas.drawCircle(abxy.translate(0, -d), btnR, btnPaint('X'));
+    canvas.drawCircle(abxy.translate(d, 0), btnR, btnPaint('A'));
+    canvas.drawCircle(abxy.translate(0, d), btnR, btnPaint('B'));
+    canvas.drawCircle(abxy.translate(-d, 0), btnR, btnPaint('Y'));
+  }
+
+  @override
+  bool shouldRepaint(covariant _ProControllerPainter oldDelegate) =>
+      oldDelegate.highlightedButton != highlightedButton;
+}

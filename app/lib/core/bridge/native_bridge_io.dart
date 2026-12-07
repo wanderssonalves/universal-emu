@@ -97,6 +97,19 @@ typedef _EmuFetchCoverDart = int Function(
   int outCap,
 );
 
+typedef _EmuPollUiSticksNative = Int32 Function(
+  Pointer<Float> lx,
+  Pointer<Float> ly,
+  Pointer<Float> rx,
+  Pointer<Float> ry,
+);
+typedef _EmuPollUiSticksDart = int Function(
+  Pointer<Float> lx,
+  Pointer<Float> ly,
+  Pointer<Float> rx,
+  Pointer<Float> ry,
+);
+
 /// Ponte FFI nativa (`dart:ffi`) para carregar `bridge.dll` (Windows) ou `libbridge.so` (Android).
 class NativeBridge {
   NativeBridge._();
@@ -128,6 +141,8 @@ class NativeBridge {
   _EmuTwoStrIntDart? _validateBios;
   _EmuTwoStrIntDart? _launchStandalone;
   _EmuPollGamepadDart? _pollUiGamepad;
+  _EmuPollUiSticksDart? _pollUiSticks;
+  Pointer<Float>? _stickBuf;
 
   String get dataRootDir {
     final base = Platform.environment['LOCALAPPDATA'] ??
@@ -224,10 +239,13 @@ class NativeBridge {
             .lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_launch_standalone');
         _pollUiGamepad = lib
             .lookupFunction<_EmuPollGamepadNative, _EmuPollGamepadDart>('emu_poll_ui_gamepad');
+        _pollUiSticks = lib
+            .lookupFunction<_EmuPollUiSticksNative, _EmuPollUiSticksDart>('emu_poll_ui_sticks');
 
         _frameBuf = calloc<Uint8>(_frameBufCap);
         _outW = calloc<Uint32>(1);
         _outH = calloc<Uint32>(1);
+        _stickBuf = calloc<Float>(4);
       }
     } catch (_) {
       _lib = null;
@@ -420,6 +438,16 @@ class NativeBridge {
   int pollUiGamepad() {
     _ensureLoaded();
     return _pollUiGamepad?.call() ?? 0;
+  }
+
+  (double lx, double ly, double rx, double ry) pollUiSticks() {
+    _ensureLoaded();
+    final fn = _pollUiSticks;
+    final buf = _stickBuf;
+    if (fn == null || buf == null) return (0.0, 0.0, 0.0, 0.0);
+    final ok = fn(buf, buf + 1, buf + 2, buf + 3);
+    if (ok == 0) return (0.0, 0.0, 0.0, 0.0);
+    return (buf[0], buf[1], buf[2], buf[3]);
   }
 
   void setVolume(double volume) {

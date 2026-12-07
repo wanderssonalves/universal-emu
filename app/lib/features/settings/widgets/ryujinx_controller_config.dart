@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/bridge/native_bridge.dart';
 import '../../../core/theme/app_theme.dart';
 
 /// Tela de configuração de controle inspirada fielmente no layout 3-colunas do Ryujinx:
@@ -29,6 +32,12 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
 
   late Map<String, String> _map;
   String? _listeningKey;
+  Timer? _liveTimer;
+  int _liveMask = 0;
+  double _liveLx = 0.0;
+  double _liveLy = 0.0;
+  double _liveRx = 0.0;
+  double _liveRy = 0.0;
 
   // Left stick config
   bool _lInvertX = false;
@@ -76,6 +85,30 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
   void initState() {
     super.initState();
     _map = Map<String, String>.from(_defaults)..addAll(widget.initialBindings);
+    _liveTimer = Timer.periodic(const Duration(milliseconds: 33), (_) {
+      if (!mounted) return;
+      final mask = NativeBridge.instance.pollUiGamepad();
+      final (lx, ly, rx, ry) = NativeBridge.instance.pollUiSticks();
+      if (mask != _liveMask ||
+          (lx - _liveLx).abs() > 0.02 ||
+          (ly - _liveLy).abs() > 0.02 ||
+          (rx - _liveRx).abs() > 0.02 ||
+          (ry - _liveRy).abs() > 0.02) {
+        setState(() {
+          _liveMask = mask;
+          _liveLx = lx;
+          _liveLy = ly;
+          _liveRx = rx;
+          _liveRy = ry;
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _liveTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _captureBinding(String key) async {
@@ -389,13 +422,13 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
                 ),
               ),
               const SizedBox(height: 10),
-              // Two analog stick deadzone/range visualizers (just like Ryujinx!)
+              // Two analog stick deadzone/range visualizers (live movement!)
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  _stickVisualizer(_lDeadzone, 'L'),
+                  _stickVisualizer(_lDeadzone, 'L', _liveLx, _liveLy),
                   const SizedBox(width: 28),
-                  _stickVisualizer(_rDeadzone, 'R'),
+                  _stickVisualizer(_rDeadzone, 'R', _liveRx, _liveRy),
                 ],
               ),
               const SizedBox(height: 8),
@@ -639,7 +672,9 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
     );
   }
 
-  Widget _stickVisualizer(double deadzone, String label) {
+  Widget _stickVisualizer(double deadzone, String label, double x, double y) {
+    final dx = (x * 32).clamp(-32.0, 32.0);
+    final dy = (y * 32).clamp(-32.0, 32.0);
     return Container(
       width: 78,
       height: 78,
@@ -661,12 +696,15 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
               ),
             ),
           ),
-          Container(
-            width: 6,
-            height: 6,
-            decoration: const BoxDecoration(
-              color: Color(0xFFF59E0B),
-              shape: BoxShape.circle,
+          Transform.translate(
+            offset: Offset(dx, dy),
+            child: Container(
+              width: 7,
+              height: 7,
+              decoration: const BoxDecoration(
+                color: Color(0xFFF59E0B),
+                shape: BoxShape.circle,
+              ),
             ),
           ),
         ],

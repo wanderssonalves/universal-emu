@@ -360,7 +360,13 @@ fn run_core_thread(
                     pad_masks[idx] = m;
                 }
                 for port in 0..4 {
-                    update_input_bitmask(port, keyboard_bitmasks[port] | pad_masks[port]);
+                    let wm = crate::winmm_pad::poll_winmm_pad(port as u32);
+                    update_input_bitmask(port, keyboard_bitmasks[port] | pad_masks[port] | wm.bitmask);
+                }
+            } else {
+                for port in 0..4 {
+                    let wm = crate::winmm_pad::poll_winmm_pad(port as u32);
+                    update_input_bitmask(port, keyboard_bitmasks[port] | wm.bitmask);
                 }
             }
 

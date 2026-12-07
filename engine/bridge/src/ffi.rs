@@ -246,7 +246,13 @@ pub extern "C" fn emu_poll_ui_gamepad() -> u32 {
     while g.next_event().is_some() {}
 
     if !g.gamepads().any(|(_, gp)| gp.is_connected()) {
-        return 0;
+        // Fallback nativo WinMM (PS4 DualShock 4, PS5 DualSense, Switch Pro, DirectInput/USB)
+        let wm = libretro_host::winmm_pad::poll_winmm_pad(0);
+        return if wm.connected {
+            (wm.bitmask as u32) | (1u32 << 31)
+        } else {
+            0
+        };
     }
 
     let mut mask: u32 = 1 << 31;
@@ -293,4 +299,30 @@ pub extern "C" fn emu_poll_ui_gamepad() -> u32 {
     }
 
     mask
+}
+
+/// Retorna a posição atual dos analógicos (`lx, ly, rx, ry` em -1.0..1.0) para visualização ao vivo.
+#[no_mangle]
+pub unsafe extern "C" fn emu_poll_ui_sticks(
+    out_lx: *mut f32,
+    out_ly: *mut f32,
+    out_rx: *mut f32,
+    out_ry: *mut f32,
+) -> i32 {
+    if out_lx.is_null() || out_ly.is_null() || out_rx.is_null() || out_ry.is_null() {
+        return 0;
+    }
+    let wm = libretro_host::winmm_pad::poll_winmm_pad(0);
+    if wm.connected {
+        *out_lx = wm.lx;
+        *out_ly = wm.ly;
+        *out_rx = wm.rx;
+        *out_ry = wm.ry;
+        return 1;
+    }
+    *out_lx = 0.0;
+    *out_ly = 0.0;
+    *out_rx = 0.0;
+    *out_ry = 0.0;
+    0
 }

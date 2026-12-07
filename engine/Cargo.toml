@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "libretro_host",
+    "core_manager",
+    "library",
+    "bridge",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+crc32fast = "1.4"
+crossbeam-channel = "0.5"
+hex = "0.4"
+libloading = "0.8"
+log = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls"] }
+ringbuf = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha1 = "0.10"
+thiserror = "2.0"
+zip = { version = "2", default-features = false, features = ["deflate"] }

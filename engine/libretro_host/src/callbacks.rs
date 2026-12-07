@@ -1,0 +1,282 @@
+//! Callbacks C-ABI do libretro encapsulados com segurança de memória.
+
+use std::cell::RefCell;
+use std::ffi::{c_char, c_uint, c_void, CStr, CString};
+use std::sync::{Arc, RwLock};
+
+use crate::audio::AudioRing;
+use crate::ffi_types::*;
+use crate::video::{convert_to_rgba8888, FrameBuffer, PixelFormat};
+
+/// Estado da thread de emulação acessível pelos callbacks C do libretro.
+pub struct CallbackContext {
+    pub pixel_format: PixelFormat,
+    pub system_dir: CString,
+    pub save_dir: CString,
+    pub framebuffer: Arc<RwLock<FrameBuffer>>,
+    pub audio: AudioRing,
+    pub av_info: retro_system_av_info,
+    /// Bitmask de entrada por porta (até 4 jogadores).
+    pub input_bitmasks: [u16; 4],
+    /// Interface opcional de troca de disco registrada pelo core.
+    pub disk_control: Option<retro_disk_control_interface>,
+}
+
+thread_local! {
+    static ACTIVE_CTX: RefCell<Option<CallbackContext>> = const { RefCell::new(None) };
+}
+
+pub fn install_context(ctx: CallbackContext) {
+    ACTIVE_CTX.with(|cell| {
+        *cell.borrow_mut() = Some(ctx);
+    });
+}
+
+pub fn clear_context() {
+    ACTIVE_CTX.with(|cell| {
+        *cell.borrow_mut() = None;
+    });
+}
+
+pub fn update_input_bitmask(port: usize, bitmask: u16) {
+    if port < 4 {
+        ACTIVE_CTX.with(|cell| {
+            if let Some(ctx) = cell.borrow_mut().as_mut() {
+                ctx.input_bitmasks[port] = bitmask;
+            }
+        });
+    }
+}
+
+pub fn set_audio_volume(volume: f32) {
+    ACTIVE_CTX.with(|cell| {
+        if let Some(ctx) = cell.borrow_mut().as_mut() {
+            ctx.audio.set_volume(volume);
+        }
+    });
+}
+
+/// Executa a sequência padrão libretro de troca de disco (ejetar -> selecionar índice -> fechar).
+pub fn swap_disc(index: u32) -> bool {
+    let iface = ACTIVE_CTX.with(|cell| cell.borrow().as_ref().and_then(|c| c.disk_control));
+    let Some(dc) = iface else {
+        log::warn!("[libretro_host] Core não registrou interface de troca de disco");
+        return false;
+    };
+
+    unsafe {
+        if let Some(get_num) = dc.get_num_images {
+            let num = get_num();
+            if index >= num {
+                log::warn!(
+                    "[libretro_host] Índice de disco inválido: {} (total: {})",
+                    index,
+                    num
+                );
+                return false;
+            }
+        }
+
+        if let Some(set_eject) = dc.set_eject_state {
+            if !set_eject(true) {
+                log::warn!("[libretro_host] Falha ao ejetar disco atual");
+                return false;
+            }
+        }
+
+        let swapped = if let Some(set_idx) = dc.set_image_index {
+            set_idx(index as c_uint)
+        } else {
+            false
+        };
+
+        if let Some(set_eject) = dc.set_eject_state {
+            let _ = set_eject(false);
+        }
+
+        swapped
+    }
+}
+
+pub fn current_fps() -> f64 {
+    ACTIVE_CTX.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .map(|c| c.av_info.timing.fps)
+            .filter(|&fps| fps > 1.0)
+            .unwrap_or(60.0)
+    })
+}
+
+pub unsafe extern "C" fn log_callback(level: c_uint, fmt: *const c_char) {
+    if fmt.is_null() {
+        return;
+    }
+    if let Ok(msg) = CStr::from_ptr(fmt).to_str() {
+        match level {
+            RETRO_LOG_DEBUG => log::debug!("[core] {}", msg.trim_end()),
+            RETRO_LOG_INFO => log::info!("[core] {}", msg.trim_end()),
+            RETRO_LOG_WARN => log::warn!("[core] {}", msg.trim_end()),
+            _ => log::error!("[core] {}", msg.trim_end()),
+        }
+    }
+}
+
+pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) -> bool {
+    ACTIVE_CTX.with(|cell| {
+        let mut borrow = cell.borrow_mut();
+        let Some(ctx) = borrow.as_mut() else {
+            return false;
+        };
+
+        match cmd {
+            RETRO_ENVIRONMENT_GET_CAN_DUPE => {
+                if data.is_null() {
+                    return false;
+                }
+                *(data as *mut bool) = true;
+                true
+            }
+            RETRO_ENVIRONMENT_SET_PIXEL_FORMAT => {
+                if data.is_null() {
+                    return false;
+                }
+                let fmt = *(data as *const c_uint);
+                if let Some(pf) = PixelFormat::from_retro(fmt) {
+                    ctx.pixel_format = pf;
+                    true
+                } else {
+                    false
+                }
+            }
+            RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY => {
+                if data.is_null() {
+                    return false;
+                }
+                *(data as *mut *const c_char) = ctx.system_dir.as_ptr();
+                true
+            }
+            RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY => {
+                if data.is_null() {
+                    return false;
+                }
+                *(data as *mut *const c_char) = ctx.save_dir.as_ptr();
+                true
+            }
+            RETRO_ENVIRONMENT_GET_LOG_INTERFACE => {
+                if data.is_null() {
+                    return false;
+                }
+                (*(data as *mut retro_log_callback)).log = log_callback;
+                true
+            }
+            RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS | RETRO_ENVIRONMENT_SET_CONTROLLER_INFO => true,
+            RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE => {
+                if data.is_null() {
+                    return false;
+                }
+                ctx.disk_control = Some(*(data as *const retro_disk_control_interface));
+                true
+            }
+            RETRO_ENVIRONMENT_SET_GEOMETRY => {
+                if data.is_null() {
+                    return false;
+                }
+                ctx.av_info.geometry = *(data as *const retro_game_geometry);
+                true
+            }
+            RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO => {
+                if data.is_null() {
+                    return false;
+                }
+                ctx.av_info = *(data as *const retro_system_av_info);
+                true
+            }
+            _ => false,
+        }
+    })
+}
+
+pub unsafe extern "C" fn video_refresh_callback(
+    data: *const c_void,
+    width: c_uint,
+    height: c_uint,
+    pitch: usize,
+) {
+    // Frame dupe: reutilizar último framebuffer válido.
+    if data.is_null() || width == 0 || height == 0 || pitch == 0 {
+        return;
+    }
+
+    ACTIVE_CTX.with(|cell| {
+        let borrow = cell.borrow();
+        let Some(ctx) = borrow.as_ref() else {
+            return;
+        };
+
+        let total_bytes = pitch.saturating_mul(height as usize);
+        let src = std::slice::from_raw_parts(data as *const u8, total_bytes);
+
+        if let Ok(mut fb) = ctx.framebuffer.write() {
+            fb.width = width;
+            fb.height = height;
+            fb.frame_id = fb.frame_id.wrapping_add(1);
+            convert_to_rgba8888(
+                src,
+                width as usize,
+                height as usize,
+                pitch,
+                ctx.pixel_format,
+                &mut fb.pixels_rgba,
+            );
+        };
+    });
+}
+
+pub unsafe extern "C" fn audio_sample_callback(left: i16, right: i16) {
+    ACTIVE_CTX.with(|cell| {
+        if let Some(ctx) = cell.borrow_mut().as_mut() {
+            ctx.audio.push_sample(left, right);
+        }
+    });
+}
+
+pub unsafe extern "C" fn audio_sample_batch_callback(data: *const i16, frames: usize) -> usize {
+    if data.is_null() || frames == 0 {
+        return 0;
+    }
+    ACTIVE_CTX.with(|cell| {
+        if let Some(ctx) = cell.borrow_mut().as_mut() {
+            let samples = std::slice::from_raw_parts(data, frames * 2);
+            ctx.audio.push_batch(samples) / 2
+        } else {
+            0
+        }
+    })
+}
+
+pub unsafe extern "C" fn input_poll_callback() {
+    // Input é atualizado assincronamente via EmuCommand::UpdateInput.
+}
+
+pub unsafe extern "C" fn input_state_callback(
+    port: c_uint,
+    device: c_uint,
+    _index: c_uint,
+    id: c_uint,
+) -> i16 {
+    if device != RETRO_DEVICE_JOYPAD || port >= 4 || id >= 16 {
+        return 0;
+    }
+    ACTIVE_CTX.with(|cell| {
+        let borrow = cell.borrow();
+        let Some(ctx) = borrow.as_ref() else {
+            return 0;
+        };
+        if (ctx.input_bitmasks[port as usize] & (1 << id)) != 0 {
+            1
+        } else {
+            0
+        }
+    })
+}

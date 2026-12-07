@@ -1,0 +1,25 @@
+# Rust
+engine/target/
+# Flutter (app/.gitignore cobre o resto)
+app/build/
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+# Binários de cores e builds
+*.dll
+*.so
+*.dylib
+*.exe
+*.pdb
+# Dados do usuário (nunca versionar ROMs, BIOS ou saves)
+/cores/
+/bios/
+/saves/
+/cache/
+*.srm
+*.sav
+*.state
+# SO / IDE
+.DS_Store
+Thumbs.db
+.vscode/

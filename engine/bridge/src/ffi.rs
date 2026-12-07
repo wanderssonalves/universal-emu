@@ -1,0 +1,158 @@
+//! Exports C-ABI (`extern "C"`) para chamada direta via `dart:ffi` no Flutter (Windows e Android).
+
+use std::ffi::{c_char, CStr};
+use std::slice;
+
+unsafe fn cstr_to_string(ptr: *const c_char) -> Option<String> {
+    if ptr.is_null() {
+        return None;
+    }
+    CStr::from_ptr(ptr).to_str().ok().map(String::from)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_start(
+    core_path: *const c_char,
+    rom_path: *const c_char,
+    system_dir: *const c_char,
+    save_dir: *const c_char,
+) -> i32 {
+    let (Some(c), Some(r), Some(sys), Some(sav)) = (
+        cstr_to_string(core_path),
+        cstr_to_string(rom_path),
+        cstr_to_string(system_dir),
+        cstr_to_string(save_dir),
+    ) else {
+        return -1;
+    };
+
+    match crate::start_emulation(c, r, sys, sav) {
+        Ok(()) => 0,
+        Err(_) => -2,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn emu_stop() {
+    crate::stop_emulation();
+}
+
+#[no_mangle]
+pub extern "C" fn emu_pause() {
+    crate::pause_emulation();
+}
+
+#[no_mangle]
+pub extern "C" fn emu_resume() {
+    crate::resume_emulation();
+}
+
+#[no_mangle]
+pub extern "C" fn emu_reset() {
+    crate::reset_emulation();
+}
+
+#[no_mangle]
+pub extern "C" fn emu_send_input(port: u32, bitmask: u16) {
+    crate::send_input(port as usize, bitmask);
+}
+
+#[no_mangle]
+pub extern "C" fn emu_set_volume(volume: f32) {
+    crate::set_volume(volume);
+}
+
+#[no_mangle]
+pub extern "C" fn emu_set_fast_forward(multiplier: f32) {
+    crate::set_fast_forward(multiplier);
+}
+
+#[no_mangle]
+pub extern "C" fn emu_swap_disc(disc_index: u32) {
+    crate::swap_disc(disc_index);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_save_state(path: *const c_char) {
+    if let Some(p) = cstr_to_string(path) {
+        crate::save_state(p);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_load_state(path: *const c_char) {
+    if let Some(p) = cstr_to_string(path) {
+        crate::load_state(p);
+    }
+}
+
+/// Copia o último framebuffer RGBA8888 para `out_buf` se `frame_id != last_frame_id`.
+/// Retorna o novo `frame_id` (> 0) em caso de atualização, ou `0` se não houver frame novo.
+#[no_mangle]
+pub unsafe extern "C" fn emu_copy_frame(
+    last_frame_id: u64,
+    out_buf: *mut u8,
+    out_cap: usize,
+    out_width: *mut u32,
+    out_height: *mut u32,
+) -> u64 {
+    if out_buf.is_null() || out_width.is_null() || out_height.is_null() {
+        return 0;
+    }
+    let Some(fb) = crate::latest_frame() else {
+        return 0;
+    };
+    if fb.frame_id == 0 || fb.frame_id == last_frame_id || fb.pixels_rgba.len() > out_cap {
+        return 0;
+    }
+
+    let dst = slice::from_raw_parts_mut(out_buf, fb.pixels_rgba.len());
+    dst.copy_from_slice(&fb.pixels_rgba);
+    *out_width = fb.width;
+    *out_height = fb.height;
+    fb.frame_id
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_is_core_installed(
+    cores_dir: *const c_char,
+    core_id: *const c_char,
+) -> i32 {
+    let (Some(dir), Some(id)) = (cstr_to_string(cores_dir), cstr_to_string(core_id)) else {
+        return 0;
+    };
+    if crate::is_core_installed(dir, id) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_install_core(
+    cores_dir: *const c_char,
+    catalog_json: *const c_char,
+    core_id: *const c_char,
+) -> i32 {
+    let (Some(dir), Some(cat), Some(id)) = (
+        cstr_to_string(cores_dir),
+        cstr_to_string(catalog_json),
+        cstr_to_string(core_id),
+    ) else {
+        return -1;
+    };
+    match crate::install_core(dir, cat, id) {
+        Ok(_) => 0,
+        Err(_) => -2,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_remove_core(
+    cores_dir: *const c_char,
+    core_id: *const c_char,
+) -> i32 {
+    let (Some(dir), Some(id)) = (cstr_to_string(cores_dir), cstr_to_string(core_id)) else {
+        return -1;
+    };
+    match crate::remove_core(dir, id) {
+        Ok(()) => 0,
+        Err(_) => -2,
+    }
+}

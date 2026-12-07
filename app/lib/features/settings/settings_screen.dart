@@ -1,4 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+
+import '../../core/bridge/native_bridge.dart';
+import '../../core/theme/console_branding.dart';
 
 enum BiosValidationStatus { valid, missing, invalid }
 
@@ -26,31 +31,42 @@ class BiosEntry {
 }
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  final Future<void> Function(String folderPath)? onScanRomFolder;
+  final void Function(Map<String, String> standalonePaths)? onStandaloneChanged;
+
+  const SettingsScreen({
+    super.key,
+    this.onScanRomFolder,
+    this.onStandaloneChanged,
+  });
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  final List<String> _romFolders = <String>[
-    'C:/ROMs/GBA',
-    'C:/ROMs/SNES',
-    'C:/ROMs/PS1',
-  ];
+  final List<String> _romFolders = <String>[];
+  final Map<String, String> _standaloneExes = <String, String>{};
+  bool _hideTouchWithGamepad = true;
 
-  final List<BiosEntry> _biosEntries = <BiosEntry>[
+  List<BiosEntry> _biosEntries = <BiosEntry>[
     const BiosEntry(
       fileName: 'scph5501.bin',
-      system: 'PlayStation (NTSC-U)',
+      system: 'PlayStation 1 (NTSC-U)',
       expectedMd5: '490f666e1afb15b7362b406ed1cea246',
       status: BiosValidationStatus.missing,
     ),
     const BiosEntry(
       fileName: 'scph5500.bin',
-      system: 'PlayStation (NTSC-J)',
+      system: 'PlayStation 1 (NTSC-J)',
       expectedMd5: '8dd7d5296a650fac7319bce665a6a53c',
-      status: BiosValidationStatus.valid,
+      status: BiosValidationStatus.missing,
+    ),
+    const BiosEntry(
+      fileName: 'scph5502.bin',
+      system: 'PlayStation 1 (PAL)',
+      expectedMd5: '32736f17079d0b2b7024407c39bd3050',
+      status: BiosValidationStatus.missing,
     ),
     const BiosEntry(
       fileName: 'gba_bios.bin',
@@ -60,137 +76,144 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
   ];
 
-  final Map<String, String> _controlBindings = <String, String>{
-    'D-Pad Cima': 'Tecla W / D-Pad Up',
-    'D-Pad Baixo': 'Tecla S / D-Pad Down',
-    'D-Pad Esquerda': 'Tecla A / D-Pad Left',
-    'D-Pad Direita': 'Tecla D / D-Pad Right',
-    'Botão A': 'Tecla Z / Gamepad A',
-    'Botão B': 'Tecla X / Gamepad B',
-    'Botão X': 'Tecla C / Gamepad X',
-    'Botão Y': 'Tecla V / Gamepad Y',
-    'L1 / L': 'Tecla Q / Gamepad LB',
-    'R1 / R': 'Tecla E / Gamepad RB',
-    'Start': 'Enter / Gamepad Start',
-    'Select': 'Shift / Gamepad Back',
-  };
+  static const _standaloneSystems = <(String, String)>[
+    ('ryujinx', 'Nintendo Switch (Ryujinx)'),
+    ('rpcs3', 'PlayStation 3 (RPCS3)'),
+    ('cemu', 'Wii U (Cemu)'),
+    ('vita3k', 'PlayStation Vita (Vita3K)'),
+  ];
 
-  bool _hideTouchWithGamepad = true;
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+    _refreshBiosStatuses();
+  }
 
-  Future<void> _addRomFolder() async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Adicionar pasta de ROMs'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Caminho da pasta',
-            hintText: 'Ex: D:/Jogos/Retro',
+  Future<void> _loadSettings() async {
+    final raw = await NativeBridge.instance.loadSettingsJson();
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final folders = (map['romFolders'] as List<dynamic>?)?.cast<String>() ?? [];
+      final standalones =
+          (map['standaloneExes'] as Map<String, dynamic>?)?.map(
+                (k, v) => MapEntry(k, v.toString()),
+              ) ??
+              {};
+      final hideTouch = (map['hideTouchWithGamepad'] as bool?) ?? true;
+      if (mounted) {
+        setState(() {
+          _romFolders
+            ..clear()
+            ..addAll(folders);
+          _standaloneExes
+            ..clear()
+            ..addAll(standalones);
+          _hideTouchWithGamepad = hideTouch;
+        });
+        widget.onStandaloneChanged?.call(Map<String, String>.from(_standaloneExes));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveSettings() async {
+    final json = jsonEncode({
+      'romFolders': _romFolders,
+      'standaloneExes': _standaloneExes,
+      'hideTouchWithGamepad': _hideTouchWithGamepad,
+    });
+    await NativeBridge.instance.saveSettingsJson(json);
+    widget.onStandaloneChanged?.call(Map<String, String>.from(_standaloneExes));
+  }
+
+  void _refreshBiosStatuses() {
+    final updated = <BiosEntry>[];
+    for (final entry in _biosEntries) {
+      if (!NativeBridge.instance.biosExists(entry.fileName)) {
+        updated.add(entry.copyWith(status: BiosValidationStatus.missing));
+      } else {
+        final code = NativeBridge.instance.validateBios(
+          NativeBridge.instance.biosFilePath(entry.fileName),
+          entry.expectedMd5,
+        );
+        updated.add(
+          entry.copyWith(
+            status: code == 1
+                ? BiosValidationStatus.valid
+                : BiosValidationStatus.invalid,
+          ),
+        );
+      }
+    }
+    setState(() => _biosEntries = updated);
+  }
+
+  Future<void> _addAndScanFolder() async {
+    final folder = await NativeBridge.instance.pickFolder();
+    if (folder == null || folder.isEmpty) return;
+
+    if (!_romFolders.contains(folder)) {
+      setState(() => _romFolders.add(folder));
+      await _saveSettings();
+    }
+    await widget.onScanRomFolder?.call(folder);
+  }
+
+  Future<void> _importRealBios(int index) async {
+    final entry = _biosEntries[index];
+    final source = await NativeBridge.instance.pickSingleFile(
+      title: 'Selecionar ${entry.fileName} (${entry.system})',
+    );
+    if (source == null || source.isEmpty) return;
+
+    final code = await NativeBridge.instance.importBiosFile(
+      source,
+      entry.fileName,
+      entry.expectedMd5,
+    );
+    _refreshBiosStatuses();
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            code == 1
+                ? '${entry.fileName} importada e validada (MD5 OK)!'
+                : '${entry.fileName} copiada, mas o hash MD5 não confere.',
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Adicionar'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-
-    if (result != null && result.isNotEmpty && !_romFolders.contains(result)) {
-      setState(() => _romFolders.add(result));
+      );
     }
   }
 
-  Future<void> _importBios(int index) async {
-    final entry = _biosEntries[index];
-    final controller = TextEditingController(text: entry.expectedMd5);
-    final md5Input = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Importar ${entry.fileName}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'MD5 esperado:\n${entry.expectedMd5}',
-              style: const TextStyle(fontSize: 12, color: Colors.white70),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              decoration: const InputDecoration(
-                labelText: 'Hash MD5 do arquivo selecionado',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(context).pop(controller.text.trim().toLowerCase()),
-            child: const Text('Validar e importar'),
-          ),
-        ],
-      ),
+  Future<void> _pickStandaloneExe(String coreId, String label) async {
+    final path = await NativeBridge.instance.pickSingleFile(
+      title: 'Selecionar executável de $label (.exe)',
     );
-    controller.dispose();
-
-    if (md5Input == null || md5Input.isEmpty) return;
-
-    final isValid = md5Input == entry.expectedMd5.toLowerCase();
-    setState(() {
-      _biosEntries[index] = entry.copyWith(
-        status: isValid
-            ? BiosValidationStatus.valid
-            : BiosValidationStatus.invalid,
-      );
-    });
+    if (path == null || path.isEmpty) return;
+    setState(() => _standaloneExes[coreId] = path);
+    await _saveSettings();
   }
 
-  Future<void> _remapControl(String action) async {
-    final controller = TextEditingController(text: _controlBindings[action]);
-    final newBinding = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Remapear $action'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Nova tecla ou botão do gamepad',
-            hintText: 'Ex: Tecla K / Gamepad Y',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Salvar'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-
-    if (newBinding != null && newBinding.isNotEmpty) {
-      setState(() => _controlBindings[action] = newBinding);
+  Widget _buildBiosChip(BiosValidationStatus status) {
+    switch (status) {
+      case BiosValidationStatus.valid:
+        return const Chip(
+          avatar: Icon(Icons.check_circle, size: 16, color: Colors.greenAccent),
+          label: Text('MD5 Válido'),
+        );
+      case BiosValidationStatus.invalid:
+        return const Chip(
+          avatar: Icon(Icons.error, size: 16, color: Colors.redAccent),
+          label: Text('MD5 Inválido'),
+        );
+      case BiosValidationStatus.missing:
+        return const Chip(
+          avatar: Icon(Icons.warning_amber, size: 16, color: Colors.amber),
+          label: Text('Ausente'),
+        );
     }
   }
 
@@ -199,151 +222,155 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        _SectionHeader(
-          title: 'Pastas de ROMs',
-          trailing: FilledButton.tonalIcon(
-            onPressed: _addRomFolder,
-            icon: const Icon(Icons.create_new_folder_outlined, size: 18),
-            label: const Text('Adicionar pasta'),
-          ),
+        // 1. Pastas de ROMs com Scanner Real
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Pastas de Jogos (ROMs)',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: _addAndScanFolder,
+              icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+              label: const Text('Adicionar & Escanear'),
+            ),
+          ],
         ),
-        Card(
-          child: _romFolders.isEmpty
-              ? const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text(
-                    'Nenhuma pasta configurada.',
-                    style: TextStyle(color: Colors.white54),
-                  ),
-                )
-              : Column(
+        const SizedBox(height: 8),
+        if (_romFolders.isEmpty)
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.folder_open),
+              title: Text('Nenhuma pasta adicionada'),
+              subtitle: Text(
+                'Clique em "Adicionar & Escanear" para importar todos os jogos de uma pasta de uma vez.',
+              ),
+            ),
+          )
+        else
+          for (final folder in _romFolders)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.folder),
+                title: Text(folder, overflow: TextOverflow.ellipsis),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (int i = 0; i < _romFolders.length; i++) ...[
-                      ListTile(
-                        leading: const Icon(Icons.folder_outlined),
-                        title: Text(_romFolders[i]),
-                        trailing: IconButton(
-                          tooltip: 'Remover pasta',
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () =>
-                              setState(() => _romFolders.removeAt(i)),
-                        ),
-                      ),
-                      if (i < _romFolders.length - 1) const Divider(height: 1),
-                    ],
+                    IconButton(
+                      tooltip: 'Reescanear pasta',
+                      icon: const Icon(Icons.refresh),
+                      onPressed: () => widget.onScanRomFolder?.call(folder),
+                    ),
+                    IconButton(
+                      tooltip: 'Remover pasta',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        setState(() => _romFolders.remove(folder));
+                        await _saveSettings();
+                      },
+                    ),
                   ],
                 ),
-        ),
+              ),
+            ),
+
         const SizedBox(height: 24),
-        const _SectionHeader(title: 'Arquivos de BIOS (Validação MD5)'),
-        Card(
-          child: Column(
-            children: [
-              for (int i = 0; i < _biosEntries.length; i++) ...[
-                _buildBiosTile(i, _biosEntries[i]),
-                if (i < _biosEntries.length - 1) const Divider(height: 1),
-              ],
-            ],
+
+        // 2. Importador Real de BIOS com Validação MD5
+        const Text(
+          'Arquivos de BIOS (Validação MD5 Real)',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Pasta local: ${NativeBridge.instance.biosDir}',
+          style: const TextStyle(fontSize: 12, color: Colors.white54),
+        ),
+        const SizedBox(height: 8),
+        for (int i = 0; i < _biosEntries.length; i++)
+          Card(
+            child: ListTile(
+              title: Text(_biosEntries[i].fileName),
+              subtitle: Text(_biosEntries[i].system),
+              trailing: Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _buildBiosChip(_biosEntries[i].status),
+                  OutlinedButton(
+                    onPressed: () => _importRealBios(i),
+                    child: const Text('Importar'),
+                  ),
+                ],
+              ),
+            ),
           ),
-        ),
+
         const SizedBox(height: 24),
-        const _SectionHeader(title: 'Controles e Gamepad'),
+
+        // 3. Emuladores Externos (Modo Launcher)
+        const Text(
+          'Modo Launcher (Consoles Modernos)',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Aponte o executável oficial para abrir jogos de Switch, PS3, Wii U e Vita direto da biblioteca.',
+          style: TextStyle(fontSize: 12, color: Colors.white54),
+        ),
+        const SizedBox(height: 8),
+        for (final (coreId, label) in _standaloneSystems)
+          Card(
+            child: ListTile(
+              leading: ConsoleLogo(brand: ConsoleBranding.of(coreId), size: 36),
+              title: Text(label),
+              subtitle: Text(
+                _standaloneExes[coreId] ?? 'Não configurado',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: OutlinedButton(
+                onPressed: () => _pickStandaloneExe(coreId, label),
+                child: const Text('Selecionar .exe'),
+              ),
+            ),
+          ),
+
+        const SizedBox(height: 24),
+
+        // 4. Controles Físicos & Touch
+        const Text(
+          'Controles (Teclado, Gamepad USB/BT e Touch)',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
         Card(
           child: Column(
             children: [
-              SwitchListTile(
-                title: const Text(
-                  'Ocultar controles touch com gamepad físico',
+              const ListTile(
+                leading: Icon(Icons.sports_esports, color: Colors.greenAccent),
+                title: Text('Suporte a Controles Físicos Ativo'),
+                subtitle: Text(
+                  'Xbox, PlayStation e 8BitDo são detectados automaticamente durante o jogo.',
                 ),
-                subtitle: const Text(
-                  'Esconde automaticamente o overlay touch ao detectar controle USB ou Bluetooth.',
-                ),
-                value: _hideTouchWithGamepad,
-                onChanged: (value) =>
-                    setState(() => _hideTouchWithGamepad = value),
               ),
               const Divider(height: 1),
-              for (final entry in _controlBindings.entries) ...[
-                ListTile(
-                  leading: const Icon(Icons.gamepad_outlined, size: 20),
-                  title: Text(entry.key),
-                  subtitle: Text(
-                    entry.value,
-                    style: const TextStyle(color: Colors.white60),
-                  ),
-                  trailing: TextButton(
-                    onPressed: () => _remapControl(entry.key),
-                    child: const Text('Remapear'),
-                  ),
+              SwitchListTile(
+                title: const Text('Ocultar controles touch com gamepad físico'),
+                subtitle: const Text(
+                  'Esconde os botões na tela do celular quando um controle Bluetooth/USB estiver conectado.',
                 ),
-                if (entry.key != _controlBindings.keys.last)
-                  const Divider(height: 1),
-              ],
+                value: _hideTouchWithGamepad,
+                onChanged: (v) async {
+                  setState(() => _hideTouchWithGamepad = v);
+                  await _saveSettings();
+                },
+              ),
             ],
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildBiosTile(int index, BiosEntry entry) {
-    final (IconData icon, Color color, String label) = switch (entry.status) {
-      BiosValidationStatus.valid => (
-          Icons.verified_outlined,
-          Colors.greenAccent,
-          'MD5 válido',
-        ),
-      BiosValidationStatus.invalid => (
-          Icons.error_outline,
-          Colors.redAccent,
-          'MD5 inválido',
-        ),
-      BiosValidationStatus.missing => (
-          Icons.warning_amber_outlined,
-          Colors.amberAccent,
-          'Ausente',
-        ),
-    };
-
-    return ListTile(
-      leading: Icon(icon, color: color),
-      title: Text('${entry.fileName} — ${entry.system}'),
-      subtitle: Text(
-        'Status: $label • MD5: ${entry.expectedMd5.substring(0, 12)}...',
-        style: const TextStyle(fontSize: 12, color: Colors.white60),
-      ),
-      trailing: FilledButton.tonal(
-        onPressed: () => _importBios(index),
-        child: Text(
-          entry.status == BiosValidationStatus.valid ? 'Revalidar' : 'Importar',
-        ),
-      ),
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  final String title;
-  final Widget? trailing;
-
-  const _SectionHeader({required this.title, this.trailing});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            title,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-          ),
-          if (trailing != null) trailing!,
-        ],
-      ),
     );
   }
 }

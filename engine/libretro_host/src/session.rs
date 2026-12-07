@@ -262,7 +262,9 @@ fn run_core_thread(
 
         let _ = init_tx.send(Ok(()));
 
-        // 3. Loop principal de 60 FPS
+        // 3. Loop principal de 60 FPS (com suporte automático a controles físicos USB/Bluetooth via gilrs)
+        let mut gilrs = gilrs::Gilrs::new().ok();
+        let mut keyboard_bitmasks = [0u16; 4];
         let mut paused = false;
         let mut fast_forward = 1.0f32;
         let mut running = true;
@@ -276,7 +278,10 @@ fn run_core_thread(
                     EmuCommand::Resume => paused = false,
                     EmuCommand::Reset => retro_reset(),
                     EmuCommand::UpdateInput { port, bitmask } => {
-                        update_input_bitmask(port, bitmask)
+                        if port < 4 {
+                            keyboard_bitmasks[port] = bitmask;
+                        }
+                        update_input_bitmask(port, bitmask);
                     }
                     EmuCommand::SetFastForward(mult) => fast_forward = mult.clamp(0.5, 8.0),
                     EmuCommand::SetVolume(vol) => set_audio_volume(vol),
@@ -326,6 +331,34 @@ fn run_core_thread(
             if paused {
                 thread::sleep(Duration::from_millis(16));
                 continue;
+            }
+
+            // Combina input do teclado/touch com gamepads físicos (Xbox/PS/8BitDo)
+            if let Some(ref mut g) = gilrs {
+                while g.next_event().is_some() {}
+                let mut pad_masks = [0u16; 4];
+                for (idx, (_id, gp)) in g.gamepads().filter(|(_, gp)| gp.is_connected()).enumerate().take(4) {
+                    let mut m = 0u16;
+                    use gilrs::{Axis, Button};
+                    if gp.is_pressed(Button::South) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_B; }
+                    if gp.is_pressed(Button::East) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_A; }
+                    if gp.is_pressed(Button::West) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_Y; }
+                    if gp.is_pressed(Button::North) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_X; }
+                    if gp.is_pressed(Button::Select) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_SELECT; }
+                    if gp.is_pressed(Button::Start) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_START; }
+                    if gp.is_pressed(Button::DPadUp) || gp.value(Axis::LeftStickY) > 0.4 { m |= 1 << RETRO_DEVICE_ID_JOYPAD_UP; }
+                    if gp.is_pressed(Button::DPadDown) || gp.value(Axis::LeftStickY) < -0.4 { m |= 1 << RETRO_DEVICE_ID_JOYPAD_DOWN; }
+                    if gp.is_pressed(Button::DPadLeft) || gp.value(Axis::LeftStickX) < -0.4 { m |= 1 << RETRO_DEVICE_ID_JOYPAD_LEFT; }
+                    if gp.is_pressed(Button::DPadRight) || gp.value(Axis::LeftStickX) > 0.4 { m |= 1 << RETRO_DEVICE_ID_JOYPAD_RIGHT; }
+                    if gp.is_pressed(Button::LeftTrigger) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_L; }
+                    if gp.is_pressed(Button::RightTrigger) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_R; }
+                    if gp.is_pressed(Button::LeftTrigger2) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_L2; }
+                    if gp.is_pressed(Button::RightTrigger2) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_R2; }
+                    pad_masks[idx] = m;
+                }
+                for port in 0..4 {
+                    update_input_bitmask(port, keyboard_bitmasks[port] | pad_masks[port]);
+                }
             }
 
             retro_run();

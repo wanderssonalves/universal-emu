@@ -51,6 +51,7 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> {
   final FocusNode _focusNode = FocusNode();
+  final DateTime _sessionStartedAt = DateTime.now();
   Timer? _frameTimer;
   ui.Image? _currentFrame;
   bool _decodingFrame = false;
@@ -582,7 +583,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           style: OutlinedButton.styleFrom(
                             foregroundColor: Colors.redAccent,
                           ),
-                          onPressed: () => Navigator.of(context).pop(),
+                          onPressed: () {
+                            final secs = DateTime.now()
+                                .difference(_sessionStartedAt)
+                                .inSeconds;
+                            Navigator.of(context).pop(secs);
+                          },
                           icon: const Icon(Icons.exit_to_app),
                           label: const Text('Sair para Biblioteca'),
                         ),
@@ -637,21 +643,99 @@ class _TouchControlsOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Row(
+        padding: const EdgeInsets.all(18),
+        child: Column(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            _touchButton('D-PAD', 84, JoypadBits.right),
+            // Ombros L / R no topo
             Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                _touchButton('B', 56, JoypadBits.b),
-                const SizedBox(width: 16),
-                _touchButton('A', 56, JoypadBits.a),
+                _pillButton('L', JoypadBits.l),
+                _pillButton('R', JoypadBits.r),
+              ],
+            ),
+            // D-Pad 4 direções + Select/Start + A/B/X/Y
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                SizedBox(
+                  width: 132,
+                  height: 132,
+                  child: Stack(
+                    children: [
+                      Align(
+                        alignment: Alignment.topCenter,
+                        child: _touchButton('▲', 44, JoypadBits.up),
+                      ),
+                      Align(
+                        alignment: Alignment.bottomCenter,
+                        child: _touchButton('▼', 44, JoypadBits.down),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: _touchButton('◀', 44, JoypadBits.left),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: _touchButton('▶', 44, JoypadBits.right),
+                      ),
+                    ],
+                  ),
+                ),
+                Row(
+                  children: [
+                    _pillButton('SEL', JoypadBits.select),
+                    const SizedBox(width: 8),
+                    _pillButton('START', JoypadBits.start),
+                  ],
+                ),
+                SizedBox(
+                  width: 132,
+                  height: 132,
+                  child: Stack(
+                    children: [
+                      Align(
+                        alignment: Alignment.topCenter,
+                        child: _touchButton('X', 44, JoypadBits.x),
+                      ),
+                      Align(
+                        alignment: Alignment.bottomCenter,
+                        child: _touchButton('B', 44, JoypadBits.b),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: _touchButton('Y', 44, JoypadBits.y),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: _touchButton('A', 44, JoypadBits.a),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _pillButton(String label, int bit) {
+    return GestureDetector(
+      onTapDown: (_) => onButton(bit, true),
+      onTapUp: (_) => onButton(bit, false),
+      onTapCancel: () => onButton(bit, false),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(
+          color: brand.primary.withValues(alpha: 0.22),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: brand.primary.withValues(alpha: 0.6)),
+        ),
+        child: Text(label, style: const TextStyle(fontSize: 11, color: Colors.white)),
       ),
     );
   }
@@ -670,7 +754,7 @@ class _TouchControlsOverlay extends StatelessWidget {
           border: Border.all(color: brand.primary.withValues(alpha: 0.6)),
         ),
         alignment: Alignment.center,
-        child: Text(label, style: const TextStyle(fontSize: 12, color: Colors.white)),
+        child: Text(label, style: const TextStyle(fontSize: 13, color: Colors.white)),
       ),
     );
   }

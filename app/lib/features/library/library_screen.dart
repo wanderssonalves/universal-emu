@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/bridge/native_bridge.dart';
@@ -13,8 +16,9 @@ class GameItem {
   final String coreId;
   final String coreName;
   final String? romPath;
+  final String? coverPath;
   final String genre;
-  final String playTime;
+  final int playSeconds;
   final List<String> discs;
   final Color accent;
   final bool favorite;
@@ -26,12 +30,42 @@ class GameItem {
     required this.coreId,
     required this.coreName,
     this.romPath,
+    this.coverPath,
     this.genre = 'Clássico',
-    this.playTime = '0h jogadas',
+    this.playSeconds = 0,
     this.discs = const <String>['Disco 1'],
     this.accent = const Color(0xFF3B82F6),
     this.favorite = false,
   });
+
+  String get playTime {
+    if (playSeconds <= 0) return romPath != null ? 'Novo jogo' : 'Guia Rápido';
+    final mins = playSeconds ~/ 60;
+    if (mins < 60) return '${mins.clamp(1, 59)}m jogados';
+    final h = mins ~/ 60;
+    final rem = mins % 60;
+    return '${h}h ${rem}m';
+  }
+
+  GameItem copyWith({
+    String? coverPath,
+    int? playSeconds,
+  }) {
+    return GameItem(
+      id: id,
+      title: title,
+      system: system,
+      coreId: coreId,
+      coreName: coreName,
+      romPath: romPath,
+      coverPath: coverPath ?? this.coverPath,
+      genre: genre,
+      playSeconds: playSeconds ?? this.playSeconds,
+      discs: discs,
+      accent: accent,
+      favorite: favorite,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -40,8 +74,9 @@ class GameItem {
         'coreId': coreId,
         'coreName': coreName,
         'romPath': romPath,
+        'coverPath': coverPath,
         'genre': genre,
-        'playTime': playTime,
+        'playSeconds': playSeconds,
         'discs': discs,
         'favorite': favorite,
       };
@@ -56,8 +91,9 @@ class GameItem {
       coreId: coreId,
       coreName: (m['coreName'] as String?) ?? coreId,
       romPath: m['romPath'] as String?,
-      genre: (m['genre'] as String?) ?? 'ROM Local',
-      playTime: (m['playTime'] as String?) ?? 'Pronto',
+      coverPath: m['coverPath'] as String?,
+      genre: (m['genre'] as String?) ?? brand.deviceCode,
+      playSeconds: (m['playSeconds'] as int?) ?? 0,
       discs: (m['discs'] as List<dynamic>?)?.cast<String>() ?? const ['Disco 1'],
       accent: brand.primary,
       favorite: (m['favorite'] as bool?) ?? false,
@@ -70,14 +106,18 @@ class GameItem {
 class LibraryScreen extends StatefulWidget {
   final List<GameItem> games;
   final Set<String> readyCoreIds;
+  final Map<String, String> standaloneExes;
   final Future<bool> Function(String coreId, String systemName) onEnsureCoreReady;
+  final void Function(String gameId, int addedSeconds)? onSessionFinished;
   final VoidCallback onAddGame;
 
   const LibraryScreen({
     super.key,
     required this.games,
     required this.readyCoreIds,
+    this.standaloneExes = const <String, String>{},
     required this.onEnsureCoreReady,
+    this.onSessionFinished,
     required this.onAddGame,
   });
 
@@ -95,6 +135,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
     int? selectedSaveSlot,
   ) async {
     final brand = ConsoleBranding.of(game.coreId);
+
+    // Modo Launcher para consoles modernos (Switch, PS3, Wii U, Vita)
+    final standaloneExe = widget.standaloneExes[game.coreId];
+    if (standaloneExe != null && standaloneExe.isNotEmpty && game.romPath != null) {
+      final ok = NativeBridge.instance.launchStandalone(standaloneExe, game.romPath!);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              ok
+                  ? 'Abrindo "${game.title}" no launcher ${brand.deviceName}...'
+                  : 'Não foi possível abrir o executável configurado em Ajustes.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
     if (!widget.readyCoreIds.contains(game.coreId)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -113,7 +173,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           SnackBar(
             behavior: SnackBarBehavior.floating,
             content: Text(
-              'Falha ao baixar o motor de ${brand.deviceName}. Verifique sua conexão.',
+              'Falha ao baixar o motor de ${brand.deviceName}. Para consoles modernos, configure o .exe em Ajustes → Modo Launcher.',
             ),
           ),
         );
@@ -128,7 +188,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ? NativeBridge.instance.coreBinaryPath(game.coreId)
         : null;
 
-    Navigator.of(context).push(
+    final elapsedSeconds = await Navigator.of(context).push<int>(
       MaterialPageRoute(
         builder: (_) => PlayerScreen(
           gameTitle: '${game.title}$discSuffix',
@@ -139,6 +199,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ),
       ),
     );
+    if (elapsedSeconds != null && elapsedSeconds > 0) {
+      widget.onSessionFinished?.call(game.id, elapsedSeconds);
+    }
   }
 
   void _openDetails(GameItem game) {
@@ -620,21 +683,32 @@ class _GameCoverCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          brand.primary.withValues(alpha: 0.32),
-                          brand.secondary.withValues(alpha: 0.16),
-                          AppTheme.surfaceElevated,
-                        ],
+                  if (!kIsWeb &&
+                      game.coverPath != null &&
+                      File(game.coverPath!).existsSync())
+                    Image.file(
+                      File(game.coverPath!),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Center(
+                        child: ConsoleLogo(brand: brand, size: 64, showCode: true),
                       ),
+                    )
+                  else
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            brand.primary.withValues(alpha: 0.32),
+                            brand.secondary.withValues(alpha: 0.16),
+                            AppTheme.surfaceElevated,
+                          ],
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: ConsoleLogo(brand: brand, size: 64, showCode: true),
                     ),
-                    alignment: Alignment.center,
-                    child: ConsoleLogo(brand: brand, size: 64, showCode: true),
-                  ),
                   Positioned(
                     top: 8,
                     left: 8,

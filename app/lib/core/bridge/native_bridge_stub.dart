@@ -24,6 +24,7 @@ class NativeBridge {
   String get coresDir => 'cores';
   String get biosDir => 'bios';
   String get savesDir => 'saves';
+  String get coversDir => 'cache/covers';
   String coreBinaryPath(String coreId) => 'cores/${coreId}_libretro.dll';
 
   bool isCoreInstalled(String coreId) => false;
@@ -35,6 +36,12 @@ class NativeBridge {
     required String romPath,
   }) =>
       -1;
+
+  bool launchStandalone(String exePath, String romPath) => false;
+  Future<String?> fetchCover(String system, String title, String cacheKey) async => null;
+  int validateBios(String path, String expectedMd5) => -1;
+  bool biosExists(String fileName) => false;
+  String biosFilePath(String fileName) => 'bios/$fileName';
 
   void stop() {}
   void pause() {}
@@ -49,6 +56,14 @@ class NativeBridge {
   FrameData? pollFrame() => null;
 
   Future<List<String>> pickRomFiles() async => const <String>[];
+  Future<String?> pickFolder() async => null;
+  Future<String?> pickSingleFile({String title = 'Selecionar arquivo'}) async => null;
+  Future<List<String>> scanFolderForRoms(String folderPath, Set<String> extensions) async =>
+      const <String>[];
+  Future<int> importBiosFile(String sourcePath, String targetFileName, String expectedMd5) async =>
+      -1;
   Future<String?> loadLibraryJson() async => null;
   Future<void> saveLibraryJson(String json) async {}
+  Future<String?> loadSettingsJson() async => null;
+  Future<void> saveSettingsJson(String json) async {}
 }

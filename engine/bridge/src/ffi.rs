@@ -156,3 +156,71 @@ pub unsafe extern "C" fn emu_remove_core(
         Err(_) => -2,
     }
 }
+
+/// Baixa/retorna o caminho local da capa (`libretro-thumbnails`) gravando UTF-8 em `out_buf`.
+/// Retorna o tamanho em bytes (>0) em caso de sucesso, ou 0 se não encontrada.
+#[no_mangle]
+pub unsafe extern "C" fn emu_fetch_cover(
+    cache_root: *const c_char,
+    system: *const c_char,
+    title: *const c_char,
+    crc32: *const c_char,
+    out_buf: *mut u8,
+    out_cap: usize,
+) -> usize {
+    if out_buf.is_null() || out_cap == 0 {
+        return 0;
+    }
+    let (Some(root), Some(sys), Some(t), Some(crc)) = (
+        cstr_to_string(cache_root),
+        cstr_to_string(system),
+        cstr_to_string(title),
+        cstr_to_string(crc32),
+    ) else {
+        return 0;
+    };
+    let Ok(path) = crate::fetch_cover(root, sys, t, crc) else {
+        return 0;
+    };
+    let bytes = path.as_bytes();
+    if bytes.len() >= out_cap {
+        return 0;
+    }
+    let dst = slice::from_raw_parts_mut(out_buf, bytes.len());
+    dst.copy_from_slice(bytes);
+    *out_buf.add(bytes.len()) = 0;
+    bytes.len()
+}
+
+/// Valida um arquivo de BIOS contra o hash MD5 esperado.
+/// Retorna `1` se válido, `0` se inválido, `-1` se erro de leitura.
+#[no_mangle]
+pub unsafe extern "C" fn emu_validate_bios(
+    path: *const c_char,
+    expected_md5: *const c_char,
+) -> i32 {
+    let (Some(p), Some(md5)) = (cstr_to_string(path), cstr_to_string(expected_md5)) else {
+        return -1;
+    };
+    match crate::validate_bios(p, md5) {
+        Ok(res) => {
+            if res.valid { 1 } else { 0 }
+        }
+        Err(_) => -1,
+    }
+}
+
+/// Abre um emulador standalone externo (ex: RPCS3, Cemu, Ryujinx, Vita3K) passando a ROM.
+#[no_mangle]
+pub unsafe extern "C" fn emu_launch_standalone(
+    exe_path: *const c_char,
+    rom_path: *const c_char,
+) -> i32 {
+    let (Some(exe), Some(rom)) = (cstr_to_string(exe_path), cstr_to_string(rom_path)) else {
+        return -1;
+    };
+    match std::process::Command::new(exe).arg(rom).spawn() {
+        Ok(_) => 0,
+        Err(_) => -2,
+    }
+}

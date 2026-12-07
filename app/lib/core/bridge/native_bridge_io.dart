@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
@@ -62,14 +63,8 @@ typedef _EmuCopyFrameDart = int Function(
   Pointer<Uint32> outHeight,
 );
 
-typedef _EmuIsCoreInstalledNative = Int32 Function(
-  Pointer<Utf8> coresDir,
-  Pointer<Utf8> coreId,
-);
-typedef _EmuIsCoreInstalledDart = int Function(
-  Pointer<Utf8> coresDir,
-  Pointer<Utf8> coreId,
-);
+typedef _EmuTwoStrIntNative = Int32 Function(Pointer<Utf8> a, Pointer<Utf8> b);
+typedef _EmuTwoStrIntDart = int Function(Pointer<Utf8> a, Pointer<Utf8> b);
 
 typedef _EmuInstallCoreNative = Int32 Function(
   Pointer<Utf8> coresDir,
@@ -82,13 +77,21 @@ typedef _EmuInstallCoreDart = int Function(
   Pointer<Utf8> coreId,
 );
 
-typedef _EmuRemoveCoreNative = Int32 Function(
-  Pointer<Utf8> coresDir,
-  Pointer<Utf8> coreId,
+typedef _EmuFetchCoverNative = IntPtr Function(
+  Pointer<Utf8> cacheRoot,
+  Pointer<Utf8> system,
+  Pointer<Utf8> title,
+  Pointer<Utf8> crc32,
+  Pointer<Uint8> outBuf,
+  IntPtr outCap,
 );
-typedef _EmuRemoveCoreDart = int Function(
-  Pointer<Utf8> coresDir,
-  Pointer<Utf8> coreId,
+typedef _EmuFetchCoverDart = int Function(
+  Pointer<Utf8> cacheRoot,
+  Pointer<Utf8> system,
+  Pointer<Utf8> title,
+  Pointer<Utf8> crc32,
+  Pointer<Uint8> outBuf,
+  int outCap,
 );
 
 /// Ponte FFI nativa (`dart:ffi`) para carregar `bridge.dll` (Windows) ou `libbridge.so` (Android).
@@ -117,8 +120,10 @@ class NativeBridge {
   _EmuPathVoidDart? _saveState;
   _EmuPathVoidDart? _loadState;
   _EmuCopyFrameDart? _copyFrame;
-  _EmuIsCoreInstalledDart? _isCoreInstalled;
-  _EmuRemoveCoreDart? _removeCore;
+  _EmuTwoStrIntDart? _isCoreInstalled;
+  _EmuTwoStrIntDart? _removeCore;
+  _EmuTwoStrIntDart? _validateBios;
+  _EmuTwoStrIntDart? _launchStandalone;
 
   String get dataRootDir {
     final base = Platform.environment['LOCALAPPDATA'] ??
@@ -134,6 +139,7 @@ class NativeBridge {
   String get coresDir => _ensureSubdir('cores');
   String get biosDir => _ensureSubdir('bios');
   String get savesDir => _ensureSubdir('saves');
+  String get coversDir => _ensureSubdir('cache${Platform.pathSeparator}covers');
 
   String _ensureSubdir(String name) {
     final d = Directory('$dataRootDir${Platform.pathSeparator}$name');
@@ -151,6 +157,11 @@ class NativeBridge {
             : 'so';
     return '$coresDir${Platform.pathSeparator}${coreId}_libretro.$ext';
   }
+
+  String biosFilePath(String fileName) =>
+      '$biosDir${Platform.pathSeparator}$fileName';
+
+  bool biosExists(String fileName) => File(biosFilePath(fileName)).existsSync();
 
   bool get isAvailable {
     _ensureLoaded();
@@ -190,10 +201,13 @@ class NativeBridge {
         _loadState = lib.lookupFunction<_EmuPathVoidNative, _EmuPathVoidDart>('emu_load_state');
         _copyFrame = lib.lookupFunction<_EmuCopyFrameNative, _EmuCopyFrameDart>('emu_copy_frame');
         _isCoreInstalled = lib
-            .lookupFunction<_EmuIsCoreInstalledNative, _EmuIsCoreInstalledDart>(
-                'emu_is_core_installed');
-        _removeCore = lib.lookupFunction<_EmuRemoveCoreNative, _EmuRemoveCoreDart>(
-            'emu_remove_core');
+            .lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_is_core_installed');
+        _removeCore =
+            lib.lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_remove_core');
+        _validateBios =
+            lib.lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_validate_bios');
+        _launchStandalone = lib
+            .lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_launch_standalone');
 
         _frameBuf = calloc<Uint8>(_frameBufCap);
         _outW = calloc<Uint32>(1);
@@ -218,7 +232,6 @@ class NativeBridge {
     }
   }
 
-  /// Baixa e extrai o core oficial `.dll`/`.so` em uma Isolate separada (não trava a UI).
   Future<bool> installCore(String catalogJson, String coreId) async {
     _ensureLoaded();
     if (_lib == null) return false;
@@ -257,6 +270,82 @@ class NativeBridge {
     } finally {
       calloc.free(dirPtr);
       calloc.free(idPtr);
+    }
+  }
+
+  /// Baixa a capa oficial do jogo via `libretro-thumbnails` em Isolate separada.
+  Future<String?> fetchCover(String system, String title, String cacheKey) async {
+    _ensureLoaded();
+    if (_lib == null) return null;
+    final root = coversDir;
+
+    return Isolate.run(() {
+      try {
+        final lib = _openLibrary();
+        if (lib == null) return null;
+        final fn = lib.lookupFunction<_EmuFetchCoverNative, _EmuFetchCoverDart>(
+            'emu_fetch_cover');
+        final rootPtr = root.toNativeUtf8();
+        final sysPtr = system.toNativeUtf8();
+        final titlePtr = title.toNativeUtf8();
+        final keyPtr = cacheKey.toNativeUtf8();
+        final outBuf = calloc<Uint8>(2048);
+        try {
+          final len = fn(rootPtr, sysPtr, titlePtr, keyPtr, outBuf, 2048);
+          if (len <= 0) return null;
+          return utf8.decode(outBuf.asTypedList(len));
+        } finally {
+          calloc.free(rootPtr);
+          calloc.free(sysPtr);
+          calloc.free(titlePtr);
+          calloc.free(keyPtr);
+          calloc.free(outBuf);
+        }
+      } catch (_) {
+        return null;
+      }
+    });
+  }
+
+  int validateBios(String path, String expectedMd5) {
+    _ensureLoaded();
+    final fn = _validateBios;
+    if (fn == null) return -1;
+    final pPtr = path.toNativeUtf8();
+    final mPtr = expectedMd5.toNativeUtf8();
+    try {
+      return fn(pPtr, mPtr);
+    } finally {
+      calloc.free(pPtr);
+      calloc.free(mPtr);
+    }
+  }
+
+  Future<int> importBiosFile(
+    String sourcePath,
+    String targetFileName,
+    String expectedMd5,
+  ) async {
+    try {
+      final dest = biosFilePath(targetFileName);
+      await File(sourcePath).copy(dest);
+      return validateBios(dest, expectedMd5);
+    } catch (_) {
+      return -1;
+    }
+  }
+
+  bool launchStandalone(String exePath, String romPath) {
+    _ensureLoaded();
+    final fn = _launchStandalone;
+    if (fn == null) return false;
+    final exePtr = exePath.toNativeUtf8();
+    final romPtr = romPath.toNativeUtf8();
+    try {
+      return fn(exePtr, romPtr) == 0;
+    } finally {
+      calloc.free(exePtr);
+      calloc.free(romPtr);
     }
   }
 
@@ -369,7 +458,6 @@ class NativeBridge {
     return FrameData(rgba: copy, width: w, height: h, frameId: newId);
   }
 
-  /// Abre o seletor nativo de arquivos do Windows para o usuário escolher suas ROMs.
   Future<List<String>> pickRomFiles() async {
     if (!Platform.isWindows) return const <String>[];
     const script = r'''
@@ -377,16 +465,13 @@ Add-Type -AssemblyName System.Windows.Forms
 $dlg = New-Object System.Windows.Forms.OpenFileDialog
 $dlg.Title = "Selecionar Jogos (ROMs) - Universal Emu"
 $dlg.Multiselect = $true
-$dlg.Filter = "Todos os Jogos (*.gba;*.gb;*.gbc;*.nes;*.sfc;*.smc;*.n64;*.z64;*.v64;*.nds;*.3ds;*.md;*.gen;*.sms;*.gg;*.chd;*.cue;*.iso;*.cso;*.pbp;*.a26;*.a78;*.pce;*.ws;*.wsc;*.ngp;*.ngc;*.zip;*.7z)|*.gba;*.gb;*.gbc;*.nes;*.sfc;*.smc;*.n64;*.z64;*.v64;*.nds;*.3ds;*.md;*.gen;*.sms;*.gg;*.chd;*.cue;*.iso;*.cso;*.pbp;*.a26;*.a78;*.pce;*.ws;*.wsc;*.ngp;*.ngc;*.zip;*.7z|Todos os Arquivos (*.*)|*.*"
+$dlg.Filter = "Todos os Jogos (*.gba;*.gb;*.gbc;*.nes;*.sfc;*.smc;*.n64;*.z64;*.v64;*.nds;*.3ds;*.md;*.gen;*.sms;*.gg;*.chd;*.cue;*.iso;*.cso;*.pbp;*.a26;*.a78;*.pce;*.ws;*.wsc;*.ngp;*.ngc;*.nsp;*.xci;*.wua;*.pkg;*.vpk;*.zip;*.7z)|*.gba;*.gb;*.gbc;*.nes;*.sfc;*.smc;*.n64;*.z64;*.v64;*.nds;*.3ds;*.md;*.gen;*.sms;*.gg;*.chd;*.cue;*.iso;*.cso;*.pbp;*.a26;*.a78;*.pce;*.ws;*.wsc;*.ngp;*.ngc;*.nsp;*.xci;*.wua;*.pkg;*.vpk;*.zip;*.7z|Todos os Arquivos (*.*)|*.*"
 if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
   $dlg.FileNames | ForEach-Object { Write-Output $_ }
 }
 ''';
     try {
-      final result = await Process.run(
-        'powershell',
-        ['-NoProfile', '-STA', '-Command', script],
-      );
+      final result = await Process.run('powershell', ['-NoProfile', '-STA', '-Command', script]);
       if (result.exitCode != 0) return const <String>[];
       return result.stdout
           .toString()
@@ -399,6 +484,75 @@ if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     }
   }
 
+  Future<String?> pickFolder() async {
+    if (!Platform.isWindows) return null;
+    const script = r'''
+Add-Type -AssemblyName System.Windows.Forms
+$dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+$dlg.Description = "Selecionar pasta de jogos (ROMs) - Universal Emu"
+if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+  Write-Output $dlg.SelectedPath
+}
+''';
+    try {
+      final result = await Process.run('powershell', ['-NoProfile', '-STA', '-Command', script]);
+      if (result.exitCode != 0) return null;
+      final path = result.stdout.toString().trim();
+      return path.isEmpty ? null : path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> pickSingleFile({String title = 'Selecionar arquivo'}) async {
+    if (!Platform.isWindows) return null;
+    final safeTitle = title.replaceAll('"', '');
+    final script = '''
+Add-Type -AssemblyName System.Windows.Forms
+\$dlg = New-Object System.Windows.Forms.OpenFileDialog
+\$dlg.Title = "$safeTitle"
+\$dlg.Multiselect = \$false
+if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+  Write-Output \$dlg.FileName
+}
+''';
+    try {
+      final result = await Process.run('powershell', ['-NoProfile', '-STA', '-Command', script]);
+      if (result.exitCode != 0) return null;
+      final path = result.stdout.toString().trim();
+      return path.isEmpty ? null : path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<String>> scanFolderForRoms(
+    String folderPath,
+    Set<String> extensions,
+  ) async {
+    final dir = Directory(folderPath);
+    if (!dir.existsSync()) return const <String>[];
+    final found = <String>[];
+    await for (final entity in dir.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final nameLower = entity.path.toLowerCase();
+      if (nameLower.contains('bios') ||
+          nameLower.contains('scph') ||
+          nameLower.endsWith('.srm') ||
+          nameLower.endsWith('.sav') ||
+          nameLower.endsWith('.state')) {
+        continue;
+      }
+      final dot = nameLower.lastIndexOf('.');
+      if (dot < 0) continue;
+      final ext = nameLower.substring(dot + 1);
+      if (extensions.contains(ext)) {
+        found.add(entity.path);
+      }
+    }
+    return found;
+  }
+
   Future<String?> loadLibraryJson() async {
     final file = File('$dataRootDir${Platform.pathSeparator}library.json');
     if (!file.existsSync()) return null;
@@ -407,6 +561,17 @@ if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
 
   Future<void> saveLibraryJson(String json) async {
     final file = File('$dataRootDir${Platform.pathSeparator}library.json');
+    await file.writeAsString(json);
+  }
+
+  Future<String?> loadSettingsJson() async {
+    final file = File('$dataRootDir${Platform.pathSeparator}settings.json');
+    if (!file.existsSync()) return null;
+    return file.readAsString();
+  }
+
+  Future<void> saveSettingsJson(String json) async {
+    final file = File('$dataRootDir${Platform.pathSeparator}settings.json');
     await file.writeAsString(json);
   }
 }

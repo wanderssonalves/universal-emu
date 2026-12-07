@@ -38,6 +38,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
   String _catalogJson = '';
+  Map<String, String> _standaloneExes = <String, String>{};
 
   static const _catalog = <CoreItem>[
     CoreItem(id: 'fceumm', name: 'FCEUmm', system: 'NES', extensions: ['nes', 'fds'], requiresBios: false),
@@ -72,6 +73,9 @@ class _HomeShellState extends State<HomeShell> {
   final Set<String> _readyCoreIds = <String>{};
   final List<GameItem> _games = <GameItem>[];
 
+  Set<String> get _allAllowedExtensions =>
+      _catalog.expand((c) => c.extensions).toSet();
+
   @override
   void initState() {
     super.initState();
@@ -90,6 +94,19 @@ class _HomeShellState extends State<HomeShell> {
       }
     }
 
+    final settingsRaw = await NativeBridge.instance.loadSettingsJson();
+    if (settingsRaw != null && settingsRaw.isNotEmpty) {
+      try {
+        final map = jsonDecode(settingsRaw) as Map<String, dynamic>;
+        final standalones =
+            (map['standaloneExes'] as Map<String, dynamic>?)?.map(
+                  (k, v) => MapEntry(k, v.toString()),
+                ) ??
+                {};
+        _standaloneExes = Map<String, String>.from(standalones);
+      } catch (_) {}
+    }
+
     final savedJson = await NativeBridge.instance.loadLibraryJson();
     final loadedGames = <GameItem>[];
     if (savedJson != null && savedJson.isNotEmpty) {
@@ -102,18 +119,17 @@ class _HomeShellState extends State<HomeShell> {
     }
 
     if (loadedGames.isEmpty) {
-      loadedGames.addAll(const [
-        GameItem(
+      loadedGames.add(
+        const GameItem(
           id: 'sample-gba',
           title: 'Clique em "+ Adicionar Jogo" para importar suas ROMs',
           system: 'Game Boy Advance',
           coreId: 'mgba',
           coreName: 'mGBA',
           genre: 'Guia Rápido',
-          playTime: 'Aceita .gba .nes .sfc .n64 .nds .iso .chd...',
           accent: Color(0xFF5C6BC0),
         ),
-      ]);
+      );
     }
 
     if (mounted) {
@@ -154,7 +170,93 @@ class _HomeShellState extends State<HomeShell> {
     return stem.replaceAll('_', ' ').trim();
   }
 
-  /// Baixa automaticamente o motor `.dll` do console em 2º plano quando o usuário clicar em Jogar.
+  Future<void> _fetchCoversInBackground(List<GameItem> games) async {
+    for (final game in games) {
+      if (game.coverPath != null) continue;
+      final cover = await NativeBridge.instance.fetchCover(
+        game.system,
+        game.title,
+        game.id,
+      );
+      if (cover != null && mounted) {
+        final idx = _games.indexWhere((g) => g.id == game.id);
+        if (idx >= 0) {
+          setState(() => _games[idx] = _games[idx].copyWith(coverPath: cover));
+          await _persistGames();
+        }
+      }
+    }
+  }
+
+  Future<void> _importPaths(List<String> paths) async {
+    if (paths.isEmpty) return;
+
+    final added = <GameItem>[];
+    for (final path in paths) {
+      final core = _detectCoreForFile(path);
+      final brand = ConsoleBranding.of(core.id);
+      final title = _cleanTitleFromPath(path);
+      added.add(
+        GameItem(
+          id: 'rom-${path.hashCode.abs()}',
+          title: title,
+          system: core.system,
+          coreId: core.id,
+          coreName: core.name,
+          romPath: path,
+          genre: brand.deviceCode,
+          accent: brand.primary,
+        ),
+      );
+    }
+
+    setState(() {
+      _games.removeWhere((g) => g.romPath == null);
+      for (final g in added) {
+        _games.removeWhere((existing) => existing.romPath == g.romPath);
+        _games.insert(0, g);
+      }
+    });
+    await _persistGames();
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            added.length == 1
+                ? '"${added.first.title}" adicionado! Buscando capa oficial...'
+                : '${added.length} jogos adicionados! Buscando capas oficiais...',
+          ),
+        ),
+      );
+    }
+
+    // Baixa as capas oficiais em segundo plano sem travar a interface
+    _fetchCoversInBackground(added);
+  }
+
+  Future<void> _scanFolder(String folderPath) async {
+    final paths = await NativeBridge.instance.scanFolderForRoms(
+      folderPath,
+      _allAllowedExtensions,
+    );
+    await _importPaths(paths);
+  }
+
+  Future<void> _onSessionFinished(String gameId, int addedSeconds) async {
+    final idx = _games.indexWhere((g) => g.id == gameId);
+    if (idx < 0) return;
+    final updated = _games[idx].copyWith(
+      playSeconds: _games[idx].playSeconds + addedSeconds,
+    );
+    setState(() {
+      _games.removeAt(idx);
+      _games.insert(0, updated);
+    });
+    await _persistGames();
+  }
+
   Future<bool> _ensureCoreReady(String coreId, String systemName) async {
     if (_readyCoreIds.contains(coreId)) return true;
     if (!NativeBridge.instance.isAvailable || _catalogJson.isEmpty) {
@@ -184,59 +286,17 @@ class _HomeShellState extends State<HomeShell> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             behavior: SnackBarBehavior.floating,
-            content: Text(ok ? 'Motor $coreId instalado!' : 'Falha ao instalar $coreId'),
+            content: Text(
+                ok ? 'Motor $coreId instalado!' : 'Falha ao instalar $coreId'),
           ),
         );
       }
     }
   }
 
-  /// Abre o Explorer nativo do Windows para o usuário escolher seus arquivos de jogo (ROMs).
   Future<void> _pickAndAddRomFiles() async {
     final paths = await NativeBridge.instance.pickRomFiles();
-    if (paths.isEmpty) return;
-
-    final added = <GameItem>[];
-    for (final path in paths) {
-      final core = _detectCoreForFile(path);
-      final brand = ConsoleBranding.of(core.id);
-      final title = _cleanTitleFromPath(path);
-      added.add(
-        GameItem(
-          id: 'rom-${path.hashCode}',
-          title: title,
-          system: brand.deviceName,
-          coreId: core.id,
-          coreName: core.name,
-          romPath: path,
-          genre: brand.deviceCode,
-          playTime: 'ROM Local',
-          accent: brand.primary,
-        ),
-      );
-    }
-
-    setState(() {
-      _games.removeWhere((g) => g.romPath == null);
-      for (final g in added) {
-        _games.removeWhere((existing) => existing.romPath == g.romPath);
-        _games.insert(0, g);
-      }
-    });
-    await _persistGames();
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            added.length == 1
-                ? '"${added.first.title}" adicionado à biblioteca!'
-                : '${added.length} jogos adicionados à biblioteca!',
-          ),
-        ),
-      );
-    }
+    await _importPaths(paths);
   }
 
   @override
@@ -247,7 +307,9 @@ class _HomeShellState extends State<HomeShell> {
       LibraryScreen(
         games: _games,
         readyCoreIds: _readyCoreIds,
+        standaloneExes: _standaloneExes,
         onEnsureCoreReady: _ensureCoreReady,
+        onSessionFinished: _onSessionFinished,
         onAddGame: _pickAndAddRomFiles,
       ),
       DefaultTabController(
@@ -256,14 +318,18 @@ class _HomeShellState extends State<HomeShell> {
           children: [
             const TabBar(
               tabs: [
-                Tab(icon: Icon(Icons.tune), text: 'Geral & BIOS'),
+                Tab(icon: Icon(Icons.tune), text: 'Geral, BIOS & Launcher'),
                 Tab(icon: Icon(Icons.memory), text: 'Motores em 2º Plano'),
               ],
             ),
             Expanded(
               child: TabBarView(
                 children: [
-                  const SettingsScreen(),
+                  SettingsScreen(
+                    onScanRomFolder: _scanFolder,
+                    onStandaloneChanged: (map) =>
+                        setState(() => _standaloneExes = map),
+                  ),
                   CoresScreen(
                     catalog: _catalog,
                     installedIds: _readyCoreIds,

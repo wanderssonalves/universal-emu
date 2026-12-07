@@ -374,45 +374,59 @@ class _SidebarNavItem extends StatefulWidget {
 
 class _SidebarNavItemState extends State<_SidebarNavItem> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          height: 44,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            gradient: widget.selected
-                ? LinearGradient(
-                    colors: [
-                      AppColors.bluePrimary.withValues(alpha: 0.34),
-                      AppColors.bluePrimary.withValues(alpha: 0.12),
-                    ],
-                  )
-                : null,
-            color: !widget.selected && _hovered
-                ? Colors.white.withValues(alpha: 0.05)
-                : null,
-            border: Border.all(
-              color: widget.selected
-                  ? AppColors.blueAccent.withValues(alpha: 0.75)
-                  : Colors.transparent,
+    final active = widget.selected || _focused;
+    return FocusableActionDetector(
+      onShowHoverHighlight: (v) => setState(() => _hovered = v),
+      onShowFocusHighlight: (v) => setState(() => _focused = v),
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap();
+            return null;
+          },
+        ),
+      },
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            height: 44,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              gradient: widget.selected
+                  ? LinearGradient(
+                      colors: [
+                        AppColors.bluePrimary.withValues(alpha: 0.34),
+                        AppColors.bluePrimary.withValues(alpha: 0.12),
+                      ],
+                    )
+                  : null,
+              color: !widget.selected && (_hovered || _focused)
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : null,
+              border: Border.all(
+                color: _focused
+                    ? AppColors.blueAccent
+                    : (widget.selected
+                        ? AppColors.blueAccent.withValues(alpha: 0.75)
+                        : Colors.transparent),
+                width: _focused ? 2 : 1,
+              ),
+              boxShadow: active
+                  ? [
+                      BoxShadow(
+                        color: AppColors.bluePrimary.withValues(alpha: 0.25),
+                        blurRadius: 12,
+                      ),
+                    ]
+                  : null,
             ),
-            boxShadow: widget.selected
-                ? [
-                    BoxShadow(
-                      color: AppColors.bluePrimary.withValues(alpha: 0.25),
-                      blurRadius: 12,
-                    ),
-                  ]
-                : null,
-          ),
           child: Row(
             children: [
               AnimatedContainer(
@@ -447,6 +461,7 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

@@ -96,7 +96,7 @@ class _HomeShellState extends State<HomeShell> {
     super.initState();
     _initData();
     _gamepadTimer =
-        Timer.periodic(const Duration(milliseconds: 100), _pollGamepad);
+        Timer.periodic(const Duration(milliseconds: 25), _pollGamepad);
     _dropChannel.setMethodCallHandler((call) async {
       if (call.method == 'onFilesDropped') {
         final raw = call.arguments as List<dynamic>?;
@@ -132,35 +132,48 @@ class _HomeShellState extends State<HomeShell> {
     final downEdge = edge(5);
     final leftEdge = edge(6);
     final rightEdge = edge(7);
-    final aEdge = edge(8);
-    final bEdge = edge(0);
+    final confirmEdge = edge(0); // South: Xbox A / PS Cruz
+    final backEdge = edge(8);    // East: Xbox B / PS Círculo
     _prevGamepadState = state;
 
     if (l1Edge) _cycleTabs(-1);
     if (r1Edge) _cycleTabs(1);
-    if (upEdge) {
-      FocusManager.instance.primaryFocus
-          ?.focusInDirection(TraversalDirection.up);
-    }
-    if (downEdge) {
-      FocusManager.instance.primaryFocus
-          ?.focusInDirection(TraversalDirection.down);
-    }
-    if (leftEdge) {
-      FocusManager.instance.primaryFocus
-          ?.focusInDirection(TraversalDirection.left);
-    }
-    if (rightEdge) {
-      FocusManager.instance.primaryFocus
-          ?.focusInDirection(TraversalDirection.right);
-    }
-    if (aEdge) {
+    if (upEdge) _moveFocus(TraversalDirection.up);
+    if (downEdge) _moveFocus(TraversalDirection.down);
+    if (leftEdge) _moveFocus(TraversalDirection.left);
+    if (rightEdge) _moveFocus(TraversalDirection.right);
+    if (confirmEdge) {
       final ctx = FocusManager.instance.primaryFocus?.context;
       if (ctx != null) Actions.maybeInvoke(ctx, const ActivateIntent());
     }
-    if (bEdge) {
+    if (backEdge) {
       Navigator.of(context).maybePop();
     }
+  }
+
+  void _moveFocus(TraversalDirection dir) {
+    final primary = FocusManager.instance.primaryFocus;
+    bool moved = false;
+    if (primary != null && primary is! FocusScopeNode) {
+      moved = primary.focusInDirection(dir);
+    }
+    if (!moved) {
+      if (dir == TraversalDirection.left || dir == TraversalDirection.up) {
+        FocusScope.of(context).previousFocus();
+      } else {
+        FocusScope.of(context).nextFocus();
+      }
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = FocusManager.instance.primaryFocus?.context;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 150),
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+      }
+    });
   }
 
   Future<void> _initData() async {
@@ -496,7 +509,7 @@ class _HomeShellState extends State<HomeShell> {
         const SingleActivator(LogicalKeyboardKey.f11): () =>
             _windowChannel.invokeMethod<bool>('toggleFullscreen'),
       },
-      child: Focus(
+      child: FocusScope(
         autofocus: true,
         child: AppLayout(
           activeSection: _section,

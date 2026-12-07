@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'core/bridge/native_bridge.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/console_branding.dart';
+import 'core/widgets/app_layout.dart';
 import 'features/cores/cores_screen.dart';
 import 'features/library/library_screen.dart';
 import 'features/settings/settings_screen.dart';
@@ -20,7 +21,7 @@ class UniversalEmuApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Universal Emu',
+      title: 'Universal_Emu',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark(),
       home: const HomeShell(),
@@ -36,38 +37,43 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _selectedIndex = 0;
+  final TextEditingController _searchController = TextEditingController();
+  AppSection _section = AppSection.library;
+  String _searchQuery = '';
+  bool _isGridView = true;
+  String _selectedCategory = 'Todos';
+  int _settingsTab = 1; // Pastas & BIOS como aba principal de referência
   String _catalogJson = '';
   Map<String, String> _standaloneExes = <String, String>{};
 
   static const _catalog = <CoreItem>[
-    CoreItem(id: 'fceumm', name: 'FCEUmm', system: 'NES', extensions: ['nes', 'fds'], requiresBios: false),
-    CoreItem(id: 'snes9x', name: 'Snes9x', system: 'Super Nintendo', extensions: ['sfc', 'smc'], requiresBios: false),
-    CoreItem(id: 'gambatte', name: 'Gambatte', system: 'Game Boy / Color', extensions: ['gb', 'gbc'], requiresBios: false),
-    CoreItem(id: 'mgba', name: 'mGBA', system: 'Game Boy Advance', extensions: ['gba'], requiresBios: false),
-    CoreItem(id: 'mednafen_vb', name: 'Beetle VB', system: 'Virtual Boy', extensions: ['vb', 'vboy'], requiresBios: false),
-    CoreItem(id: 'mupen64plus_next', name: 'Mupen64Plus-Next', system: 'Nintendo 64', extensions: ['z64', 'n64', 'v64'], requiresBios: false),
-    CoreItem(id: 'melonds', name: 'melonDS', system: 'Nintendo DS', extensions: ['nds', 'dsi'], requiresBios: false),
-    CoreItem(id: 'citra', name: 'Citra / Azahar', system: 'Nintendo 3DS', extensions: ['3ds', 'cia', 'cci'], requiresBios: false),
-    CoreItem(id: 'dolphin', name: 'Dolphin', system: 'GameCube / Wii', extensions: ['rvz', 'gcm', 'wbfs'], requiresBios: false),
-    CoreItem(id: 'genesis_plus_gx', name: 'Genesis Plus GX', system: 'Mega Drive / Master System', extensions: ['md', 'gen', 'sms', 'gg'], requiresBios: false),
-    CoreItem(id: 'picodrive', name: 'PicoDrive', system: 'Sega 32X', extensions: ['32x'], requiresBios: false),
-    CoreItem(id: 'mednafen_saturn', name: 'Beetle Saturn', system: 'Sega Saturn', extensions: ['ccd'], requiresBios: true),
-    CoreItem(id: 'flycast', name: 'Flycast', system: 'Sega Dreamcast', extensions: ['cdi', 'gdi'], requiresBios: false),
-    CoreItem(id: 'swanstation', name: 'SwanStation', system: 'PlayStation 1', extensions: ['chd', 'cue', 'bin', 'm3u'], requiresBios: true),
-    CoreItem(id: 'pcsx2', name: 'LRPS2 / PCSX2', system: 'PlayStation 2', extensions: ['gz'], requiresBios: true),
-    CoreItem(id: 'ppsspp', name: 'PPSSPP', system: 'PlayStation Portable (PSP)', extensions: ['iso', 'cso', 'pbp'], requiresBios: false),
-    CoreItem(id: 'stella', name: 'Stella', system: 'Atari 2600', extensions: ['a26'], requiresBios: false),
-    CoreItem(id: 'prosystem', name: 'ProSystem', system: 'Atari 7800', extensions: ['a78'], requiresBios: false),
-    CoreItem(id: 'handy', name: 'Handy', system: 'Atari Lynx', extensions: ['lnx', 'o'], requiresBios: true),
-    CoreItem(id: 'mednafen_pce_fast', name: 'Beetle PCE Fast', system: 'PC Engine / TurboGrafx-16', extensions: ['pce'], requiresBios: false),
-    CoreItem(id: 'mednafen_ngp', name: 'Beetle NeoPop', system: 'Neo Geo Pocket / Color', extensions: ['ngp', 'ngc'], requiresBios: false),
-    CoreItem(id: 'mednafen_wswan', name: 'Beetle WonderSwan', system: 'WonderSwan / Color', extensions: ['ws', 'wsc'], requiresBios: false),
-    CoreItem(id: 'fbneo', name: 'FinalBurn Neo', system: 'Arcade / Neo Geo', extensions: ['zip', '7z'], requiresBios: false),
-    CoreItem(id: 'rpcs3', name: 'RPCS3 (Launcher)', system: 'PlayStation 3', extensions: ['pkg'], requiresBios: true),
-    CoreItem(id: 'vita3k', name: 'Vita3K (Launcher)', system: 'PlayStation Vita', extensions: ['vpk'], requiresBios: true),
-    CoreItem(id: 'cemu', name: 'Cemu (Launcher)', system: 'Wii U', extensions: ['wua', 'wux', 'rpx'], requiresBios: false),
-    CoreItem(id: 'ryujinx', name: 'Ryujinx (Launcher)', system: 'Nintendo Switch', extensions: ['nsp', 'xci'], requiresBios: true),
+    CoreItem(id: 'fceumm', name: 'FCEUmm', system: 'NES', extensions: ['nes', 'fds'], requiresBios: false, version: 'v1.0.3'),
+    CoreItem(id: 'snes9x', name: 'Snes9x', system: 'Super Nintendo', extensions: ['sfc', 'smc'], requiresBios: false, version: 'v1.62'),
+    CoreItem(id: 'mgba', name: 'mGBA', system: 'Game Boy Advance', extensions: ['gba'], requiresBios: false, version: 'v0.10.5'),
+    CoreItem(id: 'mupen64plus_next', name: 'Mupen64Plus-Next', system: 'Nintendo 64', extensions: ['z64', 'n64', 'v64'], requiresBios: false, version: 'v2.5.0'),
+    CoreItem(id: 'melonds', name: 'melonDS', system: 'Nintendo DS', extensions: ['nds', 'dsi'], requiresBios: false, version: 'v0.9.5'),
+    CoreItem(id: 'swanstation', name: 'SwanStation', system: 'PlayStation 1', extensions: ['chd', 'cue', 'bin', 'm3u'], requiresBios: true, version: 'v1.0.0'),
+    CoreItem(id: 'gambatte', name: 'Gambatte', system: 'Game Boy / Color', extensions: ['gb', 'gbc'], requiresBios: false, version: 'v0.5.0'),
+    CoreItem(id: 'citra', name: 'Citra / Azahar', system: 'Nintendo 3DS', extensions: ['3ds', 'cia', 'cci'], requiresBios: false, version: 'v2.1.0'),
+    CoreItem(id: 'dolphin', name: 'Dolphin', system: 'GameCube / Wii', extensions: ['rvz', 'gcm', 'wbfs'], requiresBios: false, version: 'v5.0'),
+    CoreItem(id: 'genesis_plus_gx', name: 'Genesis Plus GX', system: 'Mega Drive / Master System', extensions: ['md', 'gen', 'sms', 'gg'], requiresBios: false, version: 'v1.7.4'),
+    CoreItem(id: 'picodrive', name: 'PicoDrive', system: 'Sega 32X', extensions: ['32x'], requiresBios: false, version: 'v1.99'),
+    CoreItem(id: 'mednafen_saturn', name: 'Beetle Saturn', system: 'Sega Saturn', extensions: ['ccd'], requiresBios: true, version: 'v1.32'),
+    CoreItem(id: 'flycast', name: 'Flycast', system: 'Sega Dreamcast', extensions: ['cdi', 'gdi'], requiresBios: false, version: 'v2.3'),
+    CoreItem(id: 'pcsx2', name: 'LRPS2 / PCSX2', system: 'PlayStation 2', extensions: ['gz'], requiresBios: true, version: 'v2.0'),
+    CoreItem(id: 'ppsspp', name: 'PPSSPP', system: 'PlayStation Portable (PSP)', extensions: ['iso', 'cso', 'pbp'], requiresBios: false, version: 'v1.17'),
+    CoreItem(id: 'stella', name: 'Stella', system: 'Atari 2600', extensions: ['a26'], requiresBios: false, version: 'v6.7'),
+    CoreItem(id: 'prosystem', name: 'ProSystem', system: 'Atari 7800', extensions: ['a78'], requiresBios: false, version: 'v1.3'),
+    CoreItem(id: 'handy', name: 'Handy', system: 'Atari Lynx', extensions: ['lnx', 'o'], requiresBios: true, version: 'v0.98'),
+    CoreItem(id: 'mednafen_pce_fast', name: 'Beetle PCE Fast', system: 'PC Engine / TurboGrafx-16', extensions: ['pce'], requiresBios: false, version: 'v1.29'),
+    CoreItem(id: 'mednafen_ngp', name: 'Beetle NeoPop', system: 'Neo Geo Pocket / Color', extensions: ['ngp', 'ngc'], requiresBios: false, version: 'v1.29'),
+    CoreItem(id: 'mednafen_wswan', name: 'Beetle WonderSwan', system: 'WonderSwan / Color', extensions: ['ws', 'wsc'], requiresBios: false, version: 'v1.29'),
+    CoreItem(id: 'fbneo', name: 'FinalBurn Neo', system: 'Arcade / Neo Geo', extensions: ['zip', '7z'], requiresBios: false, version: 'v1.0.0'),
+    CoreItem(id: 'mednafen_vb', name: 'Beetle VB', system: 'Virtual Boy', extensions: ['vb', 'vboy'], requiresBios: false, version: 'v1.29'),
+    CoreItem(id: 'rpcs3', name: 'RPCS3 (Launcher)', system: 'PlayStation 3', extensions: ['pkg'], requiresBios: true, version: 'Launcher'),
+    CoreItem(id: 'vita3k', name: 'Vita3K (Launcher)', system: 'PlayStation Vita', extensions: ['vpk'], requiresBios: true, version: 'Launcher'),
+    CoreItem(id: 'cemu', name: 'Cemu (Launcher)', system: 'Wii U', extensions: ['wua', 'wux', 'rpx'], requiresBios: false, version: 'Launcher'),
+    CoreItem(id: 'ryujinx', name: 'Ryujinx (Launcher)', system: 'Nintendo Switch', extensions: ['nsp', 'xci'], requiresBios: true, version: 'Launcher'),
   ];
 
   final Set<String> _readyCoreIds = <String>{};
@@ -80,6 +86,12 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     _initData();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _initData() async {
@@ -119,17 +131,54 @@ class _HomeShellState extends State<HomeShell> {
     }
 
     if (loadedGames.isEmpty) {
-      loadedGames.add(
-        const GameItem(
-          id: 'sample-gba',
-          title: 'Clique em "+ Adicionar Jogo" para importar suas ROMs',
+      loadedGames.addAll(const [
+        GameItem(
+          id: 'sample-gba-1',
+          title: 'Aventura de Bolso',
           system: 'Game Boy Advance',
           coreId: 'mgba',
           coreName: 'mGBA',
-          genre: 'Guia Rápido',
+          genre: 'RPG',
           accent: Color(0xFF5C6BC0),
         ),
-      );
+        GameItem(
+          id: 'sample-snes-1',
+          title: 'Herói da Espada',
+          system: 'Super Nintendo',
+          coreId: 'snes9x',
+          coreName: 'Snes9x',
+          genre: 'Aventura',
+          accent: Color(0xFF7C4DFF),
+        ),
+        GameItem(
+          id: 'sample-n64-1',
+          title: 'Reino Misterioso',
+          system: 'Nintendo 64',
+          coreId: 'mupen64plus_next',
+          coreName: 'Mupen64Plus-Next',
+          genre: '3D',
+          accent: Color(0xFF26A69A),
+        ),
+        GameItem(
+          id: 'sample-ps1-1',
+          title: 'Aventuras Galácticas',
+          system: 'PlayStation 1',
+          coreId: 'swanstation',
+          coreName: 'SwanStation',
+          genre: 'Sci-Fi',
+          discs: ['Disco 1', 'Disco 2'],
+          accent: Color(0xFF14B8A6),
+        ),
+        GameItem(
+          id: 'sample-nds-1',
+          title: 'Lendas de Cristal',
+          system: 'Nintendo DS',
+          coreId: 'melonds',
+          coreName: 'melonDS',
+          genre: 'Fantasia',
+          accent: Color(0xFFEA580C),
+        ),
+      ]);
     }
 
     if (mounted) {
@@ -155,9 +204,7 @@ class _HomeShellState extends State<HomeShell> {
     final dot = lower.lastIndexOf('.');
     final ext = dot >= 0 ? lower.substring(dot + 1) : '';
     for (final core in _catalog) {
-      if (core.extensions.contains(ext)) {
-        return core;
-      }
+      if (core.extensions.contains(ext)) return core;
     }
     return _catalog.firstWhere((c) => c.id == 'mgba');
   }
@@ -188,8 +235,8 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
-  Future<void> _importPaths(List<String> paths) async {
-    if (paths.isEmpty) return;
+  Future<int> _importPaths(List<String> paths) async {
+    if (paths.isEmpty) return 0;
 
     final added = <GameItem>[];
     for (final path in paths) {
@@ -232,16 +279,16 @@ class _HomeShellState extends State<HomeShell> {
       );
     }
 
-    // Baixa as capas oficiais em segundo plano sem travar a interface
     _fetchCoversInBackground(added);
+    return added.length;
   }
 
-  Future<void> _scanFolder(String folderPath) async {
+  Future<int> _scanFolder(String folderPath) async {
     final paths = await NativeBridge.instance.scanFolderForRoms(
       folderPath,
       _allAllowedExtensions,
     );
-    await _importPaths(paths);
+    return _importPaths(paths);
   }
 
   Future<void> _onSessionFinished(String gameId, int addedSeconds) async {
@@ -270,27 +317,35 @@ class _HomeShellState extends State<HomeShell> {
     return ok;
   }
 
-  Future<void> _toggleCore(String coreId) async {
-    if (_readyCoreIds.contains(coreId)) {
-      NativeBridge.instance.removeCore(coreId);
-      setState(() => _readyCoreIds.remove(coreId));
-    } else {
+  Future<void> _installOrUpdateCore(String coreId) async {
+    final ok = await NativeBridge.instance.installCore(_catalogJson, coreId);
+    if (mounted) {
+      if (ok) {
+        setState(() => _readyCoreIds.add(coreId));
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
-          content: Text('Baixando motor $coreId...'),
+          content: Text(
+            ok
+                ? 'Motor $coreId instalado/atualizado com sucesso!'
+                : 'Não foi possível baixar o motor $coreId.',
+          ),
         ),
       );
-      final ok = await _ensureCoreReady(coreId, coreId);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text(
-                ok ? 'Motor $coreId instalado!' : 'Falha ao instalar $coreId'),
-          ),
-        );
-      }
+    }
+  }
+
+  Future<void> _removeCore(String coreId) async {
+    NativeBridge.instance.removeCore(coreId);
+    if (mounted) {
+      setState(() => _readyCoreIds.remove(coreId));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Motor $coreId removido.'),
+        ),
+      );
     }
   }
 
@@ -299,96 +354,82 @@ class _HomeShellState extends State<HomeShell> {
     await _importPaths(paths);
   }
 
+  void _cycleTabs(int delta) {
+    if (_section == AppSection.library) {
+      final tabs = <String>{'Todos', 'GBA', 'SNES', 'N64', 'PS1', 'NDS'};
+      for (final g in _games) {
+        tabs.add(g.shortSystem);
+      }
+      final list = tabs.toList();
+      final idx = list.indexOf(_selectedCategory);
+      final next = (idx + delta) % list.length;
+      setState(() => _selectedCategory = list[next < 0 ? list.length - 1 : next]);
+    } else if (_section == AppSection.settings) {
+      setState(() => _settingsTab = (_settingsTab + delta) % 3);
+      if (_settingsTab < 0) setState(() => _settingsTab = 2);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDesktop = MediaQuery.sizeOf(context).width >= 800;
+    final (String l1r1, String? yLabel, bool showTopbar, bool showViewToggle) =
+        switch (_section) {
+      AppSection.library => ('Alternar categoria', 'Opções', true, true),
+      AppSection.engines => ('Navegar sistemas', null, true, false),
+      AppSection.settings => ('Alternar aba', 'Restaurar Padrão', false, false),
+    };
 
-    final pages = <Widget>[
-      LibraryScreen(
-        games: _games,
-        readyCoreIds: _readyCoreIds,
-        standaloneExes: _standaloneExes,
-        onEnsureCoreReady: _ensureCoreReady,
-        onSessionFinished: _onSessionFinished,
-        onAddGame: _pickAndAddRomFiles,
-      ),
-      DefaultTabController(
-        length: 2,
-        child: Column(
-          children: [
-            const TabBar(
-              tabs: [
-                Tab(icon: Icon(Icons.tune), text: 'Geral, BIOS & Launcher'),
-                Tab(icon: Icon(Icons.memory), text: 'Motores em 2º Plano'),
-              ],
-            ),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  SettingsScreen(
-                    onScanRomFolder: _scanFolder,
-                    onStandaloneChanged: (map) =>
-                        setState(() => _standaloneExes = map),
-                  ),
-                  CoresScreen(
-                    catalog: _catalog,
-                    installedIds: _readyCoreIds,
-                    onToggleInstall: _toggleCore,
-                  ),
-                ],
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.bracketLeft): () =>
+            _cycleTabs(-1),
+        const SingleActivator(LogicalKeyboardKey.bracketRight): () =>
+            _cycleTabs(1),
+      },
+      child: Focus(
+        autofocus: true,
+        child: AppLayout(
+          activeSection: _section,
+          onSelectSection: (s) => setState(() => _section = s),
+          searchController: _searchController,
+          onSearchChanged: (q) => setState(() => _searchQuery = q),
+          onAddGame: _pickAndAddRomFiles,
+          onOpenFilters: () => _cycleTabs(1),
+          isGridView: _isGridView,
+          onToggleViewMode: () => setState(() => _isGridView = !_isGridView),
+          showTopbar: showTopbar,
+          showViewToggle: showViewToggle,
+          controllerConnected: NativeBridge.instance.isAvailable,
+          footerL1R1Label: l1r1,
+          footerYLabel: yLabel,
+          child: switch (_section) {
+            AppSection.library => LibraryScreen(
+                games: _games,
+                readyCoreIds: _readyCoreIds,
+                standaloneExes: _standaloneExes,
+                searchQuery: _searchQuery,
+                isGridView: _isGridView,
+                selectedCategory: _selectedCategory,
+                onCategoryChanged: (c) => setState(() => _selectedCategory = c),
+                onEnsureCoreReady: _ensureCoreReady,
+                onSessionFinished: _onSessionFinished,
               ),
-            ),
-          ],
+            AppSection.engines => CoresScreen(
+                catalog: _catalog,
+                installedIds: _readyCoreIds,
+                searchQuery: _searchQuery,
+                onInstallOrUpdate: _installOrUpdateCore,
+                onRemove: _removeCore,
+              ),
+            AppSection.settings => SettingsScreen(
+                selectedTab: _settingsTab,
+                onTabChanged: (t) => setState(() => _settingsTab = t),
+                onScanRomFolder: _scanFolder,
+                onStandaloneChanged: (map) =>
+                    setState(() => _standaloneExes = map),
+              ),
+          },
         ),
-      ),
-    ];
-
-    if (isDesktop) {
-      return Scaffold(
-        body: Row(
-          children: [
-            NavigationRail(
-              selectedIndex: _selectedIndex,
-              onDestinationSelected: (i) => setState(() => _selectedIndex = i),
-              labelType: NavigationRailLabelType.all,
-              destinations: const [
-                NavigationRailDestination(
-                  icon: Icon(Icons.sports_esports_outlined),
-                  selectedIcon: Icon(Icons.sports_esports),
-                  label: Text('Jogos'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.settings_outlined),
-                  selectedIcon: Icon(Icons.settings),
-                  label: Text('Ajustes'),
-                ),
-              ],
-            ),
-            const VerticalDivider(width: 1),
-            Expanded(child: pages[_selectedIndex]),
-          ],
-        ),
-      );
-    }
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Universal Emu')),
-      body: pages[_selectedIndex],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: (i) => setState(() => _selectedIndex = i),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.sports_esports_outlined),
-            selectedIcon: Icon(Icons.sports_esports),
-            label: 'Jogos',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
-            label: 'Ajustes',
-          ),
-        ],
       ),
     );
   }

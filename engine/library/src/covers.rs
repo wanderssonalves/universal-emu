@@ -149,8 +149,111 @@ impl CoverCache {
             }
         }
 
+        // Camada 2: busca fuzzy na listagem HTML do diretório Named_Boxarts do libretro-thumbnails
+        if let Some(matched_url) = self.fuzzy_find_cover_url(&client, system, base) {
+            if let Ok(response) = client.get(&matched_url).send() {
+                if response.status().is_success() {
+                    if let Ok(bytes) = response.bytes() {
+                        if !bytes.is_empty() {
+                            let target = self.cover_path(system, crc32);
+                            if let Some(parent) = target.parent() {
+                                fs::create_dir_all(parent)?;
+                            }
+                            fs::write(&target, &bytes)?;
+                            return Ok(target);
+                        }
+                    }
+                }
+            }
+        }
+
         Err(CoverError::NotFound(title.to_string()))
     }
+
+    /// Procura a capa mais parecida na listagem oficial de `Named_Boxarts` do console
+    /// comparando tokens normalizados (resolve nomes curtos como "Pokemon Fire Red" -> "Pokemon - FireRed Version (USA).png").
+    fn fuzzy_find_cover_url(
+        &self,
+        client: &reqwest::blocking::Client,
+        system: &str,
+        query_title: &str,
+    ) -> Option<String> {
+        let query_tokens = tokenize(query_title);
+        if query_tokens.is_empty() {
+            return None;
+        }
+        let repo_system = libretro_system_name(system);
+        let dir_url = format!(
+            "{}/{}/Named_Boxarts/",
+            LIBRETRO_THUMBNAILS_BASE,
+            percent_encode_segment(repo_system),
+        );
+        let html = client.get(&dir_url).send().ok()?.text().ok()?;
+
+        let mut best_href: Option<String> = None;
+        let mut best_score: usize = 0;
+
+        for part in html.split("href=\"").skip(1) {
+            let Some(end) = part.find('"') else {
+                continue;
+            };
+            let href = &part[..end];
+            if !href.ends_with(".png") {
+                continue;
+            }
+            let decoded = percent_decode_simple(href);
+            let cand_tokens = tokenize(&decoded);
+            if cand_tokens.is_empty() {
+                continue;
+            }
+            let mut matches = 0usize;
+            for qt in &query_tokens {
+                if cand_tokens.iter().any(|ct| ct == qt || ct.contains(qt.as_str())) {
+                    matches += 1;
+                }
+            }
+            if matches == 0 {
+                continue;
+            }
+            // Pontua mais alto se todos os tokens baterem e prioriza versão USA
+            let usa_bonus = if decoded.contains("(USA") { 1 } else { 0 };
+            let score = matches * 10 + usa_bonus;
+            if matches * 2 >= query_tokens.len() && score > best_score {
+                best_score = score;
+                best_href = Some(href.to_string());
+            }
+        }
+
+        best_href.map(|h| format!("{dir_url}{h}"))
+    }
+}
+
+fn tokenize(s: &str) -> Vec<String> {
+    s.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| t.len() >= 2 && *t != "png" && *t != "usa" && *t != "europe" && *t != "japan")
+        .map(String::from)
+        .collect()
+}
+
+fn percent_decode_simple(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn strip_tags(title: &str) -> String {

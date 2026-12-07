@@ -313,12 +313,12 @@ class _HomeShellState extends State<HomeShell> {
       final brand = ConsoleBranding.of(core.id);
       final title = _cleanTitleFromPath(path);
       final id = 'rom-${path.hashCode.abs()}';
-      // Busca imediata da capa oficial (até 4s) para o card já nascer com capa
+      // Busca imediata da capa oficial (exata + fuzzy) para o card já nascer com capa
       String? cover;
       try {
         cover = await NativeBridge.instance
             .fetchCover(core.system, title, id)
-            .timeout(const Duration(seconds: 4));
+            .timeout(const Duration(seconds: 8));
       } catch (_) {}
 
       added.add(

@@ -142,15 +142,10 @@ class Sidebar extends StatelessWidget {
             child: Row(
               children: [
                 Container(
-                  width: 40,
-                  height: 40,
+                  width: 42,
+                  height: 42,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(11),
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [AppColors.blueAccent, AppColors.bluePrimary],
-                    ),
                     boxShadow: [
                       BoxShadow(
                         color: AppColors.bluePrimary.withValues(alpha: 0.45),
@@ -158,10 +153,10 @@ class Sidebar extends StatelessWidget {
                       ),
                     ],
                   ),
-                  child: const Icon(
-                    Icons.sports_esports_rounded,
-                    color: Colors.white,
-                    size: 24,
+                  clipBehavior: Clip.antiAlias,
+                  child: Image.asset(
+                    'assets/logo.png',
+                    fit: BoxFit.cover,
                   ),
                 ),
                 const SizedBox(width: 11),

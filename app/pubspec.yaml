@@ -20,3 +20,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/cores_catalog.json
+    - assets/logo.png

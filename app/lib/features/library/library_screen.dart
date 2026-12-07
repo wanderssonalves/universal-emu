@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../core/bridge/native_bridge.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/console_branding.dart';
 import '../player/player_screen.dart';
 import 'game_detail_sheet.dart';
 
@@ -10,6 +12,7 @@ class GameItem {
   final String system;
   final String coreId;
   final String coreName;
+  final String? romPath;
   final String genre;
   final String playTime;
   final List<String> discs;
@@ -22,20 +25,52 @@ class GameItem {
     required this.system,
     required this.coreId,
     required this.coreName,
+    this.romPath,
     this.genre = 'Clássico',
     this.playTime = '0h jogadas',
     this.discs = const <String>['Disco 1'],
     this.accent = const Color(0xFF3B82F6),
     this.favorite = false,
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'system': system,
+        'coreId': coreId,
+        'coreName': coreName,
+        'romPath': romPath,
+        'genre': genre,
+        'playTime': playTime,
+        'discs': discs,
+        'favorite': favorite,
+      };
+
+  factory GameItem.fromJson(Map<String, dynamic> m) {
+    final coreId = (m['coreId'] as String?) ?? 'mgba';
+    final brand = ConsoleBranding.of(coreId);
+    return GameItem(
+      id: (m['id'] as String?) ?? DateTime.now().millisecondsSinceEpoch.toString(),
+      title: (m['title'] as String?) ?? 'Jogo',
+      system: (m['system'] as String?) ?? brand.deviceName,
+      coreId: coreId,
+      coreName: (m['coreName'] as String?) ?? coreId,
+      romPath: m['romPath'] as String?,
+      genre: (m['genre'] as String?) ?? 'ROM Local',
+      playTime: (m['playTime'] as String?) ?? 'Pronto',
+      discs: (m['discs'] as List<dynamic>?)?.cast<String>() ?? const ['Disco 1'],
+      accent: brand.primary,
+      favorite: (m['favorite'] as bool?) ?? false,
+    );
+  }
 }
 
-/// HUD principal estilo Steam / Epic Games / Roblox:
-/// Top bar de busca, Hero Banner em destaque, carrossel "Continuar Jogando" e grid de capas.
+/// HUD principal estilo Steam / Epic Games / Roblox com identidade visual própria
+/// (logo exclusiva, código e paleta de cor) para cada aparelho emulado.
 class LibraryScreen extends StatefulWidget {
   final List<GameItem> games;
   final Set<String> readyCoreIds;
-  final Future<void> Function(String coreId, String systemName) onEnsureCoreReady;
+  final Future<bool> Function(String coreId, String systemName) onEnsureCoreReady;
   final VoidCallback onAddGame;
 
   const LibraryScreen({
@@ -59,37 +94,62 @@ class _LibraryScreenState extends State<LibraryScreen> {
     int selectedDiscIndex,
     int? selectedSaveSlot,
   ) async {
+    final brand = ConsoleBranding.of(game.coreId);
     if (!widget.readyCoreIds.contains(game.coreId)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             behavior: SnackBarBehavior.floating,
-            content: Text('Preparando motor de ${game.system} em segundo plano...'),
-            duration: const Duration(milliseconds: 900),
+            content: Text(
+              'Baixando motor ${brand.deviceCode} (${brand.deviceName}) em segundo plano...',
+            ),
+            duration: const Duration(seconds: 4),
           ),
         );
       }
-      await widget.onEnsureCoreReady(game.coreId, game.system);
+      final ok = await widget.onEnsureCoreReady(game.coreId, game.system);
+      if (!ok && mounted && game.romPath != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              'Falha ao baixar o motor de ${brand.deviceName}. Verifique sua conexão.',
+            ),
+          ),
+        );
+        return;
+      }
     }
 
     if (!mounted) return;
     final discSuffix =
         game.discs.length > 1 ? ' (${game.discs[selectedDiscIndex]})' : '';
+    final corePath = game.romPath != null
+        ? NativeBridge.instance.coreBinaryPath(game.coreId)
+        : null;
+
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => PlayerScreen(gameTitle: '${game.title}$discSuffix'),
+        builder: (_) => PlayerScreen(
+          gameTitle: '${game.title}$discSuffix',
+          coreId: game.coreId,
+          corePath: corePath,
+          romPath: game.romPath,
+          discs: game.discs,
+        ),
       ),
     );
   }
 
   void _openDetails(GameItem game) {
+    final brand = ConsoleBranding.of(game.coreId);
     final coreReady = widget.readyCoreIds.contains(game.coreId);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (_) => GameDetailSheet(
         title: game.title,
-        system: game.system,
+        system: '${brand.deviceCode} • ${brand.deviceName}',
         coreName: coreReady
             ? '${game.coreName} (pronto)'
             : '${game.coreName} (automático ao jogar)',
@@ -113,11 +173,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     final systems = widget.games.map((g) => g.system).toSet().toList()..sort();
     final filtered = widget.games.where((g) {
+      final brand = ConsoleBranding.of(g.coreId);
       final matchesSystem =
           _selectedSystem == null || g.system == _selectedSystem;
       final matchesQuery = _query.isEmpty ||
           g.title.toLowerCase().contains(_query) ||
           g.system.toLowerCase().contains(_query) ||
+          brand.deviceCode.toLowerCase().contains(_query) ||
           g.genre.toLowerCase().contains(_query);
       return matchesSystem && matchesQuery;
     }).toList();
@@ -126,7 +188,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     return CustomScrollView(
       slivers: [
-        // HUD Top Bar estilo Epic / Steam / Roblox
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
@@ -186,7 +247,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ),
 
-        // Hero Spotlight Banner estilo Steam / Epic Games
         if (featured != null && _query.isEmpty && _selectedSystem == null)
           SliverToBoxAdapter(
             child: Padding(
@@ -200,7 +260,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ),
           ),
 
-        // Carrossel horizontal "Continuar Jogando" estilo Roblox / Steam
         if (widget.games.length > 1 && _query.isEmpty && _selectedSystem == null)
           SliverToBoxAdapter(
             child: Column(
@@ -235,24 +294,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ),
           ),
 
-        // Filtros rápidos por console
         SliverToBoxAdapter(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Sua Biblioteca (${filtered.length})',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  'Sua Biblioteca (${filtered.length})',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               if (systems.isNotEmpty)
@@ -288,7 +341,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ),
 
-        // Grid de Capas estilo Epic / Steam
         if (filtered.isEmpty)
           const SliverFillRemaining(
             hasScrollBody: false,
@@ -343,17 +395,19 @@ class _HeroSpotlight extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final brand = ConsoleBranding.of(game.coreId);
+
     return Container(
-      height: isDesktop ? 230 : 200,
+      height: isDesktop ? 235 : 210,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: game.accent.withValues(alpha: 0.45)),
+        border: Border.all(color: brand.primary.withValues(alpha: 0.5)),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            game.accent.withValues(alpha: 0.42),
-            AppTheme.surfaceElevated,
+            brand.primary.withValues(alpha: 0.42),
+            brand.secondary.withValues(alpha: 0.25),
             AppTheme.surface,
           ],
         ),
@@ -361,12 +415,18 @@ class _HeroSpotlight extends StatelessWidget {
       child: Stack(
         children: [
           Positioned(
-            right: -20,
-            bottom: -20,
-            child: Icon(
-              Icons.sports_esports,
-              size: isDesktop ? 210 : 140,
-              color: Colors.white.withValues(alpha: 0.06),
+            right: 28,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: Opacity(
+                opacity: isDesktop ? 0.9 : 0.25,
+                child: ConsoleLogo(
+                  brand: brand,
+                  size: isDesktop ? 116 : 84,
+                  showCode: isDesktop,
+                ),
+              ),
             ),
           ),
           Padding(
@@ -381,15 +441,15 @@ class _HeroSpotlight extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: Colors.black45,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.white12),
+                    border: Border.all(color: brand.primary.withValues(alpha: 0.5)),
                   ),
                   child: Text(
-                    'EM DESTAQUE • ${game.system.toUpperCase()}',
+                    '${brand.deviceCode} • ${brand.deviceName.toUpperCase()}',
                     style: const TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                       letterSpacing: 0.8,
-                      color: Colors.white70,
+                      color: Colors.white,
                     ),
                   ),
                 ),
@@ -456,8 +516,10 @@ class _ContinueCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final brand = ConsoleBranding.of(game.coreId);
+
     return SizedBox(
-      width: 260,
+      width: 272,
       child: Card(
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -465,20 +527,20 @@ class _ContinueCard extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 84,
+                width: 88,
                 height: double.infinity,
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      game.accent.withValues(alpha: 0.55),
+                      brand.primary.withValues(alpha: 0.35),
                       AppTheme.surfaceElevated,
                     ],
                   ),
                 ),
-                child: const Icon(Icons.play_circle_fill,
-                    size: 36, color: Colors.white70),
+                alignment: Alignment.center,
+                child: ConsoleLogo(brand: brand, size: 46, showCode: true),
               ),
               Expanded(
                 child: Padding(
@@ -495,11 +557,14 @@ class _ContinueCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        game.system,
+                        brand.deviceName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 12, color: Colors.white60),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: brand.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                       const SizedBox(height: 8),
                       Row(
@@ -542,6 +607,8 @@ class _GameCoverCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final brand = ConsoleBranding.of(game.coreId);
+
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -559,17 +626,14 @@ class _GameCoverCard extends StatelessWidget {
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                         colors: [
-                          game.accent.withValues(alpha: 0.45),
+                          brand.primary.withValues(alpha: 0.32),
+                          brand.secondary.withValues(alpha: 0.16),
                           AppTheme.surfaceElevated,
                         ],
                       ),
                     ),
                     alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.sports_esports_rounded,
-                      size: 48,
-                      color: Colors.white38,
-                    ),
+                    child: ConsoleLogo(brand: brand, size: 64, showCode: true),
                   ),
                   Positioned(
                     top: 8,
@@ -580,9 +644,12 @@ class _GameCoverCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: Colors.black54,
                         borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: brand.primary.withValues(alpha: 0.6),
+                        ),
                       ),
                       child: Text(
-                        game.system,
+                        brand.deviceName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

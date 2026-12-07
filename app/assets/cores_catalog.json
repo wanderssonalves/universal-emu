@@ -1,0 +1,316 @@
+{
+  "version": 2,
+  "cores": [
+    {
+      "id": "fceumm",
+      "name": "FCEUmm",
+      "system": "NES",
+      "backend": "libretro",
+      "extensions": ["nes", "fds", "unf", "unif", "zip"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/fceumm_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/fceumm_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "snes9x",
+      "name": "Snes9x",
+      "system": "Super Nintendo",
+      "backend": "libretro",
+      "extensions": ["sfc", "smc", "swc", "fig", "zip"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/snes9x_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/snes9x_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "gambatte",
+      "name": "Gambatte",
+      "system": "Game Boy / Color",
+      "backend": "libretro",
+      "extensions": ["gb", "gbc", "dmg", "zip"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/gambatte_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/gambatte_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "mgba",
+      "name": "mGBA",
+      "system": "Game Boy Advance",
+      "backend": "libretro",
+      "extensions": ["gba", "gb", "gbc", "zip"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mgba_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mgba_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "mednafen_vb",
+      "name": "Beetle VB",
+      "system": "Virtual Boy",
+      "backend": "libretro",
+      "extensions": ["vb", "vboy", "zip"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_vb_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_vb_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "mupen64plus_next",
+      "name": "Mupen64Plus-Next",
+      "system": "Nintendo 64",
+      "backend": "libretro",
+      "extensions": ["n64", "v64", "z64", "ndd", "zip"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mupen64plus_next_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mupen64plus_next_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "melonds",
+      "name": "melonDS",
+      "system": "Nintendo DS",
+      "backend": "libretro",
+      "extensions": ["nds", "dsi", "zip"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/melonds_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/melonds_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "citra",
+      "name": "Citra / Azahar",
+      "system": "Nintendo 3DS",
+      "backend": "libretro",
+      "extensions": ["3ds", "3dsx", "cia", "cxi", "cci"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/citra_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/citra_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "dolphin",
+      "name": "Dolphin",
+      "system": "GameCube / Wii",
+      "backend": "libretro",
+      "extensions": ["iso", "rvz", "gcm", "gcz", "wbfs", "ciso"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/dolphin_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/dolphin_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "genesis_plus_gx",
+      "name": "Genesis Plus GX",
+      "system": "Mega Drive / Master System / Sega CD",
+      "backend": "libretro",
+      "extensions": ["md", "gen", "smd", "sms", "gg", "sg", "chd", "cue", "zip"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/genesis_plus_gx_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/genesis_plus_gx_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "picodrive",
+      "name": "PicoDrive",
+      "system": "Sega 32X",
+      "backend": "libretro",
+      "extensions": ["32x", "md", "bin", "zip"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/picodrive_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/picodrive_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "mednafen_saturn",
+      "name": "Beetle Saturn",
+      "system": "Sega Saturn",
+      "backend": "libretro",
+      "extensions": ["chd", "cue", "ccd", "m3u"],
+      "requires_bios": true,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_saturn_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_saturn_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "flycast",
+      "name": "Flycast",
+      "system": "Sega Dreamcast",
+      "backend": "libretro",
+      "extensions": ["chd", "cdi", "gdi", "cue", "m3u"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/flycast_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/flycast_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "swanstation",
+      "name": "SwanStation",
+      "system": "PlayStation 1",
+      "backend": "libretro",
+      "extensions": ["chd", "cue", "bin", "iso", "pbp", "m3u"],
+      "requires_bios": true,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/swanstation_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/swanstation_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "pcsx2",
+      "name": "LRPS2 / PCSX2",
+      "system": "PlayStation 2",
+      "backend": "libretro",
+      "extensions": ["iso", "chd", "cso", "bin", "gz"],
+      "requires_bios": true,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/pcsx2_libretro.dll.zip"
+      }
+    },
+    {
+      "id": "ppsspp",
+      "name": "PPSSPP",
+      "system": "PlayStation Portable (PSP)",
+      "backend": "libretro",
+      "extensions": ["iso", "cso", "pbp", "elf", "prx"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/ppsspp_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/ppsspp_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "stella",
+      "name": "Stella",
+      "system": "Atari 2600",
+      "backend": "libretro",
+      "extensions": ["a26", "bin", "zip"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/stella_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/stella_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "prosystem",
+      "name": "ProSystem",
+      "system": "Atari 7800",
+      "backend": "libretro",
+      "extensions": ["a78", "bin", "zip"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/prosystem_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/prosystem_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "handy",
+      "name": "Handy",
+      "system": "Atari Lynx",
+      "backend": "libretro",
+      "extensions": ["lnx", "o", "zip"],
+      "requires_bios": true,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/handy_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/handy_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "mednafen_pce_fast",
+      "name": "Beetle PCE Fast",
+      "system": "PC Engine / TurboGrafx-16",
+      "backend": "libretro",
+      "extensions": ["pce", "chd", "cue", "ccd", "zip"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_pce_fast_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_pce_fast_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "mednafen_ngp",
+      "name": "Beetle NeoPop",
+      "system": "Neo Geo Pocket / Color",
+      "backend": "libretro",
+      "extensions": ["ngp", "ngc", "zip"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_ngp_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_ngp_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "mednafen_wswan",
+      "name": "Beetle WonderSwan",
+      "system": "WonderSwan / Color",
+      "backend": "libretro",
+      "extensions": ["ws", "wsc", "zip"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_wswan_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_wswan_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "fbneo",
+      "name": "FinalBurn Neo",
+      "system": "Arcade / Neo Geo",
+      "backend": "libretro",
+      "extensions": ["zip", "7z"],
+      "requires_bios": false,
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/fbneo_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/fbneo_libretro_android.so.zip"
+      }
+    },
+    {
+      "id": "rpcs3",
+      "name": "RPCS3 (Launcher)",
+      "system": "PlayStation 3",
+      "backend": "standalone",
+      "extensions": ["iso", "pkg", "bin"],
+      "requires_bios": true,
+      "downloads": {}
+    },
+    {
+      "id": "vita3k",
+      "name": "Vita3K (Launcher)",
+      "system": "PlayStation Vita",
+      "backend": "standalone",
+      "extensions": ["vpk", "zip"],
+      "requires_bios": true,
+      "downloads": {}
+    },
+    {
+      "id": "cemu",
+      "name": "Cemu (Launcher)",
+      "system": "Wii U",
+      "backend": "standalone",
+      "extensions": ["wua", "wux", "wud", "rpx"],
+      "requires_bios": false,
+      "downloads": {}
+    },
+    {
+      "id": "ryujinx",
+      "name": "Ryujinx (Launcher)",
+      "system": "Nintendo Switch",
+      "backend": "standalone",
+      "extensions": ["nsp", "xci", "nca"],
+      "requires_bios": true,
+      "downloads": {}
+    }
+  ]
+}

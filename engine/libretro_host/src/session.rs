@@ -18,7 +18,8 @@ use crate::audio::AudioRing;
 use crate::callbacks::{
     audio_sample_batch_callback, audio_sample_callback, clear_context, current_fps,
     environment_callback, input_poll_callback, input_state_callback, install_context,
-    set_audio_volume, swap_disc, update_input_bitmask, video_refresh_callback, CallbackContext,
+    set_audio_volume, set_system_av_info, swap_disc, update_input_bitmask, video_refresh_callback,
+    CallbackContext,
 };
 use crate::ffi_types::*;
 use crate::video::{FrameBuffer, PixelFormat};
@@ -246,6 +247,7 @@ fn run_core_thread(
 
         let mut av_info = retro_system_av_info::default();
         retro_get_system_av_info(&mut av_info);
+        set_system_av_info(av_info);
 
         // Carregar SRAM existente (.srm)
         let sram_path = sram_path_for(&config.save_dir, &config.rom_path);

@@ -1,5 +1,5 @@
-//! Pipeline de áudio: lock-free ring buffer para samples estéreo intercalados `i16 [L, R]`
-//! com saída real via `cpal` (fallback silencioso se não houver dispositivo de áudio).
+//! Pipeline de áudio: resampler linear estéreo (`core_rate -> device_rate`) +
+//! lock-free ring buffer com saída real via `cpal`.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use ringbuf::traits::{Consumer, Producer, Split};
@@ -8,44 +8,92 @@ use ringbuf::HeapRb;
 pub struct AudioRing {
     producer: ringbuf::HeapProd<i16>,
     _stream: Option<cpal::Stream>,
-    pub sample_rate: f64,
+    pub input_sample_rate: f64,
+    pub output_sample_rate: f64,
     volume: f32,
+    // Estado do resampler linear estéreo
+    frac_pos: f64,
+    prev_l: f32,
+    prev_r: f32,
 }
 
 impl AudioRing {
-    /// Cria um ring buffer para ~200ms de áudio estéreo e tenta abrir o dispositivo de áudio padrão.
-    pub fn new(sample_rate: f64) -> Self {
-        let rate = sample_rate.max(44_100.0);
-        let capacity = ((rate as usize) * 2) / 5;
+    /// Abre o dispositivo de áudio padrão e prepara o ring buffer com ~250ms de folga.
+    pub fn new(initial_input_rate: f64) -> Self {
+        let host = cpal::default_host();
+        let (output_rate, channels, device_opt, config_opt) =
+            if let Some(device) = host.default_output_device() {
+                if let Ok(config) = device.default_output_config() {
+                    (
+                        config.sample_rate().0 as f64,
+                        config.channels() as usize,
+                        Some(device),
+                        Some(config),
+                    )
+                } else {
+                    (48_000.0, 2, None, None)
+                }
+            } else {
+                (48_000.0, 2, None, None)
+            };
+
+        // Ring buffer guarda sempre pares estéreo (2 canais) na taxa do dispositivo de saída.
+        let capacity = ((output_rate as usize).max(44_100) * 2) / 4;
         let rb = HeapRb::<i16>::new(capacity);
         let (producer, mut consumer) = rb.split();
 
-        let stream = Self::spawn_output_stream(move |out: &mut [f32]| {
-            for sample in out.iter_mut() {
-                *sample = consumer
-                    .try_pop()
-                    .map(|s| s as f32 / i16::MAX as f32)
-                    .unwrap_or(0.0);
+        let stream = match (device_opt, config_opt) {
+            (Some(device), Some(config)) => {
+                let ch = channels.max(1);
+                Self::spawn_output_stream(device, config, move |out: &mut [f32]| {
+                    let frames = out.len() / ch;
+                    for f in 0..frames {
+                        let l = consumer
+                            .try_pop()
+                            .map(|s| s as f32 / i16::MAX as f32)
+                            .unwrap_or(0.0);
+                        let r = consumer
+                            .try_pop()
+                            .map(|s| s as f32 / i16::MAX as f32)
+                            .unwrap_or(l);
+
+                        let base = f * ch;
+                        if ch == 1 {
+                            out[base] = (l + r) * 0.5;
+                        } else {
+                            out[base] = l;
+                            out[base + 1] = r;
+                            for extra in 2..ch {
+                                out[base + extra] = 0.0;
+                            }
+                        }
+                    }
+                })
             }
-        });
+            _ => None,
+        };
 
         Self {
             producer,
             _stream: stream,
-            sample_rate: rate,
+            input_sample_rate: initial_input_rate.max(8_000.0),
+            output_sample_rate: output_rate,
             volume: 1.0,
+            frac_pos: 0.0,
+            prev_l: 0.0,
+            prev_r: 0.0,
         }
     }
 
-    fn spawn_output_stream<F>(mut fill_fn: F) -> Option<cpal::Stream>
+    fn spawn_output_stream<F>(
+        device: cpal::Device,
+        config: cpal::SupportedStreamConfig,
+        mut fill_fn: F,
+    ) -> Option<cpal::Stream>
     where
         F: FnMut(&mut [f32]) + Send + 'static,
     {
-        let host = cpal::default_host();
-        let device = host.default_output_device()?;
-        let config = device.default_output_config().ok()?;
         let stream_config: cpal::StreamConfig = config.clone().into();
-
         let err_fn = |err| log::warn!("[audio] erro na stream cpal: {err}");
 
         let stream = match config.sample_format() {
@@ -87,6 +135,12 @@ impl AudioRing {
         Some(stream)
     }
 
+    pub fn set_input_sample_rate(&mut self, rate: f64) {
+        if rate > 8_000.0 && rate < 384_000.0 {
+            self.input_sample_rate = rate;
+        }
+    }
+
     #[inline]
     pub fn set_volume(&mut self, volume: f32) {
         self.volume = volume.clamp(0.0, 2.0);
@@ -98,34 +152,37 @@ impl AudioRing {
     }
 
     #[inline]
-    fn scale_sample(&self, sample: i16) -> i16 {
-        if (self.volume - 1.0).abs() < f32::EPSILON {
-            sample
-        } else {
-            ((sample as f32) * self.volume).clamp(i16::MIN as f32, i16::MAX as f32) as i16
-        }
+    fn to_i16(&self, sample: f32) -> i16 {
+        (sample * self.volume).clamp(i16::MIN as f32, i16::MAX as f32) as i16
     }
 
+    /// Recebe 1 frame estéreo na taxa do core e reamostra linearmente para a taxa do dispositivo.
     #[inline]
     pub fn push_sample(&mut self, left: i16, right: i16) {
-        let _ = self.producer.try_push(self.scale_sample(left));
-        let _ = self.producer.try_push(self.scale_sample(right));
+        let cur_l = left as f32;
+        let cur_r = right as f32;
+        let ratio = self.input_sample_rate / self.output_sample_rate;
+
+        while self.frac_pos < 1.0 {
+            let t = self.frac_pos as f32;
+            let out_l = self.prev_l + (cur_l - self.prev_l) * t;
+            let out_r = self.prev_r + (cur_r - self.prev_r) * t;
+            let _ = self.producer.try_push(self.to_i16(out_l));
+            let _ = self.producer.try_push(self.to_i16(out_r));
+            self.frac_pos += ratio;
+        }
+
+        self.frac_pos -= 1.0;
+        self.prev_l = cur_l;
+        self.prev_r = cur_r;
     }
 
     #[inline]
     pub fn push_batch(&mut self, samples: &[i16]) -> usize {
-        if (self.volume - 1.0).abs() < f32::EPSILON {
-            self.producer.push_slice(samples)
-        } else {
-            let mut pushed = 0;
-            for &s in samples {
-                if self.producer.try_push(self.scale_sample(s)).is_ok() {
-                    pushed += 1;
-                } else {
-                    break;
-                }
-            }
-            pushed
+        let frames = samples.len() / 2;
+        for f in 0..frames {
+            self.push_sample(samples[f * 2], samples[f * 2 + 1]);
         }
+        frames * 2
     }
 }

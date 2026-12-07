@@ -1,10 +1,12 @@
-import 'dart:typed_data';
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/bridge/native_bridge.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/console_branding.dart';
 
 /// Bitmasks oficiais do libretro Joypad (`RETRO_DEVICE_ID_JOYPAD_*`).
 class JoypadBits {
@@ -22,12 +24,26 @@ class JoypadBits {
   static const int r = 1 << 11;
 }
 
-/// Tela de emulação em tela cheia conectada ao `NativeBridge` com teclado,
-/// controles touch e overlay rápido (Pause, Fast-Forward, Save/Load State).
+enum AspectMode { original, widescreen, pixelPerfect }
+
+enum FilterMode { crisp, crtScanlines, lcdGrid }
+
+/// Tela de emulação com Padrão de Aparência Unificado + loop real de vídeo 60 FPS via `NativeBridge`.
 class PlayerScreen extends StatefulWidget {
   final String gameTitle;
+  final String coreId;
+  final String? corePath;
+  final String? romPath;
+  final List<String> discs;
 
-  const PlayerScreen({super.key, required this.gameTitle});
+  const PlayerScreen({
+    super.key,
+    required this.gameTitle,
+    this.coreId = 'mgba',
+    this.corePath,
+    this.romPath,
+    this.discs = const <String>['Disco 1'],
+  });
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -35,11 +51,70 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> {
   final FocusNode _focusNode = FocusNode();
+  Timer? _frameTimer;
   ui.Image? _currentFrame;
+  bool _decodingFrame = false;
   bool _paused = false;
-  bool _fastForward = false;
-  bool _showOverlay = false;
+  bool _showMenu = false;
+  double _volume = 1.0;
+  double _speed = 1.0;
+  int _activeDisc = 0;
   int _inputBitmask = 0;
+  AspectMode _aspect = AspectMode.original;
+  FilterMode _filter = FilterMode.crisp;
+  String? _toastMessage;
+  String? _statusMessage;
+
+  ConsoleBrand get _brand => ConsoleBranding.of(widget.coreId);
+
+  String _statePath(int slot) {
+    final safeName = widget.gameTitle.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    return '${NativeBridge.instance.savesDir}\\${safeName}_slot$slot.state';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _bootEmulation();
+  }
+
+  void _bootEmulation() {
+    final corePath = widget.corePath;
+    final romPath = widget.romPath;
+    if (corePath == null || romPath == null) {
+      _statusMessage = 'Modo Preview (adicione um arquivo de ROM real para jogar)';
+      return;
+    }
+
+    final code = NativeBridge.instance.startEmulation(
+      corePath: corePath,
+      romPath: romPath,
+    );
+
+    if (code != 0) {
+      _statusMessage =
+          'Não foi possível iniciar o jogo (código $code).\nVerifique se o core está baixado e se a BIOS necessária está em:\n${NativeBridge.instance.biosDir}';
+      return;
+    }
+
+    _statusMessage = 'Iniciando ${_brand.deviceCode}...';
+    _frameTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
+      if (_paused || _decodingFrame || !mounted) return;
+      final frame = NativeBridge.instance.pollFrame();
+      if (frame != null) {
+        updateFramebuffer(frame.rgba, frame.width, frame.height);
+      }
+    });
+  }
+
+  void _showToast(String msg) {
+    setState(() => _toastMessage = msg);
+    Future<void>.delayed(const Duration(seconds: 2), () {
+      if (mounted && _toastMessage == msg) {
+        setState(() => _toastMessage = null);
+      }
+    });
+  }
 
   void _setButton(int bit, bool pressed) {
     final next = pressed ? (_inputBitmask | bit) : (_inputBitmask & ~bit);
@@ -67,23 +142,32 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _setButton(JoypadBits.b, pressed);
     } else if (key == LogicalKeyboardKey.keyX) {
       _setButton(JoypadBits.a, pressed);
+    } else if (key == LogicalKeyboardKey.keyC) {
+      _setButton(JoypadBits.y, pressed);
+    } else if (key == LogicalKeyboardKey.keyV) {
+      _setButton(JoypadBits.x, pressed);
+    } else if (key == LogicalKeyboardKey.keyQ) {
+      _setButton(JoypadBits.l, pressed);
+    } else if (key == LogicalKeyboardKey.keyE) {
+      _setButton(JoypadBits.r, pressed);
     } else if (key == LogicalKeyboardKey.enter) {
       _setButton(JoypadBits.start, pressed);
     } else if (key == LogicalKeyboardKey.shiftRight) {
       _setButton(JoypadBits.select, pressed);
     } else if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
-      setState(() => _showOverlay = !_showOverlay);
+      setState(() => _showMenu = !_showMenu);
     }
   }
 
-  /// Atualiza a textura de vídeo a partir de um buffer RGBA8888 vindo do Rust.
   void updateFramebuffer(Uint8List rgbaBytes, int width, int height) {
+    _decodingFrame = true;
     ui.decodeImageFromPixels(
       rgbaBytes,
       width,
       height,
       ui.PixelFormat.rgba8888,
       (ui.Image img) {
+        _decodingFrame = false;
         if (!mounted) {
           img.dispose();
           return;
@@ -95,8 +179,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
+  double get _aspectValue {
+    switch (_aspect) {
+      case AspectMode.original:
+        return 4 / 3;
+      case AspectMode.widescreen:
+        return 16 / 9;
+      case AspectMode.pixelPerfect:
+        return 1.25;
+    }
+  }
+
   @override
   void dispose() {
+    _frameTimer?.cancel();
     NativeBridge.instance.stop();
     _focusNode.dispose();
     _currentFrame?.dispose();
@@ -106,6 +202,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final isMobile = MediaQuery.sizeOf(context).width < 800;
+    final brand = _brand;
 
     return KeyboardListener(
       focusNode: _focusNode,
@@ -113,102 +210,428 @@ class _PlayerScreenState extends State<PlayerScreen> {
       onKeyEvent: _handleKeyEvent,
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: GestureDetector(
-          onTap: () => setState(() => _showOverlay = !_showOverlay),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Center(
-                child: AspectRatio(
-                  aspectRatio: 4 / 3,
-                  child: _currentFrame != null
-                      ? RawImage(
-                          image: _currentFrame,
-                          fit: BoxFit.contain,
-                          filterQuality: FilterQuality.none,
-                        )
-                      : Container(
-                          color: const Color(0xFF0B0C0E),
-                          alignment: Alignment.center,
-                          child: Text(
-                            NativeBridge.instance.isAvailable
-                                ? 'Motor nativo conectado — aguardando vídeo de "${widget.gameTitle}"...'
-                                : 'Preview UI: "${widget.gameTitle}"\n(Setas/WASD + Z/X + Enter prontos para o motor nativo)',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: Colors.white54),
-                          ),
-                        ),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment.center,
+                  radius: 1.1,
+                  colors: [
+                    brand.primary.withValues(alpha: 0.14),
+                    Colors.black,
+                  ],
                 ),
               ),
-              if (isMobile) _TouchControlsOverlay(onButton: _setButton),
-              if (_showOverlay)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: SafeArea(
+            ),
+            GestureDetector(
+              onTap: () => setState(() => _showMenu = !_showMenu),
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.all(isMobile ? 8 : 24),
+                  child: AspectRatio(
+                    aspectRatio: _aspectValue,
                     child: Container(
-                      color: Colors.black87,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: Row(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0A0B0E),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: brand.primary.withValues(alpha: 0.55),
+                          width: 2,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: brand.primary.withValues(alpha: 0.22),
+                            blurRadius: 28,
+                          ),
+                        ],
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Stack(
+                        fit: StackFit.expand,
                         children: [
-                          IconButton(
-                            icon: const Icon(Icons.arrow_back),
-                            onPressed: () => Navigator.of(context).pop(),
-                          ),
-                          Expanded(
-                            child: Text(
-                              widget.gameTitle,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w600),
+                          if (_currentFrame != null)
+                            RawImage(
+                              image: _currentFrame,
+                              fit: BoxFit.contain,
+                              filterQuality: FilterQuality.none,
+                            )
+                          else
+                            Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ConsoleLogo(brand: brand, size: 72, showCode: true),
+                                    const SizedBox(height: 14),
+                                    Text(
+                                      brand.deviceName,
+                                      style: const TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      widget.gameTitle,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(color: Colors.white70),
+                                    ),
+                                    const SizedBox(height: 14),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.06),
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: Colors.white12),
+                                      ),
+                                      child: Text(
+                                        _statusMessage ??
+                                            'Pressione ESC ou clique para abrir o menu rápido',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.white60,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
-                          ),
-                          IconButton(
-                            tooltip: _paused ? 'Retomar' : 'Pausar',
-                            icon: Icon(_paused ? Icons.play_arrow : Icons.pause),
-                            onPressed: () {
-                              setState(() => _paused = !_paused);
-                              if (_paused) {
-                                NativeBridge.instance.pause();
-                              } else {
-                                NativeBridge.instance.resume();
-                              }
-                            },
-                          ),
-                          IconButton(
-                            tooltip: 'Fast-Forward (2x)',
-                            icon: Icon(
-                              Icons.fast_forward,
-                              color: _fastForward ? Colors.amber : null,
+                          if (_filter == FilterMode.crtScanlines)
+                            IgnorePointer(
+                              child: CustomPaint(painter: _ScanlinePainter()),
                             ),
-                            onPressed: () {
-                              setState(() => _fastForward = !_fastForward);
-                              NativeBridge.instance
-                                  .setFastForward(_fastForward ? 2.0 : 1.0);
-                            },
-                          ),
-                          IconButton(
-                            tooltip: 'Reset',
-                            icon: const Icon(Icons.refresh),
-                            onPressed: () => NativeBridge.instance.reset(),
-                          ),
+                          if (_filter == FilterMode.lcdGrid)
+                            IgnorePointer(
+                              child: CustomPaint(painter: _LcdGridPainter()),
+                            ),
                         ],
                       ),
                     ),
                   ),
                 ),
-            ],
-          ),
+              ),
+            ),
+
+            // Badge discreto do aparelho no canto superior esquerdo
+            Positioned(
+              top: 12,
+              left: 16,
+              child: SafeArea(
+                child: GestureDetector(
+                  onTap: () => setState(() => _showMenu = !_showMenu),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.65),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: brand.primary.withValues(alpha: 0.45)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ConsoleLogo(brand: brand, size: 22),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${brand.deviceCode} • ${brand.deviceName}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+            if (isMobile) _TouchControlsOverlay(brand: brand, onButton: _setButton),
+
+            if (_toastMessage != null)
+              Positioned(
+                bottom: 24,
+                right: 24,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceElevated,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: brand.primary),
+                    boxShadow: const [
+                      BoxShadow(color: Colors.black54, blurRadius: 16),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ConsoleLogo(brand: brand, size: 20),
+                      const SizedBox(width: 10),
+                      Text(
+                        _toastMessage!,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+            if (_showMenu)
+              Positioned(
+                top: 0,
+                bottom: 0,
+                right: 0,
+                width: isMobile ? MediaQuery.sizeOf(context).width * 0.84 : 340,
+                child: Material(
+                  color: AppTheme.surface.withValues(alpha: 0.96),
+                  elevation: 16,
+                  child: SafeArea(
+                    child: ListView(
+                      padding: const EdgeInsets.all(18),
+                      children: [
+                        Row(
+                          children: [
+                            ConsoleLogo(brand: brand, size: 42),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${brand.deviceCode} • ${brand.deviceName}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: brand.primary,
+                                    ),
+                                  ),
+                                  Text(
+                                    widget.gameTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.close),
+                              onPressed: () => setState(() => _showMenu = false),
+                            ),
+                          ],
+                        ),
+                        const Divider(height: 24),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: brand.primary,
+                                ),
+                                onPressed: () {
+                                  setState(() {
+                                    _paused = !_paused;
+                                    if (!_paused) _showMenu = false;
+                                  });
+                                  if (_paused) {
+                                    NativeBridge.instance.pause();
+                                    _showToast('Jogo pausado');
+                                  } else {
+                                    NativeBridge.instance.resume();
+                                  }
+                                },
+                                icon: Icon(_paused ? Icons.play_arrow : Icons.pause),
+                                label: Text(_paused ? 'Retomar' : 'Pausar'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                NativeBridge.instance.reset();
+                                _showToast('Console reiniciado');
+                              },
+                              icon: const Icon(Icons.refresh, size: 18),
+                              label: const Text('Reset'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+                        const Text('Salvar Estado (Save State)',
+                            style: TextStyle(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (int slot = 1; slot <= 4; slot++)
+                              ActionChip(
+                                avatar: const Icon(Icons.save_outlined, size: 16),
+                                label: Text('Salvar $slot'),
+                                onPressed: () {
+                                  NativeBridge.instance.saveState(_statePath(slot));
+                                  _showToast('Estado salvo no Slot $slot');
+                                },
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        const Text('Carregar Estado (Load State)',
+                            style: TextStyle(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (int slot = 1; slot <= 4; slot++)
+                              ActionChip(
+                                avatar: const Icon(Icons.restore, size: 16),
+                                label: Text('Carregar $slot'),
+                                onPressed: () {
+                                  NativeBridge.instance.loadState(_statePath(slot));
+                                  _showToast('Slot $slot carregado');
+                                },
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+                        const Text('Proporção da Tela',
+                            style: TextStyle(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 8),
+                        SegmentedButton<AspectMode>(
+                          segments: const [
+                            ButtonSegment(value: AspectMode.original, label: Text('4:3')),
+                            ButtonSegment(value: AspectMode.widescreen, label: Text('16:9')),
+                            ButtonSegment(value: AspectMode.pixelPerfect, label: Text('Pixel')),
+                          ],
+                          selected: {_aspect},
+                          onSelectionChanged: (s) => setState(() => _aspect = s.first),
+                        ),
+                        const SizedBox(height: 16),
+                        const Text('Filtro Visual',
+                            style: TextStyle(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 8),
+                        SegmentedButton<FilterMode>(
+                          segments: const [
+                            ButtonSegment(value: FilterMode.crisp, label: Text('Nítido')),
+                            ButtonSegment(value: FilterMode.crtScanlines, label: Text('CRT')),
+                            ButtonSegment(value: FilterMode.lcdGrid, label: Text('LCD')),
+                          ],
+                          selected: {_filter},
+                          onSelectionChanged: (s) => setState(() => _filter = s.first),
+                        ),
+                        const SizedBox(height: 16),
+                        Text('Volume (${(_volume * 100).round()}%)',
+                            style: const TextStyle(fontWeight: FontWeight.w700)),
+                        Slider(
+                          value: _volume,
+                          activeColor: brand.primary,
+                          onChanged: (v) {
+                            setState(() => _volume = v);
+                            NativeBridge.instance.setVolume(v);
+                          },
+                        ),
+                        const Text('Velocidade',
+                            style: TextStyle(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 8),
+                        SegmentedButton<double>(
+                          segments: const [
+                            ButtonSegment(value: 1.0, label: Text('1x')),
+                            ButtonSegment(value: 2.0, label: Text('2x')),
+                            ButtonSegment(value: 4.0, label: Text('4x')),
+                          ],
+                          selected: {_speed},
+                          onSelectionChanged: (s) {
+                            setState(() => _speed = s.first);
+                            NativeBridge.instance.setFastForward(_speed);
+                            _showToast('Velocidade ${_speed.toInt()}x');
+                          },
+                        ),
+                        if (widget.discs.length > 1) ...[
+                          const SizedBox(height: 16),
+                          const Text('Trocar Disco',
+                              style: TextStyle(fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              for (int i = 0; i < widget.discs.length; i++)
+                                ChoiceChip(
+                                  label: Text(widget.discs[i]),
+                                  selected: _activeDisc == i,
+                                  onSelected: (_) {
+                                    setState(() => _activeDisc = i);
+                                    NativeBridge.instance.swapDisc(i);
+                                    _showToast('${widget.discs[i]} inserido');
+                                  },
+                                ),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 24),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.redAccent,
+                          ),
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.exit_to_app),
+                          label: const Text('Sair para Biblioteca'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
   }
 }
 
+class _ScanlinePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = Colors.black.withValues(alpha: 0.28);
+    for (double y = 0; y < size.height; y += 4) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _LcdGridPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = Colors.black.withValues(alpha: 0.18);
+    for (double y = 0; y < size.height; y += 5) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    }
+    for (double x = 0; x < size.width; x += 5) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
 class _TouchControlsOverlay extends StatelessWidget {
+  final ConsoleBrand brand;
   final void Function(int bit, bool pressed) onButton;
 
-  const _TouchControlsOverlay({required this.onButton});
+  const _TouchControlsOverlay({required this.brand, required this.onButton});
 
   @override
   Widget build(BuildContext context) {
@@ -242,12 +665,12 @@ class _TouchControlsOverlay extends StatelessWidget {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.14),
+          color: brand.primary.withValues(alpha: 0.22),
           shape: BoxShape.circle,
-          border: Border.all(color: Colors.white24),
+          border: Border.all(color: brand.primary.withValues(alpha: 0.6)),
         ),
         alignment: Alignment.center,
-        child: Text(label, style: const TextStyle(fontSize: 12, color: Colors.white70)),
+        child: Text(label, style: const TextStyle(fontSize: 12, color: Colors.white)),
       ),
     );
   }

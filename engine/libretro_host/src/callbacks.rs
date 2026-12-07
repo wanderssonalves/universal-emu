@@ -48,6 +48,15 @@ pub fn update_input_bitmask(port: usize, bitmask: u16) {
     }
 }
 
+pub fn set_system_av_info(av_info: retro_system_av_info) {
+    ACTIVE_CTX.with(|cell| {
+        if let Some(ctx) = cell.borrow_mut().as_mut() {
+            ctx.av_info = av_info;
+            ctx.audio.set_input_sample_rate(av_info.timing.sample_rate);
+        }
+    });
+}
+
 pub fn set_audio_volume(volume: f32) {
     ACTIVE_CTX.with(|cell| {
         if let Some(ctx) = cell.borrow_mut().as_mut() {
@@ -189,7 +198,9 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                 if data.is_null() {
                     return false;
                 }
-                ctx.av_info = *(data as *const retro_system_av_info);
+                let av = *(data as *const retro_system_av_info);
+                ctx.av_info = av;
+                ctx.audio.set_input_sample_rate(av.timing.sample_rate);
                 true
             }
             _ => false,

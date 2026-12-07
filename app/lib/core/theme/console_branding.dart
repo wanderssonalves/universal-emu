@@ -145,6 +145,14 @@ class ConsoleBranding {
       secondary: Color(0xFFFF9100),
       glyph: ConsoleGlyph.dreamSwirl,
     ),
+    'pcsx_rearmed': ConsoleBrand(
+      coreId: 'pcsx_rearmed',
+      deviceCode: 'UE-PS1',
+      deviceName: 'PlayStation 1',
+      primary: Color(0xFF14B8A6),
+      secondary: Color(0xFF3B82F6),
+      glyph: ConsoleGlyph.psSymbols,
+    ),
     'swanstation': ConsoleBrand(
       coreId: 'swanstation',
       deviceCode: 'UE-PS1',

@@ -158,15 +158,15 @@
       }
     },
     {
-      "id": "swanstation",
-      "name": "SwanStation",
+      "id": "pcsx_rearmed",
+      "name": "PCSX-ReARMed (HLE sem BIOS)",
       "system": "PlayStation 1",
       "backend": "libretro",
       "extensions": ["chd", "cue", "bin", "iso", "pbp", "m3u"],
-      "requires_bios": true,
+      "requires_bios": false,
       "downloads": {
-        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/swanstation_libretro.dll.zip",
-        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/swanstation_libretro_android.so.zip"
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/pcsx_rearmed_libretro.dll.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/pcsx_rearmed_libretro_android.so.zip"
       }
     },
     {

@@ -53,7 +53,7 @@ class _HomeShellState extends State<HomeShell> {
     CoreItem(id: 'mgba', name: 'mGBA', system: 'Game Boy Advance', extensions: ['gba'], requiresBios: false, version: 'v0.10.5'),
     CoreItem(id: 'mupen64plus_next', name: 'Mupen64Plus-Next', system: 'Nintendo 64', extensions: ['z64', 'n64', 'v64'], requiresBios: false, version: 'v2.5.0'),
     CoreItem(id: 'melonds', name: 'melonDS', system: 'Nintendo DS', extensions: ['nds', 'dsi'], requiresBios: false, version: 'v0.9.5'),
-    CoreItem(id: 'swanstation', name: 'SwanStation', system: 'PlayStation 1', extensions: ['chd', 'cue', 'bin', 'm3u'], requiresBios: true, version: 'v1.0.0'),
+    CoreItem(id: 'pcsx_rearmed', name: 'PCSX-ReARMed (HLE)', system: 'PlayStation 1', extensions: ['chd', 'cue', 'bin', 'm3u'], requiresBios: false, version: 'v1.0.0'),
     CoreItem(id: 'gambatte', name: 'Gambatte', system: 'Game Boy / Color', extensions: ['gb', 'gbc'], requiresBios: false, version: 'v0.5.0'),
     CoreItem(id: 'citra', name: 'Citra / Azahar', system: 'Nintendo 3DS', extensions: ['3ds', 'cia', 'cci'], requiresBios: false, version: 'v2.1.0'),
     CoreItem(id: 'dolphin', name: 'Dolphin', system: 'GameCube / Wii', extensions: ['rvz', 'gcm', 'wbfs'], requiresBios: false, version: 'v5.0'),

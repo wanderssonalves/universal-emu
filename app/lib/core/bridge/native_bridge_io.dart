@@ -153,13 +153,23 @@ class NativeBridge {
     return d.path;
   }
 
+  String get bundledCoresDir {
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    return '$exeDir${Platform.pathSeparator}cores';
+  }
+
   String coreBinaryPath(String coreId) {
     final ext = Platform.isWindows
         ? 'dll'
         : Platform.isMacOS
             ? 'dylib'
             : 'so';
-    return '$coresDir${Platform.pathSeparator}${coreId}_libretro.$ext';
+    final fileName = '${coreId}_libretro.$ext';
+    final bundled = '$bundledCoresDir${Platform.pathSeparator}$fileName';
+    if (File(bundled).existsSync()) {
+      return bundled;
+    }
+    return '$coresDir${Platform.pathSeparator}$fileName';
   }
 
   String biosFilePath(String fileName) =>
@@ -225,6 +235,9 @@ class NativeBridge {
   }
 
   bool isCoreInstalled(String coreId) {
+    if (File(coreBinaryPath(coreId)).existsSync()) {
+      return true;
+    }
     _ensureLoaded();
     final fn = _isCoreInstalled;
     if (fn == null) return false;

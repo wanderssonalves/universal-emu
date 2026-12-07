@@ -45,6 +45,7 @@ class GameItem {
         return 'SNES';
       case 'mupen64plus_next':
         return 'N64';
+      case 'pcsx_rearmed':
       case 'swanstation':
         return 'PS1';
       case 'melonds':

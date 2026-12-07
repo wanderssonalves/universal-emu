@@ -88,6 +88,8 @@ class _HomeShellState extends State<HomeShell> {
 
   static const MethodChannel _dropChannel =
       MethodChannel('universal_emu/drop');
+  static const MethodChannel _windowChannel =
+      MethodChannel('universal_emu/window');
 
   @override
   void initState() {
@@ -121,15 +123,43 @@ class _HomeShellState extends State<HomeShell> {
     if (connected != _controllerConnected) {
       setState(() => _controllerConnected = connected);
     }
-    final l1Pressed = (state & (1 << 10)) != 0;
-    final prevL1 = (_prevGamepadState & (1 << 10)) != 0;
-    final r1Pressed = (state & (1 << 11)) != 0;
-    final prevR1 = (_prevGamepadState & (1 << 11)) != 0;
+    bool edge(int bit) =>
+        ((state & (1 << bit)) != 0) && ((_prevGamepadState & (1 << bit)) == 0);
+
+    final l1Edge = edge(10);
+    final r1Edge = edge(11);
+    final upEdge = edge(4);
+    final downEdge = edge(5);
+    final leftEdge = edge(6);
+    final rightEdge = edge(7);
+    final aEdge = edge(8);
+    final bEdge = edge(0);
     _prevGamepadState = state;
-    if (l1Pressed && !prevL1) {
-      _cycleTabs(-1);
-    } else if (r1Pressed && !prevR1) {
-      _cycleTabs(1);
+
+    if (l1Edge) _cycleTabs(-1);
+    if (r1Edge) _cycleTabs(1);
+    if (upEdge) {
+      FocusManager.instance.primaryFocus
+          ?.focusInDirection(TraversalDirection.up);
+    }
+    if (downEdge) {
+      FocusManager.instance.primaryFocus
+          ?.focusInDirection(TraversalDirection.down);
+    }
+    if (leftEdge) {
+      FocusManager.instance.primaryFocus
+          ?.focusInDirection(TraversalDirection.left);
+    }
+    if (rightEdge) {
+      FocusManager.instance.primaryFocus
+          ?.focusInDirection(TraversalDirection.right);
+    }
+    if (aEdge) {
+      final ctx = FocusManager.instance.primaryFocus?.context;
+      if (ctx != null) Actions.maybeInvoke(ctx, const ActivateIntent());
+    }
+    if (bEdge) {
+      Navigator.of(context).maybePop();
     }
   }
 
@@ -463,6 +493,8 @@ class _HomeShellState extends State<HomeShell> {
             _cycleTabs(-1),
         const SingleActivator(LogicalKeyboardKey.bracketRight): () =>
             _cycleTabs(1),
+        const SingleActivator(LogicalKeyboardKey.f11): () =>
+            _windowChannel.invokeMethod<bool>('toggleFullscreen'),
       },
       child: Focus(
         autofocus: true,

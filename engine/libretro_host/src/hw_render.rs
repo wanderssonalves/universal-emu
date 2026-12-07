@@ -228,14 +228,35 @@ mod win_gl {
                     return None;
                 }
 
-                let hglrc = wglCreateContext(hdc);
-                if hglrc.is_null() || wglMakeCurrent(hdc, hglrc) == 0 {
-                    if !hglrc.is_null() {
-                        wglDeleteContext(hglrc);
+                let legacy_ctx = wglCreateContext(hdc);
+                if legacy_ctx.is_null() || wglMakeCurrent(hdc, legacy_ctx) == 0 {
+                    if !legacy_ctx.is_null() {
+                        wglDeleteContext(legacy_ctx);
                     }
                     ReleaseDC(hwnd, hdc);
                     DestroyWindow(hwnd);
                     return None;
+                }
+
+                // Tenta promover o contexto para OpenGL 4.5 / 3.3 moderno via wglCreateContextAttribsARB
+                type WglCreateContextAttribsArbFn =
+                    unsafe extern "system" fn(*mut c_void, *mut c_void, *const c_int) -> *mut c_void;
+                let mut hglrc = legacy_ctx;
+                let arb_ptr = wglGetProcAddress(b"wglCreateContextAttribsARB\0".as_ptr() as *const c_char);
+                if !arb_ptr.is_null() {
+                    let create_attribs: WglCreateContextAttribsArbFn = std::mem::transmute(arb_ptr);
+                    for (maj, min) in [(4, 5), (4, 3), (3, 3)] {
+                        // WGL_CONTEXT_MAJOR_VERSION_ARB=0x2091, MINOR=0x2092, PROFILE_MASK=0x9126 (COMPAT=2)
+                        let attribs: [c_int; 7] = [0x2091, maj, 0x2092, min, 0x9126, 2, 0];
+                        let modern = create_attribs(hdc, ptr::null_mut(), attribs.as_ptr());
+                        if !modern.is_null() && wglMakeCurrent(hdc, modern) != 0 {
+                            wglDeleteContext(legacy_ctx);
+                            hglrc = modern;
+                            break;
+                        } else if !modern.is_null() {
+                            wglDeleteContext(modern);
+                        }
+                    }
                 }
 
                 macro_rules! load_gl {

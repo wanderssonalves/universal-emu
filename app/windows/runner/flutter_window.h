@@ -33,6 +33,13 @@ class FlutterWindow : public Win32Window {
 
   // Channel for native Win32 drag-and-drop file paths.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> drop_channel_;
+
+  // Channel for window controls (fullscreen toggle).
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> window_channel_;
+  bool is_fullscreen_ = false;
+  WINDOWPLACEMENT saved_placement_{sizeof(WINDOWPLACEMENT)};
+
+  void ToggleFullscreen();
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

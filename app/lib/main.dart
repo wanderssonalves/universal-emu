@@ -86,16 +86,29 @@ class _HomeShellState extends State<HomeShell> {
   Set<String> get _allAllowedExtensions =>
       _catalog.expand((c) => c.extensions).toSet();
 
+  static const MethodChannel _dropChannel =
+      MethodChannel('universal_emu/drop');
+
   @override
   void initState() {
     super.initState();
     _initData();
     _gamepadTimer =
         Timer.periodic(const Duration(milliseconds: 100), _pollGamepad);
+    _dropChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onFilesDropped') {
+        final raw = call.arguments as List<dynamic>?;
+        if (raw != null && raw.isNotEmpty) {
+          final paths = raw.map((e) => e.toString()).toList();
+          await _importPaths(paths);
+        }
+      }
+    });
   }
 
   @override
   void dispose() {
+    _dropChannel.setMethodCallHandler(null);
     _gamepadTimer?.cancel();
     _searchController.dispose();
     super.dispose();
@@ -269,14 +282,24 @@ class _HomeShellState extends State<HomeShell> {
       final core = _detectCoreForFile(path);
       final brand = ConsoleBranding.of(core.id);
       final title = _cleanTitleFromPath(path);
+      final id = 'rom-${path.hashCode.abs()}';
+      // Busca imediata da capa oficial (até 4s) para o card já nascer com capa
+      String? cover;
+      try {
+        cover = await NativeBridge.instance
+            .fetchCover(core.system, title, id)
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {}
+
       added.add(
         GameItem(
-          id: 'rom-${path.hashCode.abs()}',
+          id: id,
           title: title,
           system: core.system,
           coreId: core.id,
           coreName: core.name,
           romPath: path,
+          coverPath: cover,
           genre: brand.deviceCode,
           accent: brand.primary,
         ),

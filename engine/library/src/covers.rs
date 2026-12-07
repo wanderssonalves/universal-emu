@@ -97,7 +97,8 @@ impl CoverCache {
         }
     }
 
-    /// Retorna o caminho da capa em cache local ou baixa sob demanda do `libretro-thumbnails`.
+    /// Retorna o caminho da capa em cache local ou baixa sob demanda do `libretro-thumbnails`,
+    /// testando variações de região No-Intro (`(USA)`, `(USA, Europe)`, `(Europe)`, `(World)`, `(Japan)`).
     pub fn fetch_or_cached(
         &self,
         system: &str,
@@ -108,18 +109,63 @@ impl CoverCache {
             return Ok(existing);
         }
 
-        let url = build_cover_url(system, title);
-        let response = reqwest::blocking::get(&url)?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
-            return Err(CoverError::NotFound(title.to_string()));
+        let cleaned = strip_tags(title);
+        let mut candidates = vec![title.trim().to_string()];
+        if !cleaned.is_empty() && cleaned != title.trim() {
+            candidates.push(cleaned.clone());
         }
-        let bytes = response.error_for_status()?.bytes()?;
+        let base = if cleaned.is_empty() {
+            title.trim()
+        } else {
+            cleaned.as_str()
+        };
+        for suffix in ["(USA)", "(USA, Europe)", "(Europe)", "(World)", "(Japan)"] {
+            let cand = format!("{base} {suffix}");
+            if !candidates.contains(&cand) {
+                candidates.push(cand);
+            }
+        }
 
-        let target = self.cover_path(system, crc32);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(6))
+            .build()?;
+
+        for cand in candidates {
+            let url = build_cover_url(system, &cand);
+            let Ok(response) = client.get(&url).send() else {
+                continue;
+            };
+            if response.status().is_success() {
+                if let Ok(bytes) = response.bytes() {
+                    if !bytes.is_empty() {
+                        let target = self.cover_path(system, crc32);
+                        if let Some(parent) = target.parent() {
+                            fs::create_dir_all(parent)?;
+                        }
+                        fs::write(&target, &bytes)?;
+                        return Ok(target);
+                    }
+                }
+            }
         }
-        fs::write(&target, &bytes)?;
-        Ok(target)
+
+        Err(CoverError::NotFound(title.to_string()))
     }
+}
+
+fn strip_tags(title: &str) -> String {
+    let mut out = String::with_capacity(title.len());
+    let mut depth_paren = 0usize;
+    let mut depth_brack = 0usize;
+    for ch in title.chars() {
+        match ch {
+            '(' => depth_paren += 1,
+            ')' => depth_paren = depth_paren.saturating_sub(1),
+            '[' => depth_brack += 1,
+            ']' => depth_brack = depth_brack.saturating_sub(1),
+            _ if depth_paren == 0 && depth_brack == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }

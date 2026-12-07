@@ -199,6 +199,11 @@ class NativeBridge {
 
   static DynamicLibrary? _openLibrary() {
     if (Platform.isWindows) {
+      final exeDir = File(Platform.resolvedExecutable).parent.path;
+      final fullPath = '$exeDir${Platform.pathSeparator}bridge.dll';
+      if (File(fullPath).existsSync()) {
+        return DynamicLibrary.open(fullPath);
+      }
       return DynamicLibrary.open('bridge.dll');
     } else if (Platform.isAndroid || Platform.isLinux) {
       return DynamicLibrary.open('libbridge.so');

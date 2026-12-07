@@ -114,35 +114,71 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
   Future<void> _captureBinding(String key) async {
     setState(() => _listeningKey = key);
     final focusNode = FocusNode();
+    Timer? padPoll;
+    final initialMask = NativeBridge.instance.pollUiGamepad() & 0xFFFF;
+
     final captured = await showDialog<String>(
       context: context,
-      builder: (ctx) => KeyboardListener(
-        focusNode: focusNode,
-        autofocus: true,
-        onKeyEvent: (event) {
-          if (event is KeyDownEvent) {
-            final label = event.logicalKey.keyLabel.isNotEmpty
-                ? event.logicalKey.keyLabel.toUpperCase()
-                : event.logicalKey.debugName ?? 'KEY';
-            Navigator.of(ctx).pop(label);
+      builder: (ctx) {
+        padPoll ??= Timer.periodic(const Duration(milliseconds: 30), (t) {
+          final cur = NativeBridge.instance.pollUiGamepad() & 0xFFFF;
+          final newlyPressed = cur & ~initialMask;
+          if (newlyPressed != 0) {
+            t.cancel();
+            const names = {
+              0: 'Pad B / Cruz',
+              1: 'Pad Y / Quadrado',
+              2: 'Pad Select / Share',
+              3: 'Pad Start / Options',
+              4: 'D-Pad Cima',
+              5: 'D-Pad Baixo',
+              6: 'D-Pad Esquerda',
+              7: 'D-Pad Direita',
+              8: 'Pad A / Círculo',
+              9: 'Pad X / Triângulo',
+              10: 'Pad L1',
+              11: 'Pad R1',
+              12: 'Pad L2',
+              13: 'Pad R2',
+            };
+            for (final e in names.entries) {
+              if ((newlyPressed & (1 << e.key)) != 0) {
+                Navigator.of(ctx).pop(e.value);
+                return;
+              }
+            }
           }
-        },
-        child: AlertDialog(
-          backgroundColor: AppColors.bgSecondary,
-          title: Text('Mapear "$key"'),
-          content: const Text(
-            'Pressione qualquer tecla no teclado para atribuir a este botão...',
-            style: TextStyle(color: AppColors.textSecondary),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancelar'),
+        });
+
+        return KeyboardListener(
+          focusNode: focusNode,
+          autofocus: true,
+          onKeyEvent: (event) {
+            if (event is KeyDownEvent) {
+              final label = event.logicalKey.keyLabel.isNotEmpty
+                  ? event.logicalKey.keyLabel.toUpperCase()
+                  : event.logicalKey.debugName ?? 'KEY';
+              Navigator.of(ctx).pop(label);
+            }
+          },
+          child: AlertDialog(
+            backgroundColor: AppColors.bgSecondary,
+            title: Text('Mapear "$key"'),
+            content: const Text(
+              'Pressione qualquer botão no controle OU tecla no teclado...',
+              style: TextStyle(color: AppColors.textSecondary),
             ),
-          ],
-        ),
-      ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Cancelar'),
+              ),
+            ],
+          ),
+        );
+      },
     );
+    padPoll?.cancel();
     focusNode.dispose();
     if (mounted) {
       setState(() {
@@ -418,6 +454,7 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
                 child: CustomPaint(
                   painter: _ProControllerPainter(
                     highlightedButton: _listeningKey,
+                    liveMask: _liveMask,
                   ),
                 ),
               ),
@@ -802,8 +839,11 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
 
 class _ProControllerPainter extends CustomPainter {
   final String? highlightedButton;
+  final int liveMask;
 
-  _ProControllerPainter({this.highlightedButton});
+  _ProControllerPainter({this.highlightedButton, this.liveMask = 0});
+
+  bool _pressed(int bit) => (liveMask & (1 << bit)) != 0;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -908,22 +948,23 @@ class _ProControllerPainter extends CustomPainter {
     );
     canvas.drawCircle(Offset(cx + w * 0.08, cy - h * 0.12), h * 0.038, smallPaint);
 
-    // ABXY buttons
+    // ABXY buttons (acendem em azul neon ao vivo quando pressionados no controle!)
     final btnR = h * 0.058;
     final abxy = Offset(cx + w * 0.28, cy - h * 0.14);
     final d = h * 0.11;
-    Paint btnPaint(String name) => Paint()
-      ..color = highlightedButton == name
+    Paint btnPaint(String name, int bit) => Paint()
+      ..color = (highlightedButton == name || _pressed(bit))
           ? AppColors.blueAccent
           : const Color(0xFF3B4354);
 
-    canvas.drawCircle(abxy.translate(0, -d), btnR, btnPaint('X'));
-    canvas.drawCircle(abxy.translate(d, 0), btnR, btnPaint('A'));
-    canvas.drawCircle(abxy.translate(0, d), btnR, btnPaint('B'));
-    canvas.drawCircle(abxy.translate(-d, 0), btnR, btnPaint('Y'));
+    canvas.drawCircle(abxy.translate(0, -d), btnR, btnPaint('X', 9));
+    canvas.drawCircle(abxy.translate(d, 0), btnR, btnPaint('A', 8));
+    canvas.drawCircle(abxy.translate(0, d), btnR, btnPaint('B', 0));
+    canvas.drawCircle(abxy.translate(-d, 0), btnR, btnPaint('Y', 1));
   }
 
   @override
   bool shouldRepaint(covariant _ProControllerPainter oldDelegate) =>
-      oldDelegate.highlightedButton != highlightedButton;
+      oldDelegate.highlightedButton != highlightedButton ||
+      oldDelegate.liveMask != liveMask;
 }

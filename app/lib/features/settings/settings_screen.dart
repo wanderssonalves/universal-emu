@@ -59,6 +59,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final Map<String, int> _folderCounts = <String, int>{};
   final Map<String, String> _standaloneExes = <String, String>{};
   bool _hideTouchWithGamepad = true;
+  bool _autoSaveLoad = true;
+  String _globalAspect = 'original';
+  String _globalFilter = 'crisp';
+  bool _showBezel = true;
+  bool _backingUpSaves = false;
 
   static const Map<String, String> _defaultBindings = {
     'LT': 'Ação Secundária (Q)',
@@ -140,6 +145,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         (k, v) => MapEntry(k, v.toString()),
       );
       final hideTouch = (map['hideTouchWithGamepad'] as bool?) ?? true;
+      final autoSaveLoad = (map['autoSaveLoad'] as bool?) ?? true;
+      final globalAspect = (map['globalAspect'] as String?) ?? 'original';
+      final globalFilter = (map['globalFilter'] as String?) ?? 'crisp';
+      final showBezel = (map['showBezel'] as bool?) ?? true;
       if (mounted) {
         setState(() {
           _romFolders
@@ -155,6 +164,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _bindings = Map<String, String>.from(savedBindings);
           }
           _hideTouchWithGamepad = hideTouch;
+          _autoSaveLoad = autoSaveLoad;
+          _globalAspect = globalAspect;
+          _globalFilter = globalFilter;
+          _showBezel = showBezel;
         });
         widget.onStandaloneChanged?.call(Map<String, String>.from(_standaloneExes));
       }
@@ -168,6 +181,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'standaloneExes': _standaloneExes,
       'bindings': _bindings,
       'hideTouchWithGamepad': _hideTouchWithGamepad,
+      'autoSaveLoad': _autoSaveLoad,
+      'globalAspect': _globalAspect,
+      'globalFilter': _globalFilter,
+      'showBezel': _showBezel,
     });
     await NativeBridge.instance.saveSettingsJson(json);
     widget.onStandaloneChanged?.call(Map<String, String>.from(_standaloneExes));
@@ -207,6 +224,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
       setState(() => _folderCounts[folder] = count);
     }
     await _saveSettings();
+  }
+
+  Future<void> _scaffoldEmuDeckFolders() async {
+    final romsPath = await NativeBridge.instance.scaffoldEmuDeckFolders();
+    if (romsPath == null || romsPath.isEmpty) return;
+    if (!_romFolders.contains(romsPath)) {
+      setState(() => _romFolders.add(romsPath));
+    }
+    final count = await widget.onScanRomFolder?.call(romsPath) ?? 0;
+    if (mounted) {
+      setState(() => _folderCounts[romsPath] = count);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Estrutura EmuDeck criada em $romsPath ($count ROMs encontradas).'),
+        ),
+      );
+    }
+    await _saveSettings();
+  }
+
+  Future<void> _backupSavesZip() async {
+    if (_backingUpSaves) return;
+    setState(() => _backingUpSaves = true);
+    final zipPath = await NativeBridge.instance.backupSavesZip();
+    if (mounted) {
+      setState(() => _backingUpSaves = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            zipPath != null
+                ? 'Backup salvo em: $zipPath'
+                : 'Nenhum save encontrado ou falha ao gerar backup .zip.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _importRealBios(int index) async {
@@ -416,8 +471,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
         ),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: FocusableButton(
+            onPressed: _scaffoldEmuDeckFolders,
+            backgroundColor: const Color(0xFF1F2737),
+            borderColor: AppColors.blueAccent.withValues(alpha: 0.6),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.create_new_folder_outlined,
+                    size: 18, color: AppColors.blueAccent),
+                SizedBox(width: 8),
+                Text('Criar Estrutura de Pastas (EmuDeck)'),
+              ],
+            ),
+          ),
+        ),
       ],
     );
+
+    final validBiosCount = _biosEntries
+        .where((e) => e.status == BiosValidationStatus.valid)
+        .length;
+    final missingBiosCount = _biosEntries.length - validBiosCount;
+    final biosSummaryVariant = missingBiosCount == 0
+        ? BadgeVariant.success
+        : (validBiosCount > 0 ? BadgeVariant.warning : BadgeVariant.danger);
 
     final rightCol = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -442,12 +524,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ),
-                  Text(
-                    NativeBridge.instance.biosDir,
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      color: AppColors.textSecondary,
-                    ),
+                  StatusBadge(
+                    label: '$validBiosCount/${_biosEntries.length} válidas'
+                        '${missingBiosCount > 0 ? ' • $missingBiosCount ausentes' : ''}',
+                    variant: biosSummaryVariant,
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: 'Abrir pasta de BIOS',
+                    icon: const Icon(Icons.folder_open_rounded,
+                        size: 18, color: AppColors.textSecondary),
+                    onPressed: () => NativeBridge.instance
+                        .openFolderInExplorer(NativeBridge.instance.biosDir),
                   ),
                 ],
               ),
@@ -499,6 +587,148 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
       children: [
+        const Text(
+          'Quick Settings Globais (estilo EmuDeck)',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Aplica automaticamente em todos os emuladores integrados ao iniciar e sair dos jogos.',
+          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: AppTheme.neonCardDecoration(radius: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Auto-Save / Auto-Load (Quick Resume)'),
+                subtitle: const Text(
+                  'Salva automaticamente ao sair do jogo e retoma do mesmo ponto ao abrir.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+                value: _autoSaveLoad,
+                onChanged: (v) async {
+                  setState(() => _autoSaveLoad = v);
+                  await _saveSettings();
+                },
+              ),
+              const Divider(height: 16, color: AppColors.borderSubtle),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Exibir Bezel / Moldura do Console'),
+                subtitle: const Text(
+                  'Mostra a moldura temática do console ao redor da tela do jogo.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+                value: _showBezel,
+                onChanged: (v) async {
+                  setState(() => _showBezel = v);
+                  await _saveSettings();
+                },
+              ),
+              const Divider(height: 16, color: AppColors.borderSubtle),
+              const Text(
+                'Proporção de Tela Global',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (value, label) in const [
+                    ('original', 'Original (4:3)'),
+                    ('widescreen', 'Widescreen (16:9)'),
+                    ('pixelPerfect', 'Pixel Perfect'),
+                  ])
+                    ChoiceChip(
+                      label: Text(label),
+                      selected: _globalAspect == value,
+                      onSelected: (_) async {
+                        setState(() => _globalAspect = value);
+                        await _saveSettings();
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Filtro Visual Global (Shaders)',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (value, label) in const [
+                    ('crisp', 'Nítido (Crisp)'),
+                    ('crtScanlines', 'CRT Scanlines'),
+                    ('lcdGrid', 'Grade LCD'),
+                  ])
+                    ChoiceChip(
+                      label: Text(label),
+                      selected: _globalFilter == value,
+                      onSelected: (_) async {
+                        setState(() => _globalFilter = value);
+                        await _saveSettings();
+                      },
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: AppTheme.neonCardDecoration(radius: 12),
+          child: Row(
+            children: [
+              const Icon(Icons.archive_outlined,
+                  size: 26, color: AppColors.blueAccent),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Backup Rápido de Saves & States',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Compacta todos os saves em um .zip na pasta Downloads.',
+                      style: TextStyle(
+                          fontSize: 11.5, color: AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              FocusableButton(
+                onPressed: _backingUpSaves ? null : _backupSavesZip,
+                backgroundColor: AppColors.bluePrimary,
+                glowColor: AppColors.bluePrimary,
+                child: Text(_backingUpSaves
+                    ? 'Compactando...'
+                    : 'Backup (.zip)'),
+              ),
+              const SizedBox(width: 8),
+              FocusableButton(
+                onPressed: () => NativeBridge.instance
+                    .openFolderInExplorer(NativeBridge.instance.savesDir),
+                backgroundColor: const Color(0xFF1F2737),
+                borderColor: AppColors.border,
+                child: const Text('Abrir Pasta de Saves'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
         const Text(
           'Modo Launcher (Consoles Modernos)',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),

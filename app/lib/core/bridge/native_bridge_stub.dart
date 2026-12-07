@@ -67,4 +67,7 @@ class NativeBridge {
   Future<void> saveLibraryJson(String json) async {}
   Future<String?> loadSettingsJson() async => null;
   Future<void> saveSettingsJson(String json) async {}
+  Future<String?> scaffoldEmuDeckFolders() async => null;
+  Future<String?> backupSavesZip() async => null;
+  Future<void> openFolderInExplorer(String path) async {}
 }

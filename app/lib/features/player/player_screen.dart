@@ -66,6 +66,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   int _inputBitmask = 0;
   AspectMode _aspect = AspectMode.original;
   FilterMode _filter = FilterMode.crisp;
+  bool _autoSaveLoad = true;
+  bool _showBezel = true;
+  bool _emulationStarted = false;
+  bool _autoSavedOnExit = false;
   String? _toastMessage;
   String? _statusMessage;
   int _thumbVersion = 0;
@@ -95,23 +99,48 @@ class _PlayerScreenState extends State<PlayerScreen> {
       final raw = await NativeBridge.instance.loadSettingsJson();
       if (raw == null || raw.isEmpty) return;
       final map = jsonDecode(raw) as Map<String, dynamic>;
-      final bindings = map['bindings'] as Map<String, dynamic>?;
-      if (bindings == null || bindings.isEmpty) return;
 
+      final autoSaveLoad = map['autoSaveLoad'] as bool?;
+      final showBezel = map['showBezel'] as bool?;
+      final globalAspect = map['globalAspect'] as String?;
+      final globalFilter = map['globalFilter'] as String?;
+
+      final bindings = map['bindings'] as Map<String, dynamic>?;
       final parsed = <LogicalKeyboardKey, int>{};
-      for (final entry in bindings.entries) {
-        final bit = _buttonNameToBit(entry.key);
-        if (bit == null) continue;
-        final key = _parseBindingKey(entry.value.toString());
-        if (key != null) {
-          parsed[key] = bit;
+      if (bindings != null && bindings.isNotEmpty) {
+        for (final entry in bindings.entries) {
+          final bit = _buttonNameToBit(entry.key);
+          if (bit == null) continue;
+          final key = _parseBindingKey(entry.value.toString());
+          if (key != null) {
+            parsed[key] = bit;
+          }
         }
       }
-      if (mounted && parsed.isNotEmpty) {
+
+      if (mounted) {
         setState(() {
-          _customKeyMap
-            ..clear()
-            ..addAll(parsed);
+          if (autoSaveLoad != null) _autoSaveLoad = autoSaveLoad;
+          if (showBezel != null) _showBezel = showBezel;
+          if (globalAspect != null) {
+            _aspect = switch (globalAspect) {
+              'widescreen' => AspectMode.widescreen,
+              'pixelPerfect' => AspectMode.pixelPerfect,
+              _ => AspectMode.original,
+            };
+          }
+          if (globalFilter != null) {
+            _filter = switch (globalFilter) {
+              'crtScanlines' => FilterMode.crtScanlines,
+              'lcdGrid' => FilterMode.lcdGrid,
+              _ => FilterMode.crisp,
+            };
+          }
+          if (parsed.isNotEmpty) {
+            _customKeyMap
+              ..clear()
+              ..addAll(parsed);
+          }
         });
       }
     } catch (_) {}
@@ -239,6 +268,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
 
+    _emulationStarted = true;
     _statusMessage = 'Iniciando ${_brand.deviceCode}...';
     _frameTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
       if (_paused || _decodingFrame || !mounted) return;
@@ -247,6 +277,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
         updateFramebuffer(frame.rgba, frame.width, frame.height);
       }
     });
+
+    Future<void>.delayed(const Duration(milliseconds: 350), () {
+      if (!mounted || !_autoSaveLoad || widget.romPath == null) return;
+      if (!kIsWeb && File(_statePath(0)).existsSync()) {
+        NativeBridge.instance.loadState(_statePath(0));
+        _showToast('Quick Resume carregado');
+      }
+    });
+  }
+
+  void _autoSaveQuickResume() {
+    if (_autoSaveLoad &&
+        _emulationStarted &&
+        !_autoSavedOnExit &&
+        widget.romPath != null) {
+      _autoSavedOnExit = true;
+      NativeBridge.instance.saveState(_statePath(0));
+    }
   }
 
   void _showToast(String msg) {
@@ -441,6 +489,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void dispose() {
     _frameTimer?.cancel();
+    _autoSaveQuickResume();
     NativeBridge.instance.stop();
     _focusNode.dispose();
     _currentFrame?.dispose();
@@ -483,17 +532,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     child: Container(
                       decoration: BoxDecoration(
                         color: const Color(0xFF0A0B0E),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: brand.primary.withValues(alpha: 0.55),
-                          width: 2,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: brand.primary.withValues(alpha: 0.22),
-                            blurRadius: 28,
-                          ),
-                        ],
+                        borderRadius: BorderRadius.circular(_showBezel ? 14 : 0),
+                        border: _showBezel
+                            ? Border.all(
+                                color: brand.primary.withValues(alpha: 0.55),
+                                width: 2,
+                              )
+                            : null,
+                        boxShadow: _showBezel
+                            ? [
+                                BoxShadow(
+                                  color: brand.primary.withValues(alpha: 0.22),
+                                  blurRadius: 28,
+                                ),
+                              ]
+                            : null,
                       ),
                       clipBehavior: Clip.antiAlias,
                       child: Stack(
@@ -801,6 +854,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             foregroundColor: Colors.redAccent,
                           ),
                           onPressed: () {
+                            _autoSaveQuickResume();
                             final secs = DateTime.now()
                                 .difference(_sessionStartedAt)
                                 .inSeconds;

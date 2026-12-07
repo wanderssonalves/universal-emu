@@ -598,4 +598,90 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     final file = File('$dataRootDir${Platform.pathSeparator}settings.json');
     await file.writeAsString(json);
   }
+
+  Future<String?> scaffoldEmuDeckFolders() async {
+    try {
+      final romsRoot = Directory('$dataRootDir${Platform.pathSeparator}roms');
+      if (!romsRoot.existsSync()) {
+        romsRoot.createSync(recursive: true);
+      }
+      const systems = <String, String>{
+        'nes': 'Nintendo Entertainment System (NES)\nExtensões: .nes, .fds\nBIOS: Não obrigatória',
+        'snes': 'Super Nintendo (SNES)\nExtensões: .sfc, .smc\nBIOS: Não obrigatória',
+        'gba': 'Game Boy Advance (GBA)\nExtensões: .gba\nBIOS: gba_bios.bin (opcional)',
+        'gbc': 'Game Boy / Game Boy Color (GB/GBC)\nExtensões: .gb, .gbc\nBIOS: Não obrigatória',
+        'n64': 'Nintendo 64 (N64)\nExtensões: .z64, .n64, .v64\nBIOS: Não obrigatória',
+        'nds': 'Nintendo DS (NDS)\nExtensões: .nds, .dsi\nBIOS: Não obrigatória',
+        '3ds': 'Nintendo 3DS\nExtensões: .3ds, .cia, .cci\nBIOS: Não obrigatória',
+        'gc_wii': 'GameCube / Wii\nExtensões: .rvz, .gcm, .wbfs\nBIOS: Não obrigatória',
+        'megadrive': 'Mega Drive / Master System\nExtensões: .md, .gen, .sms, .gg\nBIOS: Não obrigatória',
+        'saturn': 'Sega Saturn\nExtensões: .ccd, .chd, .cue\nBIOS: Obrigatória',
+        'dreamcast': 'Sega Dreamcast\nExtensões: .cdi, .gdi, .chd\nBIOS: Não obrigatória',
+        'ps1': 'PlayStation 1 (PS1)\nExtensões: .chd, .cue, .bin, .m3u\nBIOS: scph5501.bin / scph5500.bin / scph5502.bin',
+        'ps2': 'PlayStation 2 (PS2)\nExtensões: .iso, .chd, .gz\nBIOS: Obrigatória',
+        'psp': 'PlayStation Portable (PSP)\nExtensões: .iso, .cso, .pbp\nBIOS: Não obrigatória',
+        'arcade': 'Arcade / Neo Geo (FBNeo)\nExtensões: .zip, .7z\nBIOS: neogeo.zip (para Neo Geo)',
+      };
+      for (final entry in systems.entries) {
+        final sysDir = Directory('${romsRoot.path}${Platform.pathSeparator}${entry.key}');
+        if (!sysDir.existsSync()) {
+          sysDir.createSync(recursive: true);
+        }
+        final infoFile = File('${sysDir.path}${Platform.pathSeparator}systeminfo.txt');
+        if (!infoFile.existsSync()) {
+          await infoFile.writeAsString(
+            'Universal_Emu — ${entry.value}\nColoque suas ROMs nesta pasta.\n',
+          );
+        }
+      }
+      return romsRoot.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> backupSavesZip() async {
+    if (!Platform.isWindows) return null;
+    try {
+      final src = savesDir;
+      final srcDir = Directory(src);
+      if (!srcDir.existsSync()) return null;
+      final profile = Platform.environment['USERPROFILE'] ?? dataRootDir;
+      final downloads = Directory('$profile${Platform.pathSeparator}Downloads');
+      if (!downloads.existsSync()) {
+        downloads.createSync(recursive: true);
+      }
+      final now = DateTime.now();
+      String two(int n) => n.toString().padLeft(2, '0');
+      final ts =
+          '${now.year}${two(now.month)}${two(now.day)}_${two(now.hour)}${two(now.minute)}${two(now.second)}';
+      final zipPath =
+          '${downloads.path}${Platform.pathSeparator}UniversalEmu_Saves_Backup_$ts.zip';
+      final escapedSrc = src.replaceAll("'", "''");
+      final escapedDest = zipPath.replaceAll("'", "''");
+      final cmd =
+          "Compress-Archive -Path '$escapedSrc\\*' -DestinationPath '$escapedDest' -Force";
+      final result = await Process.run(
+        'powershell',
+        ['-NoProfile', '-Command', cmd],
+      );
+      if (result.exitCode == 0 && File(zipPath).existsSync()) {
+        return zipPath;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> openFolderInExplorer(String path) async {
+    if (!Platform.isWindows) return;
+    try {
+      final dir = Directory(path);
+      if (!dir.existsSync()) {
+        dir.createSync(recursive: true);
+      }
+      await Process.start('explorer', [path]);
+    } catch (_) {}
+  }
 }

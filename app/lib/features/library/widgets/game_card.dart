@@ -11,12 +11,14 @@ class SystemTabs extends StatelessWidget {
   final List<String> tabs;
   final String selectedTab;
   final ValueChanged<String> onSelect;
+  final bool showControllerHints;
 
   const SystemTabs({
     super.key,
     required this.tabs,
     required this.selectedTab,
     required this.onSelect,
+    this.showControllerHints = false,
   });
 
   @override
@@ -35,8 +37,10 @@ class SystemTabs extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 24),
-        _bumperBadge('L1'),
-        const SizedBox(width: 10),
+        if (showControllerHints) ...[
+          _bumperBadge('L1'),
+          const SizedBox(width: 10),
+        ],
         Expanded(
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -54,8 +58,10 @@ class SystemTabs extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 6),
-        _bumperBadge('R1'),
+        if (showControllerHints) ...[
+          const SizedBox(width: 6),
+          _bumperBadge('R1'),
+        ],
       ],
     );
   }
@@ -236,6 +242,25 @@ class _GameCardState extends State<GameCard> {
                       ),
                     ),
                   ),
+
+                  // Favorite badge
+                  if (widget.game.favorite)
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.star_rounded,
+                          size: 14,
+                          color: AppColors.yellowAlert,
+                        ),
+                      ),
+                    ),
 
                   // Overlaid title + system pill + 3-dot menu
                   Positioned(

@@ -76,10 +76,11 @@ class AppLayout extends StatelessWidget {
               ],
             ),
           ),
-          ControllerFooter(
-            l1R1Label: footerL1R1Label,
-            yLabel: footerYLabel,
-          ),
+          if (controllerConnected)
+            ControllerFooter(
+              l1R1Label: footerL1R1Label,
+              yLabel: footerYLabel,
+            ),
         ],
       ),
       bottomNavigationBar: isCompact

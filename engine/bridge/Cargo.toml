@@ -10,3 +10,4 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 core_manager = { path = "../core_manager" }
 library = { path = "../library" }
 libretro_host = { path = "../libretro_host" }
+gilrs = "0.11"

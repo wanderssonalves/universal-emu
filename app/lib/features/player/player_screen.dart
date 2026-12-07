@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -65,6 +68,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   FilterMode _filter = FilterMode.crisp;
   String? _toastMessage;
   String? _statusMessage;
+  int _thumbVersion = 0;
+  final Map<LogicalKeyboardKey, int> _customKeyMap = <LogicalKeyboardKey, int>{};
 
   ConsoleBrand get _brand => ConsoleBranding.of(widget.coreId);
 
@@ -73,10 +78,146 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return '${NativeBridge.instance.savesDir}\\${safeName}_slot$slot.state';
   }
 
+  String _thumbPath(int slot) {
+    final safeName = widget.gameTitle.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    return '${NativeBridge.instance.savesDir}\\${safeName}_slot$slot.png';
+  }
+
   @override
   void initState() {
     super.initState();
     _bootEmulation();
+    _loadCustomBindings();
+  }
+
+  Future<void> _loadCustomBindings() async {
+    try {
+      final raw = await NativeBridge.instance.loadSettingsJson();
+      if (raw == null || raw.isEmpty) return;
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final bindings = map['bindings'] as Map<String, dynamic>?;
+      if (bindings == null || bindings.isEmpty) return;
+
+      final parsed = <LogicalKeyboardKey, int>{};
+      for (final entry in bindings.entries) {
+        final bit = _buttonNameToBit(entry.key);
+        if (bit == null) continue;
+        final key = _parseBindingKey(entry.value.toString());
+        if (key != null) {
+          parsed[key] = bit;
+        }
+      }
+      if (mounted && parsed.isNotEmpty) {
+        setState(() {
+          _customKeyMap
+            ..clear()
+            ..addAll(parsed);
+        });
+      }
+    } catch (_) {}
+  }
+
+  int? _buttonNameToBit(String name) {
+    switch (name.trim().toUpperCase()) {
+      case 'A':
+        return JoypadBits.a;
+      case 'B':
+        return JoypadBits.b;
+      case 'X':
+        return JoypadBits.x;
+      case 'Y':
+        return JoypadBits.y;
+      case 'LT':
+      case 'LB':
+        return JoypadBits.l;
+      case 'RT':
+      case 'RB':
+      case 'R':
+        return JoypadBits.r;
+      case 'UP':
+        return JoypadBits.up;
+      case 'DOWN':
+        return JoypadBits.down;
+      case 'LEFT':
+        return JoypadBits.left;
+      case 'RIGHT':
+        return JoypadBits.right;
+      case 'START':
+        return JoypadBits.start;
+      case 'SELECT':
+        return JoypadBits.select;
+      default:
+        return null;
+    }
+  }
+
+  LogicalKeyboardKey? _parseBindingKey(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final parenMatch = RegExp(r'\(([^()]+)\)').allMatches(trimmed).lastOrNull;
+    final token = (parenMatch?.group(1) ?? trimmed).trim().toUpperCase();
+    if (token.length == 1) {
+      final code = token.codeUnitAt(0);
+      if (code >= 65 && code <= 90) {
+        return LogicalKeyboardKey(token.toLowerCase().codeUnitAt(0));
+      }
+      if (code >= 48 && code <= 57) {
+        return LogicalKeyboardKey(code);
+      }
+    }
+    switch (token) {
+      case 'ENTER':
+      case 'RETURN':
+        return LogicalKeyboardKey.enter;
+      case 'SPACE':
+      case 'ESPAÇO':
+        return LogicalKeyboardKey.space;
+      case 'SHIFT':
+      case 'RSHIFT':
+        return LogicalKeyboardKey.shiftRight;
+      case 'LSHIFT':
+        return LogicalKeyboardKey.shiftLeft;
+      case 'TAB':
+        return LogicalKeyboardKey.tab;
+      case 'BACKSPACE':
+        return LogicalKeyboardKey.backspace;
+      case 'UP':
+      case 'ARROWUP':
+        return LogicalKeyboardKey.arrowUp;
+      case 'DOWN':
+      case 'ARROWDOWN':
+        return LogicalKeyboardKey.arrowDown;
+      case 'LEFT':
+      case 'ARROWLEFT':
+        return LogicalKeyboardKey.arrowLeft;
+      case 'RIGHT':
+      case 'ARROWRIGHT':
+        return LogicalKeyboardKey.arrowRight;
+      default:
+        return null;
+    }
+  }
+
+  Future<void> _saveStateSlot(int slot) async {
+    NativeBridge.instance.saveState(_statePath(slot));
+    if (!kIsWeb && _currentFrame != null) {
+      try {
+        final byteData =
+            await _currentFrame!.toByteData(format: ui.ImageByteFormat.png);
+        if (byteData != null) {
+          final file = File(_thumbPath(slot));
+          await file.parent.create(recursive: true);
+          await file.writeAsBytes(byteData.buffer.asUint8List(), flush: true);
+          await FileImage(file).evict();
+          if (mounted) {
+            setState(() => _thumbVersion++);
+          }
+        }
+      } catch (_) {}
+    }
+    if (mounted) {
+      _showToast('Estado salvo no Slot $slot');
+    }
   }
 
   void _bootEmulation() {
@@ -131,6 +272,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (!pressed && !released) return;
 
     final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
+      setState(() => _showMenu = !_showMenu);
+      return;
+    }
+
+    final customBit = _customKeyMap[key];
+    if (customBit != null) {
+      _setButton(customBit, pressed);
+      return;
+    }
+
     if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyW) {
       _setButton(JoypadBits.up, pressed);
     } else if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.keyS) {
@@ -155,8 +307,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _setButton(JoypadBits.start, pressed);
     } else if (key == LogicalKeyboardKey.shiftRight) {
       _setButton(JoypadBits.select, pressed);
-    } else if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
-      setState(() => _showMenu = !_showMenu);
     }
   }
 
@@ -189,6 +339,103 @@ class _PlayerScreenState extends State<PlayerScreen> {
       case AspectMode.pixelPerfect:
         return 1.25;
     }
+  }
+
+  Widget _buildSaveSlotCard(int slot, ConsoleBrand brand) {
+    final thumbPath = _thumbPath(slot);
+    final hasThumb = !kIsWeb && File(thumbPath).existsSync();
+
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: hasThumb
+              ? brand.primary.withValues(alpha: 0.45)
+              : Colors.white12,
+        ),
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: Container(
+              width: 64,
+              height: 48,
+              color: Colors.black54,
+              alignment: Alignment.center,
+              child: hasThumb
+                  ? Image.file(
+                      File(thumbPath),
+                      key: ValueKey('$thumbPath-$_thumbVersion'),
+                      width: 64,
+                      height: 48,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.photo_camera_outlined,
+                        size: 20,
+                        color: Colors.white38,
+                      ),
+                    )
+                  : const Icon(
+                      Icons.photo_camera_outlined,
+                      size: 20,
+                      color: Colors.white38,
+                    ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Slot $slot',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 4),
+                          minimumSize: const Size(0, 28),
+                          textStyle: const TextStyle(fontSize: 11),
+                        ),
+                        onPressed: () => _saveStateSlot(slot),
+                        child: Text('Salvar $slot'),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: FilledButton.tonal(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 4),
+                          minimumSize: const Size(0, 28),
+                          textStyle: const TextStyle(fontSize: 11),
+                        ),
+                        onPressed: () {
+                          NativeBridge.instance.loadState(_statePath(slot));
+                          _showToast('Slot $slot carregado');
+                        },
+                        child: Text('Carregar $slot'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -467,43 +714,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           ],
                         ),
                         const SizedBox(height: 18),
-                        const Text('Salvar Estado (Save State)',
+                        const Text('Save States (Slots 1–4)',
                             style: TextStyle(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (int slot = 1; slot <= 4; slot++)
-                              ActionChip(
-                                avatar: const Icon(Icons.save_outlined, size: 16),
-                                label: Text('Salvar $slot'),
-                                onPressed: () {
-                                  NativeBridge.instance.saveState(_statePath(slot));
-                                  _showToast('Estado salvo no Slot $slot');
-                                },
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        const Text('Carregar Estado (Load State)',
-                            style: TextStyle(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (int slot = 1; slot <= 4; slot++)
-                              ActionChip(
-                                avatar: const Icon(Icons.restore, size: 16),
-                                label: Text('Carregar $slot'),
-                                onPressed: () {
-                                  NativeBridge.instance.loadState(_statePath(slot));
-                                  _showToast('Slot $slot carregado');
-                                },
-                              ),
-                          ],
-                        ),
+                        const SizedBox(height: 10),
+                        for (int slot = 1; slot <= 4; slot++) ...[
+                          _buildSaveSlotCard(slot, brand),
+                          if (slot < 4) const SizedBox(height: 8),
+                        ],
                         const SizedBox(height: 18),
                         const Text('Proporção da Tela',
                             style: TextStyle(fontWeight: FontWeight.w700)),

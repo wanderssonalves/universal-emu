@@ -48,6 +48,7 @@ class NativeBridge {
   void resume() {}
   void reset() {}
   void sendInput(int port, int bitmask) {}
+  int pollUiGamepad() => 0;
   void setVolume(double volume) {}
   void setFastForward(double multiplier) {}
   void swapDisc(int discIndex) {}

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/bridge/native_bridge.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
 import '../player/player_screen.dart';
 import 'game_detail_sheet.dart';
@@ -72,6 +73,7 @@ class GameItem {
   GameItem copyWith({
     String? coverPath,
     int? playSeconds,
+    bool? favorite,
   }) {
     return GameItem(
       id: id,
@@ -85,7 +87,7 @@ class GameItem {
       playSeconds: playSeconds ?? this.playSeconds,
       discs: discs,
       accent: accent,
-      favorite: favorite,
+      favorite: favorite ?? this.favorite,
     );
   }
 
@@ -134,6 +136,10 @@ class LibraryScreen extends StatefulWidget {
   final ValueChanged<String> onCategoryChanged;
   final Future<bool> Function(String coreId, String systemName) onEnsureCoreReady;
   final void Function(String gameId, int addedSeconds)? onSessionFinished;
+  final bool controllerConnected;
+  final void Function(String gameId)? onToggleFavorite;
+  final void Function(String gameId)? onRemoveGame;
+  final Future<void> Function(String gameId)? onPickCustomCover;
 
   const LibraryScreen({
     super.key,
@@ -146,6 +152,10 @@ class LibraryScreen extends StatefulWidget {
     required this.onCategoryChanged,
     required this.onEnsureCoreReady,
     this.onSessionFinished,
+    this.controllerConnected = false,
+    this.onToggleFavorite,
+    this.onRemoveGame,
+    this.onPickCustomCover,
   });
 
   @override
@@ -267,6 +277,102 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
+  void _openGameMenu(GameItem game) {
+    final brand = ConsoleBranding.of(game.coreId);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.bgSecondary,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  ConsoleLogo(brand: brand, size: 32),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          game.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          brand.deviceName,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Divider(height: 1, color: AppColors.borderSubtle),
+              const SizedBox(height: 6),
+              ListTile(
+                leading: const Icon(Icons.info_outline_rounded,
+                    color: AppColors.blueAccent),
+                title: const Text('Detalhes & Saves'),
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  _openDetails(game);
+                },
+              ),
+              ListTile(
+                leading: Icon(
+                  game.favorite ? Icons.star_rounded : Icons.star_border_rounded,
+                  color: AppColors.yellowAlert,
+                ),
+                title: Text(game.favorite ? 'Desfavoritar' : 'Favoritar'),
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  widget.onToggleFavorite?.call(game.id);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.image_outlined,
+                    color: AppColors.textPrimary),
+                title: const Text('Alterar capa manualmente'),
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  widget.onPickCustomCover?.call(game.id);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded,
+                    color: AppColors.redDanger),
+                title: const Text(
+                  'Remover da biblioteca',
+                  style: TextStyle(color: AppColors.redDanger),
+                ),
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  widget.onRemoveGame?.call(game.id);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final q = widget.searchQuery.trim().toLowerCase();
@@ -342,6 +448,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             tabs: _tabs,
             selectedTab: widget.selectedCategory,
             onSelect: widget.onCategoryChanged,
+            showControllerHints: widget.controllerConnected,
           ),
           const SizedBox(height: 14),
 
@@ -352,7 +459,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             isGridView: widget.isGridView,
             onSelect: (g) => setState(() => _selectedGameId = g.id),
             onLaunch: (g) => _launchGame(g, 0, null),
-            onDetails: _openDetails,
+            onDetails: _openGameMenu,
           ),
         ],
       ),

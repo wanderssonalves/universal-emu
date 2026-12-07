@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -78,6 +79,9 @@ class _HomeShellState extends State<HomeShell> {
 
   final Set<String> _readyCoreIds = <String>{};
   final List<GameItem> _games = <GameItem>[];
+  bool _controllerConnected = false;
+  Timer? _gamepadTimer;
+  int _prevGamepadState = 0;
 
   Set<String> get _allAllowedExtensions =>
       _catalog.expand((c) => c.extensions).toSet();
@@ -86,12 +90,34 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     _initData();
+    _gamepadTimer =
+        Timer.periodic(const Duration(milliseconds: 100), _pollGamepad);
   }
 
   @override
   void dispose() {
+    _gamepadTimer?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _pollGamepad(Timer _) {
+    if (!mounted) return;
+    final state = NativeBridge.instance.pollUiGamepad();
+    final connected = (state & (1 << 31)) != 0;
+    if (connected != _controllerConnected) {
+      setState(() => _controllerConnected = connected);
+    }
+    final l1Pressed = (state & (1 << 10)) != 0;
+    final prevL1 = (_prevGamepadState & (1 << 10)) != 0;
+    final r1Pressed = (state & (1 << 11)) != 0;
+    final prevR1 = (_prevGamepadState & (1 << 11)) != 0;
+    _prevGamepadState = state;
+    if (l1Pressed && !prevL1) {
+      _cycleTabs(-1);
+    } else if (r1Pressed && !prevR1) {
+      _cycleTabs(1);
+    }
   }
 
   Future<void> _initData() async {
@@ -304,6 +330,35 @@ class _HomeShellState extends State<HomeShell> {
     await _persistGames();
   }
 
+  void _toggleFavorite(String gameId) {
+    final idx = _games.indexWhere((g) => g.id == gameId);
+    if (idx < 0) return;
+    setState(() {
+      _games[idx] = _games[idx].copyWith(favorite: !_games[idx].favorite);
+    });
+    _persistGames();
+  }
+
+  void _removeGame(String gameId) {
+    setState(() {
+      _games.removeWhere((g) => g.id == gameId);
+    });
+    _persistGames();
+  }
+
+  Future<void> _pickCustomCover(String gameId) async {
+    final path = await NativeBridge.instance.pickSingleFile(
+      title: 'Selecionar capa do jogo',
+    );
+    if (path == null || path.isEmpty || !mounted) return;
+    final idx = _games.indexWhere((g) => g.id == gameId);
+    if (idx < 0) return;
+    setState(() {
+      _games[idx] = _games[idx].copyWith(coverPath: path);
+    });
+    await _persistGames();
+  }
+
   Future<bool> _ensureCoreReady(String coreId, String systemName) async {
     if (_readyCoreIds.contains(coreId)) return true;
     if (!NativeBridge.instance.isAvailable || _catalogJson.isEmpty) {
@@ -399,7 +454,7 @@ class _HomeShellState extends State<HomeShell> {
           onToggleViewMode: () => setState(() => _isGridView = !_isGridView),
           showTopbar: showTopbar,
           showViewToggle: showViewToggle,
-          controllerConnected: NativeBridge.instance.isAvailable,
+          controllerConnected: _controllerConnected,
           footerL1R1Label: l1r1,
           footerYLabel: yLabel,
           child: switch (_section) {
@@ -413,6 +468,10 @@ class _HomeShellState extends State<HomeShell> {
                 onCategoryChanged: (c) => setState(() => _selectedCategory = c),
                 onEnsureCoreReady: _ensureCoreReady,
                 onSessionFinished: _onSessionFinished,
+                controllerConnected: _controllerConnected,
+                onToggleFavorite: _toggleFavorite,
+                onRemoveGame: _removeGame,
+                onPickCustomCover: _pickCustomCover,
               ),
             AppSection.engines => CoresScreen(
                 catalog: _catalog,

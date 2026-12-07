@@ -66,6 +66,9 @@ typedef _EmuCopyFrameDart = int Function(
 typedef _EmuTwoStrIntNative = Int32 Function(Pointer<Utf8> a, Pointer<Utf8> b);
 typedef _EmuTwoStrIntDart = int Function(Pointer<Utf8> a, Pointer<Utf8> b);
 
+typedef _EmuPollGamepadNative = Uint32 Function();
+typedef _EmuPollGamepadDart = int Function();
+
 typedef _EmuInstallCoreNative = Int32 Function(
   Pointer<Utf8> coresDir,
   Pointer<Utf8> catalogJson,
@@ -124,6 +127,7 @@ class NativeBridge {
   _EmuTwoStrIntDart? _removeCore;
   _EmuTwoStrIntDart? _validateBios;
   _EmuTwoStrIntDart? _launchStandalone;
+  _EmuPollGamepadDart? _pollUiGamepad;
 
   String get dataRootDir {
     final base = Platform.environment['LOCALAPPDATA'] ??
@@ -208,6 +212,8 @@ class NativeBridge {
             lib.lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_validate_bios');
         _launchStandalone = lib
             .lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_launch_standalone');
+        _pollUiGamepad = lib
+            .lookupFunction<_EmuPollGamepadNative, _EmuPollGamepadDart>('emu_poll_ui_gamepad');
 
         _frameBuf = calloc<Uint8>(_frameBufCap);
         _outW = calloc<Uint32>(1);
@@ -396,6 +402,11 @@ class NativeBridge {
   void sendInput(int port, int bitmask) {
     _ensureLoaded();
     _sendInput?.call(port, bitmask);
+  }
+
+  int pollUiGamepad() {
+    _ensureLoaded();
+    return _pollUiGamepad?.call() ?? 0;
   }
 
   void setVolume(double volume) {

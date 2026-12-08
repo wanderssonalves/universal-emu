@@ -39,6 +39,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   final TextEditingController _searchController = TextEditingController();
+  final FocusScopeNode _rootFocusScope = FocusScopeNode();
   AppSection _section = AppSection.library;
   String _searchQuery = '';
   bool _isGridView = true;
@@ -112,6 +113,7 @@ class _HomeShellState extends State<HomeShell> {
   void dispose() {
     _dropChannel.setMethodCallHandler(null);
     _gamepadTimer?.cancel();
+    _rootFocusScope.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -123,6 +125,13 @@ class _HomeShellState extends State<HomeShell> {
     if (connected != _controllerConnected) {
       setState(() => _controllerConnected = connected);
     }
+
+    // Não intercepta navegação da UI enquanto PlayerScreen ou diálogo estiver aberto
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) {
+      _prevGamepadState = state;
+      return;
+    }
+
     bool edge(int bit) =>
         ((state & (1 << bit)) != 0) && ((_prevGamepadState & (1 << bit)) == 0);
 
@@ -154,14 +163,14 @@ class _HomeShellState extends State<HomeShell> {
   void _moveFocus(TraversalDirection dir) {
     final primary = FocusManager.instance.primaryFocus;
     bool moved = false;
-    if (primary != null && primary is! FocusScopeNode) {
+    if (primary != null && primary != _rootFocusScope && primary is! FocusScopeNode) {
       moved = primary.focusInDirection(dir);
     }
     if (!moved) {
       if (dir == TraversalDirection.left || dir == TraversalDirection.up) {
-        FocusScope.of(context).previousFocus();
+        _rootFocusScope.previousFocus();
       } else {
-        FocusScope.of(context).nextFocus();
+        _rootFocusScope.nextFocus();
       }
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -510,6 +519,7 @@ class _HomeShellState extends State<HomeShell> {
             _windowChannel.invokeMethod<bool>('toggleFullscreen'),
       },
       child: FocusScope(
+        node: _rootFocusScope,
         autofocus: true,
         child: AppLayout(
           activeSection: _section,

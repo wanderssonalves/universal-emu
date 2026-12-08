@@ -245,17 +245,14 @@ pub extern "C" fn emu_poll_ui_gamepad() -> u32 {
 
     while g.next_event().is_some() {}
 
-    if !g.gamepads().any(|(_, gp)| gp.is_connected()) {
-        // Fallback nativo WinMM (PS4 DualShock 4, PS5 DualSense, Switch Pro, DirectInput/USB)
-        let wm = libretro_host::winmm_pad::poll_winmm_pad(0);
-        return if wm.connected {
-            (wm.bitmask as u32) | (1u32 << 31)
-        } else {
-            0
-        };
+    let wm = libretro_host::winmm_pad::poll_winmm_pad(0);
+    let gilrs_connected = g.gamepads().any(|(_, gp)| gp.is_connected());
+
+    if !gilrs_connected && !wm.connected {
+        return 0;
     }
 
-    let mut mask: u32 = 1 << 31;
+    let mut mask: u32 = (1 << 31) | (wm.bitmask as u32);
 
     if let Some((_, gp)) = g.gamepads().find(|(_, gp)| gp.is_connected()) {
         use gilrs::{Axis, Button};
@@ -312,6 +309,23 @@ pub unsafe extern "C" fn emu_poll_ui_sticks(
     if out_lx.is_null() || out_ly.is_null() || out_rx.is_null() || out_ry.is_null() {
         return 0;
     }
+
+    if let Some(mutex) = UI_GAMEPAD.get() {
+        if let Ok(mut guard) = mutex.lock() {
+            if let Some(g) = guard.as_mut() {
+                while g.next_event().is_some() {}
+                if let Some((_, gp)) = g.gamepads().find(|(_, gp)| gp.is_connected()) {
+                    use gilrs::Axis;
+                    *out_lx = gp.value(Axis::LeftStickX);
+                    *out_ly = -gp.value(Axis::LeftStickY);
+                    *out_rx = gp.value(Axis::RightStickX);
+                    *out_ry = -gp.value(Axis::RightStickY);
+                    return 1;
+                }
+            }
+        }
+    }
+
     let wm = libretro_host::winmm_pad::poll_winmm_pad(0);
     if wm.connected {
         *out_lx = wm.lx;

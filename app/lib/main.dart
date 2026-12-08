@@ -281,6 +281,12 @@ class _HomeShellState extends State<HomeShell> {
           ..clear()
           ..addAll(loadedGames);
       });
+      // Busca automaticamente capas que ainda estiverem faltando em jogos locais já salvos
+      final missingCovers =
+          loadedGames.where((g) => g.romPath != null && g.coverPath == null).toList();
+      if (missingCovers.isNotEmpty) {
+        _fetchCoversInBackground(missingCovers);
+      }
     }
   }
 

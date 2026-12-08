@@ -3,7 +3,8 @@ use std::io;
 use std::path::PathBuf;
 use thiserror::Error;
 
-const LIBRETRO_THUMBNAILS_BASE: &str = "https://thumbnails.libretro.com";
+const LIBRETRO_THUMBNAILS_RAW: &str = "https://raw.githubusercontent.com/libretro-thumbnails";
+const LIBRETRO_THUMBNAILS_API: &str = "https://api.github.com/repos/libretro-thumbnails";
 
 #[derive(Debug, Error)]
 pub enum CoverError {
@@ -27,18 +28,37 @@ pub fn normalize_thumbnail_name(title: &str) -> String {
         .collect()
 }
 
-/// Mapeia o nome amigável do sistema para o nome oficial do diretório no `libretro-thumbnails`.
-pub fn libretro_system_name(system: &str) -> &str {
+/// Mapeia o nome amigável do sistema para o nome do repositório oficial no GitHub `libretro-thumbnails`.
+pub fn libretro_repo_name(system: &str) -> &str {
     match system {
-        "NES" | "Nintendo Entertainment System" => "Nintendo - Nintendo Entertainment System",
-        "SNES" | "Super Nintendo" => "Nintendo - Super Nintendo Entertainment System",
-        "GBA" | "Game Boy Advance" => "Nintendo - Game Boy Advance",
-        "GBC" | "Game Boy Color" => "Nintendo - Game Boy Color",
-        "GB" | "Game Boy" => "Nintendo - Game Boy",
-        "Mega Drive" | "Genesis" | "Sega Genesis" => "Sega - Mega Drive - Genesis",
-        "PS1" | "PlayStation" => "Sony - PlayStation",
-        "N64" | "Nintendo 64" => "Nintendo - Nintendo 64",
-        "PSP" | "PlayStation Portable" => "Sony - PlayStation Portable",
+        "NES" | "Nintendo Entertainment System" => "Nintendo_-_Nintendo_Entertainment_System",
+        "SNES" | "Super Nintendo" => "Nintendo_-_Super_Nintendo_Entertainment_System",
+        "GBA" | "Game Boy Advance" => "Nintendo_-_Game_Boy_Advance",
+        "GBC" | "Game Boy Color" | "Game Boy / Color" => "Nintendo_-_Game_Boy_Color",
+        "GB" | "Game Boy" => "Nintendo_-_Game_Boy",
+        "Virtual Boy" => "Nintendo_-_Virtual_Boy",
+        "N64" | "Nintendo 64" => "Nintendo_-_Nintendo_64",
+        "NDS" | "Nintendo DS" => "Nintendo_-_Nintendo_DS",
+        "3DS" | "Nintendo 3DS" => "Nintendo_-_Nintendo_3DS",
+        "GameCube / Wii" | "GameCube" => "Nintendo_-_GameCube",
+        "Wii U" => "Nintendo_-_Wii_U",
+        "Nintendo Switch" => "Nintendo_-_Nintendo_Switch",
+        "Mega Drive" | "Mega Drive / Master System" | "Mega Drive / Master System / Sega CD" | "Genesis" | "Sega Genesis" => "Sega_-_Mega_Drive_-_Genesis",
+        "Sega 32X" => "Sega_-_32X",
+        "Sega Saturn" => "Sega_-_Saturn",
+        "Sega Dreamcast" => "Sega_-_Dreamcast",
+        "PS1" | "PlayStation" | "PlayStation 1" => "Sony_-_PlayStation",
+        "PS2" | "PlayStation 2" => "Sony_-_PlayStation_2",
+        "PSP" | "PlayStation Portable" | "PlayStation Portable (PSP)" => "Sony_-_PlayStation_Portable",
+        "PS3" | "PlayStation 3" => "Sony_-_PlayStation_3",
+        "PlayStation Vita" => "Sony_-_PlayStation_Vita",
+        "Atari 2600" => "Atari_-_2600",
+        "Atari 7800" => "Atari_-_7800",
+        "Atari Lynx" => "Atari_-_Lynx",
+        "PC Engine / TurboGrafx-16" => "NEC_-_PC_Engine_-_TurboGrafx_16",
+        "Neo Geo Pocket / Color" => "SNK_-_Neo_Geo_Pocket_Color",
+        "WonderSwan / Color" => "Bandai_-_WonderSwan_Color",
+        "Arcade / Neo Geo" => "FBNeo_-_Arcade_Games",
         other => other,
     }
 }
@@ -58,14 +78,14 @@ fn percent_encode_segment(input: &str) -> String {
     out
 }
 
-/// Monta a URL oficial de boxart no repositório `libretro-thumbnails`.
+/// Monta a URL oficial de boxart no repositório GitHub `libretro-thumbnails`.
 pub fn build_cover_url(system: &str, title: &str) -> String {
-    let repo_system = libretro_system_name(system);
+    let repo = libretro_repo_name(system);
     let normalized = normalize_thumbnail_name(title);
     format!(
-        "{}/{}/Named_Boxarts/{}.png",
-        LIBRETRO_THUMBNAILS_BASE,
-        percent_encode_segment(repo_system),
+        "{}/{}/master/Named_Boxarts/{}.png",
+        LIBRETRO_THUMBNAILS_RAW,
+        repo,
         percent_encode_segment(&normalized),
     )
 }
@@ -97,8 +117,8 @@ impl CoverCache {
         }
     }
 
-    /// Retorna o caminho da capa em cache local ou baixa sob demanda do `libretro-thumbnails`,
-    /// testando variações de região No-Intro (`(USA)`, `(USA, Europe)`, `(Europe)`, `(World)`, `(Japan)`).
+    /// Retorna o caminho da capa em cache local ou baixa sob demanda do `libretro-thumbnails` (GitHub),
+    /// testando variações de região e busca fuzzy em índice cacheado por console.
     pub fn fetch_or_cached(
         &self,
         system: &str,
@@ -127,7 +147,8 @@ impl CoverCache {
         }
 
         let client = reqwest::blocking::Client::builder()
-            .timeout(std::time::Duration::from_secs(6))
+            .user_agent("UniversalEmu/1.0")
+            .timeout(std::time::Duration::from_secs(10))
             .build()?;
 
         for cand in candidates {
@@ -138,29 +159,26 @@ impl CoverCache {
             if response.status().is_success() {
                 if let Ok(bytes) = response.bytes() {
                     if !bytes.is_empty() {
-                        let target = self.cover_path(system, crc32);
-                        if let Some(parent) = target.parent() {
-                            fs::create_dir_all(parent)?;
-                        }
-                        fs::write(&target, &bytes)?;
-                        return Ok(target);
+                        return self.save_cover(system, crc32, &bytes);
                     }
                 }
             }
         }
 
-        // Camada 2: busca fuzzy na listagem HTML do diretório Named_Boxarts do libretro-thumbnails
-        if let Some(matched_url) = self.fuzzy_find_cover_url(&client, system, base) {
-            if let Ok(response) = client.get(&matched_url).send() {
+        // Camada 2: busca fuzzy usando índice cacheado da árvore Named_Boxarts do GitHub
+        if let Some(matched_name) = self.fuzzy_find_cover_name(&client, system, base) {
+            let repo = libretro_repo_name(system);
+            let url = format!(
+                "{}/{}/master/Named_Boxarts/{}",
+                LIBRETRO_THUMBNAILS_RAW,
+                repo,
+                percent_encode_segment(&matched_name),
+            );
+            if let Ok(response) = client.get(&url).send() {
                 if response.status().is_success() {
                     if let Ok(bytes) = response.bytes() {
                         if !bytes.is_empty() {
-                            let target = self.cover_path(system, crc32);
-                            if let Some(parent) = target.parent() {
-                                fs::create_dir_all(parent)?;
-                            }
-                            fs::write(&target, &bytes)?;
-                            return Ok(target);
+                            return self.save_cover(system, crc32, &bytes);
                         }
                     }
                 }
@@ -170,90 +188,104 @@ impl CoverCache {
         Err(CoverError::NotFound(title.to_string()))
     }
 
-    /// Procura a capa mais parecida na listagem oficial de `Named_Boxarts` do console
-    /// comparando tokens normalizados (resolve nomes curtos como "Pokemon Fire Red" -> "Pokemon - FireRed Version (USA).png").
-    fn fuzzy_find_cover_url(
+    fn save_cover(&self, system: &str, crc32: &str, bytes: &[u8]) -> Result<PathBuf, CoverError> {
+        let target = self.cover_path(system, crc32);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&target, bytes)?;
+        Ok(target)
+    }
+
+    fn load_or_fetch_boxart_index(
+        &self,
+        client: &reqwest::blocking::Client,
+        system: &str,
+    ) -> Option<Vec<String>> {
+        let repo = libretro_repo_name(system);
+        let index_path = self.cache_root.join(format!("{repo}_index.txt"));
+        if index_path.is_file() {
+            if let Ok(raw) = fs::read_to_string(&index_path) {
+                let lines: Vec<String> = raw
+                    .lines()
+                    .map(|l| l.trim().to_string())
+                    .filter(|l| !l.is_empty())
+                    .collect();
+                if !lines.is_empty() {
+                    return Some(lines);
+                }
+            }
+        }
+
+        let api_url = format!("{LIBRETRO_THUMBNAILS_API}/{repo}/git/trees/master?recursive=1");
+        let resp = client.get(&api_url).send().ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let raw_text = resp.text().ok()?;
+        let val: serde_json::Value = serde_json::from_str(&raw_text).ok()?;
+        let tree = val.get("tree")?.as_array()?;
+        let mut names = Vec::new();
+        for item in tree {
+            if let Some(path) = item.get("path").and_then(|p| p.as_str()) {
+                if let Some(name) = path.strip_prefix("Named_Boxarts/") {
+                    if name.ends_with(".png") {
+                        names.push(name.to_string());
+                    }
+                }
+            }
+        }
+        if !names.is_empty() {
+            let _ = fs::create_dir_all(&self.cache_root);
+            let _ = fs::write(&index_path, names.join("\n"));
+            Some(names)
+        } else {
+            None
+        }
+    }
+
+    fn fuzzy_find_cover_name(
         &self,
         client: &reqwest::blocking::Client,
         system: &str,
         query_title: &str,
     ) -> Option<String> {
-        let query_tokens = tokenize(query_title);
+        let query_tokens = expand_abbreviations(tokenize(query_title));
         if query_tokens.is_empty() {
             return None;
         }
-        let repo_system = libretro_system_name(system);
-        let dir_url = format!(
-            "{}/{}/Named_Boxarts/",
-            LIBRETRO_THUMBNAILS_BASE,
-            percent_encode_segment(repo_system),
-        );
-        let html = client.get(&dir_url).send().ok()?.text().ok()?;
+        let names = self.load_or_fetch_boxart_index(client, system)?;
 
-        let mut best_href: Option<String> = None;
+        let mut best_name: Option<String> = None;
         let mut best_score: usize = 0;
 
-        for part in html.split("href=\"").skip(1) {
-            let Some(end) = part.find('"') else {
-                continue;
-            };
-            let href = &part[..end];
-            if !href.ends_with(".png") {
-                continue;
-            }
-            let decoded = percent_decode_simple(href);
-            let cand_tokens = tokenize(&decoded);
+        for name in names {
+            let cand_tokens = tokenize(&name);
             if cand_tokens.is_empty() {
                 continue;
             }
             let mut matches = 0usize;
             for qt in &query_tokens {
-                if cand_tokens.iter().any(|ct| ct == qt || ct.contains(qt.as_str())) {
+                if cand_tokens
+                    .iter()
+                    .any(|ct| ct == qt || ct.contains(qt.as_str()) || qt.contains(ct.as_str()))
+                {
                     matches += 1;
                 }
             }
             if matches == 0 {
                 continue;
             }
-            // Pontua mais alto se todos os tokens baterem e prioriza versão USA
-            let usa_bonus = if decoded.contains("(USA") { 1 } else { 0 };
+            let usa_bonus = if name.contains("(USA") { 2 } else { 0 };
             let score = matches * 10 + usa_bonus;
             if matches * 2 >= query_tokens.len() && score > best_score {
                 best_score = score;
-                best_href = Some(href.to_string());
+                best_name = Some(name);
             }
         }
 
-        best_href.map(|h| format!("{dir_url}{h}"))
+        best_name
     }
-}
-
-fn tokenize(s: &str) -> Vec<String> {
-    s.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|t| t.len() >= 2 && *t != "png" && *t != "usa" && *t != "europe" && *t != "japan")
-        .map(String::from)
-        .collect()
-}
-
-fn percent_decode_simple(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
-                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
-                    out.push(val);
-                    i += 3;
-                    continue;
-                }
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn strip_tags(title: &str) -> String {
@@ -271,4 +303,35 @@ fn strip_tags(title: &str) -> String {
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn tokenize(s: &str) -> Vec<String> {
+    s.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| {
+            t.len() >= 2
+                && *t != "png"
+                && *t != "usa"
+                && *t != "europe"
+                && *t != "japan"
+                && *t != "version"
+        })
+        .map(String::from)
+        .collect()
+}
+
+fn expand_abbreviations(tokens: Vec<String>) -> Vec<String> {
+    tokens
+        .into_iter()
+        .map(|t| match t.as_str() {
+            "pk" | "pkm" | "pkmn" => "pokemon".to_string(),
+            "emr" | "emer" => "emerald".to_string(),
+            "fr" => "firered".to_string(),
+            "lg" => "leafgreen".to_string(),
+            "rs" => "ruby".to_string(),
+            "smw" => "super mario world".to_string(),
+            "smb" => "super mario bros".to_string(),
+            _ => t,
+        })
+        .collect()
 }

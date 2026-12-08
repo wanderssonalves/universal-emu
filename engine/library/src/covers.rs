@@ -257,28 +257,33 @@ impl CoverCache {
         let names = self.load_or_fetch_boxart_index(client, system)?;
 
         let mut best_name: Option<String> = None;
-        let mut best_score: usize = 0;
+        let mut best_score: i32 = i32::MIN;
 
         for name in names {
             let cand_tokens = tokenize(&name);
             if cand_tokens.is_empty() {
                 continue;
             }
-            let mut matches = 0usize;
+            let mut matches = 0i32;
             for qt in &query_tokens {
-                if cand_tokens
-                    .iter()
-                    .any(|ct| ct == qt || ct.contains(qt.as_str()) || qt.contains(ct.as_str()))
-                {
+                if cand_tokens.iter().any(|ct| {
+                    ct == qt || (ct.len() >= 4 && qt.len() >= 4 && ct.starts_with(qt.as_str()))
+                }) {
                     matches += 1;
                 }
             }
             if matches == 0 {
                 continue;
             }
-            let usa_bonus = if name.contains("(USA") { 2 } else { 0 };
-            let score = matches * 10 + usa_bonus;
-            if matches * 2 >= query_tokens.len() && score > best_score {
+            let all_matched = matches as usize == query_tokens.len();
+            if !all_matched && (matches as usize) * 2 < query_tokens.len() {
+                continue;
+            }
+            let usa_bonus = if name.contains("(USA") { 5 } else { 0 };
+            let exact_bonus = if all_matched { 100 } else { 0 };
+            let extra_penalty = (cand_tokens.len() as i32 - matches).max(0);
+            let score = exact_bonus + matches * 20 + usa_bonus - extra_penalty;
+            if score > best_score {
                 best_score = score;
                 best_name = Some(name);
             }

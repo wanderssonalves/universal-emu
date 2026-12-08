@@ -87,7 +87,21 @@ impl CoreManager {
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         let ext = "so";
 
-        self.cores_dir.join(format!("{core_id}_libretro.{ext}"))
+        let stem = match core_id {
+            "ue_ps3" => "rpcs3",
+            "ue_vita" => "vita3k",
+            "ue_wiiu" => "cemu",
+            other => other,
+        };
+        let alias = self.cores_dir.join(format!("{stem}_libretro.{ext}"));
+        if alias.exists() {
+            return alias;
+        }
+        let exact = self.cores_dir.join(format!("{core_id}_libretro.{ext}"));
+        if exact.exists() {
+            return exact;
+        }
+        alias
     }
 
     pub fn is_installed(&self, core_id: &str) -> bool {

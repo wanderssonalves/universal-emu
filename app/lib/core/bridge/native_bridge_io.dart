@@ -172,18 +172,41 @@ class NativeBridge {
     return '$exeDir${Platform.pathSeparator}cores';
   }
 
+  static String _resolveBinaryStem(String coreId) {
+    switch (coreId) {
+      case 'ue_ps3':
+        return 'rpcs3';
+      case 'ue_vita':
+        return 'vita3k';
+      case 'ue_wiiu':
+        return 'cemu';
+      default:
+        return coreId;
+    }
+  }
+
   String coreBinaryPath(String coreId) {
     final ext = Platform.isWindows
         ? 'dll'
         : Platform.isMacOS
             ? 'dylib'
             : 'so';
-    final fileName = '${coreId}_libretro.$ext';
-    final bundled = '$bundledCoresDir${Platform.pathSeparator}$fileName';
-    if (File(bundled).existsSync()) {
-      return bundled;
+    final primaryName = '${coreId}_libretro.$ext';
+    final primaryBundled = '$bundledCoresDir${Platform.pathSeparator}$primaryName';
+    if (File(primaryBundled).existsSync()) {
+      return primaryBundled;
     }
-    return '$coresDir${Platform.pathSeparator}$fileName';
+    final aliasStem = _resolveBinaryStem(coreId);
+    final aliasName = '${aliasStem}_libretro.$ext';
+    final aliasBundled = '$bundledCoresDir${Platform.pathSeparator}$aliasName';
+    if (File(aliasBundled).existsSync()) {
+      return aliasBundled;
+    }
+    final primaryUser = '$coresDir${Platform.pathSeparator}$primaryName';
+    if (File(primaryUser).existsSync()) {
+      return primaryUser;
+    }
+    return '$coresDir${Platform.pathSeparator}$aliasName';
   }
 
   String biosFilePath(String fileName) =>

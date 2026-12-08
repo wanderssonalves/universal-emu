@@ -136,7 +136,8 @@ mod win_gl {
             return ptr::null();
         }
         let p = wglGetProcAddress(sym);
-        if !p.is_null() {
+        // Alguns drivers WGL também sinalizam falha com 1, 2, 3 ou -1.
+        if !matches!(p as isize, -1 | 0..=3) {
             return p;
         }
         let gl_mod = GetModuleHandleA(b"opengl32.dll\0".as_ptr() as *const c_char);
@@ -165,7 +166,7 @@ mod win_gl {
     }
 
     impl GlOffscreen {
-        pub fn new(width: u32, height: u32) -> Option<Self> {
+        pub fn new(width: u32, height: u32, core: Option<(u32, u32)>) -> Option<Self> {
             unsafe {
                 let class_name = CString::new("STATIC").ok()?;
                 let win_name = CString::new("UniversalEmuGL").ok()?;
@@ -266,6 +267,33 @@ mod win_gl {
                     }};
                 }
 
+                if let Some((major, minor)) = core {
+                    type CreateContext = unsafe extern "system" fn(
+                        *mut c_void, *mut c_void, *const c_int,
+                    ) -> *mut c_void;
+                    let create = load_gl!(b"wglCreateContextAttribsARB\0", CreateContext);
+                    let attrs = [
+                        0x2091, major as c_int, // WGL_CONTEXT_MAJOR_VERSION_ARB
+                        0x2092, minor as c_int, // WGL_CONTEXT_MINOR_VERSION_ARB
+                        0x9126, 1, // WGL_CONTEXT_PROFILE_MASK_ARB, CORE_PROFILE_BIT
+                        0,
+                    ];
+                    let requested = create.map_or(ptr::null_mut(), |f| {
+                        f(hdc, ptr::null_mut(), attrs.as_ptr())
+                    });
+                    wglMakeCurrent(ptr::null_mut(), ptr::null_mut());
+                    wglDeleteContext(hglrc);
+                    if requested.is_null() || wglMakeCurrent(hdc, requested) == 0 {
+                        if !requested.is_null() {
+                            wglDeleteContext(requested);
+                        }
+                        ReleaseDC(hwnd, hdc);
+                        DestroyWindow(hwnd);
+                        return None;
+                    }
+                    hglrc = requested;
+                }
+
                 let gl_gen_fb = load_gl!(b"glGenFramebuffers\0", GlGenFramebuffersFn);
                 let gl_del_fb = load_gl!(b"glDeleteFramebuffers\0", GlDeleteFramebuffersFn);
                 let gl_bind_fb = load_gl!(b"glBindFramebuffer\0", GlBindFramebufferFn);
@@ -303,17 +331,21 @@ mod win_gl {
                     gl_renderbuffer_storage: gl_rb_store,
                     gl_framebuffer_renderbuffer: gl_fb_rb,
                 };
-                ctx.ensure_size(width.max(640), height.max(480));
+                if !ctx.ensure_size(width.max(640), height.max(480)) {
+                    return None;
+                }
                 Some(ctx)
             }
         }
 
-        pub fn ensure_size(&mut self, w: u32, h: u32) {
-            if w == 0 || h == 0 || (self.width == w && self.height == h) || self.fbo == 0 {
-                return;
+        pub fn ensure_size(&mut self, w: u32, h: u32) -> bool {
+            if w == 0 || h == 0 || w > 16384 || h > 16384 || self.fbo == 0 {
+                return false;
             }
-            self.width = w;
-            self.height = h;
+            if self.width >= w && self.height >= h {
+                return true;
+            }
+            let (w, h) = (w.max(self.width), h.max(self.height));
             unsafe {
                 if let (
                     Some(bind_fb),
@@ -348,8 +380,21 @@ mod win_gl {
                     bind_rb(GL_RENDERBUFFER, self.depth_rbo);
                     rb_store(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w as c_int, h as c_int);
                     fb_rb(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, self.depth_rbo);
+                    type CheckStatus = unsafe extern "system" fn(c_uint) -> c_uint;
+                    let check = get_proc_address(c"glCheckFramebufferStatus".as_ptr());
+                    if check.is_null() || std::mem::transmute::<*const c_void, CheckStatus>(check)(GL_FRAMEBUFFER) != 0x8CD5 {
+                        return false;
+                    }
+                    self.width = w;
+                    self.height = h;
+                    return true;
                 }
             }
+            false
+        }
+
+        pub fn fits(&self, w: u32, h: u32) -> bool {
+            w <= self.width && h <= self.height
         }
 
         pub fn read_rgba(&mut self, width: u32, height: u32, flip_y: bool, dst: &mut Vec<u8>) {
@@ -409,13 +454,43 @@ mod win_gl {
             }
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        #[ignore = "Requer driver WGL com suporte a OpenGL 4.5"]
+        fn core_profile_preserves_rendered_frame() {
+            #[link(name = "opengl32")]
+            extern "system" {
+                fn glClearColor(r: f32, g: f32, b: f32, a: f32);
+                fn glClear(mask: u32);
+                fn glGetIntegerv(name: u32, value: *mut i32);
+            }
+            let mut gl = GlOffscreen::new(640, 480, Some((4, 5))).expect("OpenGL 4.5 Core");
+            let mut profile = 0;
+            unsafe { glGetIntegerv(0x9126, &mut profile) };
+            assert_ne!(profile & 1, 0);
+            assert!(gl.ensure_size(1920, 1080));
+            unsafe {
+                glClearColor(1.0, 0.0, 0.0, 1.0);
+                glClear(0x4000);
+            }
+            assert!(gl.ensure_size(1280, 720));
+            let mut pixels = Vec::new();
+            gl.read_rgba(1280, 720, true, &mut pixels);
+            assert_eq!(pixels.len(), 1280 * 720 * 4);
+            assert!(pixels.chunks_exact(4).all(|p| p == [255, 0, 0, 255]));
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
 pub use win_gl::{get_proc_address, GlOffscreen};
 
 #[cfg(not(target_os = "windows"))]
-pub unsafe fn get_proc_address(_sym: *const c_char) -> *const c_void {
+pub unsafe extern "C" fn get_proc_address(_sym: *const c_char) -> *const c_void {
     std::ptr::null()
 }
 
@@ -426,9 +501,10 @@ pub struct GlOffscreen {
 
 #[cfg(not(target_os = "windows"))]
 impl GlOffscreen {
-    pub fn new(_w: u32, _h: u32) -> Option<Self> {
+    pub fn new(_w: u32, _h: u32, _core: Option<(u32, u32)>) -> Option<Self> {
         None
     }
-    pub fn ensure_size(&mut self, _w: u32, _h: u32) {}
+    pub fn ensure_size(&mut self, _w: u32, _h: u32) -> bool { false }
+    pub fn fits(&self, _w: u32, _h: u32) -> bool { false }
     pub fn read_rgba(&mut self, _w: u32, _h: u32, _flip_y: bool, _dst: &mut Vec<u8>) {}
 }

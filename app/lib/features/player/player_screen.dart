@@ -249,7 +249,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  void _bootEmulation() {
+  Future<void> _bootEmulation() async {
     final corePath = widget.corePath;
     final romPath = widget.romPath;
     if (corePath == null || romPath == null) {
@@ -257,19 +257,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
 
-    final code = NativeBridge.instance.startEmulation(
+    _statusMessage = 'Iniciando ${_brand.deviceCode}...';
+    final code = await NativeBridge.instance.startEmulation(
       corePath: corePath,
       romPath: romPath,
     );
 
+    if (!mounted) return;
     if (code != 0) {
-      _statusMessage =
-          'Não foi possível iniciar o jogo (código $code).\nVerifique se o core está baixado e se a BIOS necessária está em:\n${NativeBridge.instance.biosDir}';
+      setState(() {
+        _statusMessage = widget.coreId == 'ue_wiiu' || widget.coreId == 'cemu'
+            ? 'Falha ao iniciar o Cemu. Verifique o jogo e o suporte a OpenGL 4.5.'
+            : 'Não foi possível iniciar o jogo (código $code).\nVerifique se o core está baixado e se a BIOS/firmware necessária está em:\n${NativeBridge.instance.biosDir}';
+      });
       return;
     }
 
     _emulationStarted = true;
-    _statusMessage = 'Iniciando ${_brand.deviceCode}...';
     _frameTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
       if (_paused || _decodingFrame || !mounted) return;
       final frame = NativeBridge.instance.pollFrame();
@@ -331,7 +335,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
 
-    if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyW) {
+    if (widget.coreId == 'ue_wiiu' && key == LogicalKeyboardKey.f6) {
+      _setButton(JoypadBits.select | (1 << 15), pressed);
+    } else if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyW) {
       _setButton(JoypadBits.up, pressed);
     } else if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.keyS) {
       _setButton(JoypadBits.down, pressed);
@@ -381,7 +387,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   double get _aspectValue {
     switch (_aspect) {
       case AspectMode.original:
-        return 4 / 3;
+        return const {'ue_wiiu', 'ue_ps3', 'ue_vita'}.contains(widget.coreId) ? 16 / 9 : 4 / 3;
       case AspectMode.widescreen:
         return 16 / 9;
       case AspectMode.pixelPerfect:

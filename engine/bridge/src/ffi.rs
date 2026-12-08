@@ -105,7 +105,13 @@ pub unsafe extern "C" fn emu_copy_frame(
     let Some(fb) = crate::latest_frame() else {
         return 0;
     };
-    if fb.frame_id == 0 || fb.frame_id == last_frame_id || fb.pixels_rgba.len() > out_cap {
+    if fb.frame_id == 0 || fb.frame_id == last_frame_id {
+        return 0;
+    }
+    // O Flutter usa as dimensões para ampliar o buffer e tentar de novo.
+    if fb.pixels_rgba.len() > out_cap {
+        *out_width = fb.width;
+        *out_height = fb.height;
         return 0;
     }
 

@@ -72,9 +72,9 @@ class _HomeShellState extends State<HomeShell> {
     CoreItem(id: 'mednafen_wswan', name: 'Beetle WonderSwan', system: 'WonderSwan / Color', extensions: ['ws', 'wsc'], requiresBios: false, version: 'v1.29'),
     CoreItem(id: 'fbneo', name: 'FinalBurn Neo', system: 'Arcade / Neo Geo', extensions: ['zip', '7z'], requiresBios: false, version: 'v1.0.0'),
     CoreItem(id: 'mednafen_vb', name: 'Beetle VB', system: 'Virtual Boy', extensions: ['vb', 'vboy'], requiresBios: false, version: 'v1.29'),
-    CoreItem(id: 'rpcs3', name: 'RPCS3 (Launcher)', system: 'PlayStation 3', extensions: ['pkg'], requiresBios: true, version: 'Launcher'),
-    CoreItem(id: 'vita3k', name: 'Vita3K (Launcher)', system: 'PlayStation Vita', extensions: ['vpk'], requiresBios: true, version: 'Launcher'),
-    CoreItem(id: 'cemu', name: 'Cemu (Launcher)', system: 'Wii U', extensions: ['wua', 'wux', 'rpx'], requiresBios: false, version: 'Launcher'),
+    CoreItem(id: 'ue_ps3', name: 'RPCS3', system: 'PlayStation 3', extensions: ['iso', 'pkg', 'bin', 'sfo', 'sfb', 'self', 'elf'], requiresBios: true, version: 'libretro'),
+    CoreItem(id: 'ue_vita', name: 'Vita3K', system: 'PlayStation Vita', extensions: ['vpk', 'zip', 'pkg', 'bin'], requiresBios: true, version: 'libretro'),
+    CoreItem(id: 'ue_wiiu', name: 'Cemu', system: 'Wii U', extensions: ['wua', 'wux', 'wud', 'rpx'], requiresBios: false, version: 'libretro'),
     CoreItem(id: 'ryujinx', name: 'Ryujinx (Launcher)', system: 'Nintendo Switch', extensions: ['nsp', 'xci'], requiresBios: true, version: 'Launcher'),
   ];
 
@@ -290,14 +290,26 @@ class _HomeShellState extends State<HomeShell> {
     await NativeBridge.instance.saveLibraryJson(encoded);
   }
 
-  CoreItem _detectCoreForFile(String path) {
+  Future<CoreItem?> _detectCoreForFile(String path) async {
     final lower = path.toLowerCase();
     final dot = lower.lastIndexOf('.');
     final ext = dot >= 0 ? lower.substring(dot + 1) : '';
-    for (final core in _catalog) {
-      if (core.extensions.contains(ext)) return core;
-    }
-    return _catalog.firstWhere((c) => c.id == 'mgba');
+    final matches = _catalog.where((c) => c.extensions.contains(ext)).toList();
+    if (matches.isEmpty || !mounted) return null;
+    if (matches.length == 1) return matches.single;
+    return showDialog<CoreItem>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: Text('Console de ${_cleanTitleFromPath(path)}'),
+        children: [
+          for (final core in matches)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, core),
+              child: Text(core.system),
+            ),
+        ],
+      ),
+    );
   }
 
   String _cleanTitleFromPath(String path) {
@@ -331,7 +343,9 @@ class _HomeShellState extends State<HomeShell> {
 
     final added = <GameItem>[];
     for (final path in paths) {
-      final core = _detectCoreForFile(path);
+      final core = await _detectCoreForFile(path);
+      if (!mounted) return 0;
+      if (core == null) continue;
       final brand = ConsoleBranding.of(core.id);
       final title = _cleanTitleFromPath(path);
       final id = 'rom-${path.hashCode.abs()}';
@@ -358,6 +372,7 @@ class _HomeShellState extends State<HomeShell> {
       );
     }
 
+    if (added.isEmpty || !mounted) return 0;
     setState(() {
       _games.removeWhere((g) => g.romPath == null);
       for (final g in added) {

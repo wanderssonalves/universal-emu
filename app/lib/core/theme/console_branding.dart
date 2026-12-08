@@ -233,24 +233,24 @@ class ConsoleBranding {
       secondary: Color(0xFFF59E0B),
       glyph: ConsoleGlyph.arcadeCab,
     ),
-    'rpcs3': ConsoleBrand(
-      coreId: 'rpcs3',
+    'ue_ps3': ConsoleBrand(
+      coreId: 'ue_ps3',
       deviceCode: 'UE-PS3',
       deviceName: 'PlayStation 3',
       primary: Color(0xFF6366F1),
       secondary: Color(0xFF1E1B4B),
       glyph: ConsoleGlyph.psSymbols,
     ),
-    'vita3k': ConsoleBrand(
-      coreId: 'vita3k',
+    'ue_vita': ConsoleBrand(
+      coreId: 'ue_vita',
       deviceCode: 'UE-VITA',
       deviceName: 'PlayStation Vita',
       primary: Color(0xFF06B6D4),
       secondary: Color(0xFF1D4ED8),
       glyph: ConsoleGlyph.pspWide,
     ),
-    'cemu': ConsoleBrand(
-      coreId: 'cemu',
+    'ue_wiiu': ConsoleBrand(
+      coreId: 'ue_wiiu',
       deviceCode: 'UE-WIIU',
       deviceName: 'Nintendo Wii U',
       primary: Color(0xFF00ACC1),

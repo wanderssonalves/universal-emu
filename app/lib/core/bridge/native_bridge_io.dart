@@ -115,7 +115,7 @@ class NativeBridge {
   NativeBridge._();
   static final NativeBridge instance = NativeBridge._();
 
-  static const int _frameBufCap = 1024 * 1024 * 4; // 4 MB RGBA8888
+  int _frameBufCap = 1024 * 1024 * 4;
 
   DynamicLibrary? _lib;
   bool _initialized = false;
@@ -124,8 +124,7 @@ class NativeBridge {
   Pointer<Uint32>? _outW;
   Pointer<Uint32>? _outH;
 
-  _EmuStartDart? _start;
-  _EmuVoidDart? _stop;
+  Future<void> _sessionQueue = Future<void>.value();
   _EmuVoidDart? _pause;
   _EmuVoidDart? _resume;
   _EmuVoidDart? _reset;
@@ -221,8 +220,6 @@ class NativeBridge {
       _lib = _openLibrary();
       final lib = _lib;
       if (lib != null) {
-        _start = lib.lookupFunction<_EmuStartNative, _EmuStartDart>('emu_start');
-        _stop = lib.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_stop');
         _pause = lib.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_pause');
         _resume = lib.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_resume');
         _reset = lib.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_reset');
@@ -391,19 +388,30 @@ class NativeBridge {
     }
   }
 
-  int startEmulation({
+  // Serializa abertura e fechamento, inclusive se o jogador sair durante o boot.
+  Future<int> startEmulation({
     required String corePath,
     required String romPath,
   }) {
     _ensureLoaded();
-    final fn = _start;
-    if (fn == null) return -1;
     _lastFrameId = 0;
+    final system = biosDir;
+    final saves = savesDir;
+    final result = _sessionQueue.then((_) => Isolate.run(
+      () => _startCore(corePath, romPath, system, saves),
+    )).catchError((Object _) => -1);
+    _sessionQueue = result.then<void>((_) {});
+    return result;
+  }
 
+  static int _startCore(String corePath, String romPath, String system, String saves) {
+    final lib = _openLibrary();
+    if (lib == null) return -1;
+    final fn = lib.lookupFunction<_EmuStartNative, _EmuStartDart>('emu_start');
     final corePtr = corePath.toNativeUtf8();
     final romPtr = romPath.toNativeUtf8();
-    final sysPtr = biosDir.toNativeUtf8();
-    final savPtr = savesDir.toNativeUtf8();
+    final sysPtr = system.toNativeUtf8();
+    final savPtr = saves.toNativeUtf8();
     try {
       return fn(corePtr, romPtr, sysPtr, savPtr);
     } finally {
@@ -416,8 +424,15 @@ class NativeBridge {
 
   void stop() {
     _ensureLoaded();
-    _stop?.call();
+    if (_lib == null) return;
+    _sessionQueue = _sessionQueue.then((_) => Isolate.run(_stopCore))
+        .catchError((Object error) => stderr.writeln(error));
     _lastFrameId = 0;
+  }
+
+  static void _stopCore() {
+    final lib = _openLibrary();
+    lib?.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_stop')();
   }
 
   void pause() {
@@ -503,7 +518,15 @@ class NativeBridge {
     if (fn == null || buf == null || outW == null || outH == null) return null;
 
     final newId = fn(_lastFrameId, buf, _frameBufCap, outW, outH);
-    if (newId == 0) return null;
+    if (newId == 0) {
+      final requiredBytes = outW.value * outH.value * 4;
+      if (requiredBytes > _frameBufCap && requiredBytes <= 4096 * 4096 * 4) {
+        _frameBuf = calloc<Uint8>(requiredBytes);
+        _frameBufCap = requiredBytes;
+        calloc.free(buf);
+      }
+      return null;
+    }
 
     final w = outW.value;
     final h = outH.value;
@@ -522,7 +545,7 @@ Add-Type -AssemblyName System.Windows.Forms
 $dlg = New-Object System.Windows.Forms.OpenFileDialog
 $dlg.Title = "Selecionar Jogos (ROMs) - Universal Emu"
 $dlg.Multiselect = $true
-$dlg.Filter = "Todos os Jogos (*.gba;*.gb;*.gbc;*.nes;*.sfc;*.smc;*.n64;*.z64;*.v64;*.nds;*.3ds;*.md;*.gen;*.sms;*.gg;*.chd;*.cue;*.iso;*.cso;*.pbp;*.a26;*.a78;*.pce;*.ws;*.wsc;*.ngp;*.ngc;*.nsp;*.xci;*.wua;*.pkg;*.vpk;*.zip;*.7z)|*.gba;*.gb;*.gbc;*.nes;*.sfc;*.smc;*.n64;*.z64;*.v64;*.nds;*.3ds;*.md;*.gen;*.sms;*.gg;*.chd;*.cue;*.iso;*.cso;*.pbp;*.a26;*.a78;*.pce;*.ws;*.wsc;*.ngp;*.ngc;*.nsp;*.xci;*.wua;*.pkg;*.vpk;*.zip;*.7z|Todos os Arquivos (*.*)|*.*"
+$dlg.Filter = "Todos os Jogos (*.gba;*.gb;*.gbc;*.nes;*.sfc;*.smc;*.n64;*.z64;*.v64;*.nds;*.3ds;*.md;*.gen;*.sms;*.gg;*.chd;*.cue;*.iso;*.cso;*.pbp;*.a26;*.a78;*.pce;*.ws;*.wsc;*.ngp;*.ngc;*.nsp;*.xci;*.wua;*.wux;*.wud;*.rpx;*.pkg;*.sfo;*.sfb;*.self;*.elf;*.bin;*.vpk;*.zip;*.7z)|*.gba;*.gb;*.gbc;*.nes;*.sfc;*.smc;*.n64;*.z64;*.v64;*.nds;*.3ds;*.md;*.gen;*.sms;*.gg;*.chd;*.cue;*.iso;*.cso;*.pbp;*.a26;*.a78;*.pce;*.ws;*.wsc;*.ngp;*.ngc;*.nsp;*.xci;*.wua;*.wux;*.wud;*.rpx;*.pkg;*.sfo;*.sfb;*.self;*.elf;*.bin;*.vpk;*.zip;*.7z|Todos os Arquivos (*.*)|*.*"
 if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
   $dlg.FileNames | ForEach-Object { Write-Output $_ }
 }

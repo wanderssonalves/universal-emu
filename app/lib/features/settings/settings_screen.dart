@@ -114,9 +114,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   static const _standaloneSystems = <(String, String)>[
     ('ryujinx', 'Nintendo Switch (Ryujinx)'),
-    ('rpcs3', 'PlayStation 3 (RPCS3)'),
-    ('cemu', 'Wii U (Cemu)'),
-    ('vita3k', 'PlayStation Vita (Vita3K)'),
   ];
 
   @override
@@ -736,7 +733,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Aponte o executável oficial para abrir jogos de Switch, PS3, Wii U e Vita direto da biblioteca.',
+          'Configure aqui o executável do Switch. Para PS3, coloque PS3UPDAT.PUP em bios/rpcs3/. Para Vita, coloque os arquivos .PUP em bios/vita3k/.',
           style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
         ),
         const SizedBox(height: 12),

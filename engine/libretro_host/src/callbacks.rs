@@ -131,20 +131,24 @@ pub unsafe extern "C" fn hw_get_current_framebuffer() -> usize {
     })
 }
 
-pub fn notify_hw_context_reset() {
+pub fn notify_hw_context_reset() -> bool {
     let reset_fn = ACTIVE_CTX.with(|cell| {
         let mut borrow = cell.borrow_mut();
         let ctx = borrow.as_mut()?;
-        if ctx.hw_render.is_some() && ctx.gl_ctx.is_none() {
-            let w = ctx.av_info.geometry.max_width.max(640);
-            let h = ctx.av_info.geometry.max_height.max(480);
-            ctx.gl_ctx = GlOffscreen::new(w, h);
+        if let Some(gl) = ctx.gl_ctx.as_mut() {
+            let g = ctx.av_info.geometry;
+            if !gl.ensure_size(g.max_width.max(g.base_width).max(640),
+                               g.max_height.max(g.base_height).max(480)) {
+                return None;
+            }
         }
-        ctx.hw_render.and_then(|hw| hw.context_reset)
+        Some(ctx.hw_render.and_then(|hw| hw.context_reset))
     });
+    let Some(reset_fn) = reset_fn else { return false };
     if let Some(f) = reset_fn {
         unsafe { f() };
     }
+    true
 }
 
 pub fn notify_hw_context_destroy() {
@@ -229,6 +233,21 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
             | RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME
             | RETRO_ENVIRONMENT_SET_MEMORY_MAPS
             | RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS => true,
+            RETRO_ENVIRONMENT_GET_VARIABLE => {
+                let Some(var) = (data as *mut retro_variable).as_mut() else {
+                    return true;
+                };
+                var.value = if var.key.is_null() {
+                    std::ptr::null()
+                } else {
+                    match CStr::from_ptr(var.key).to_bytes() {
+                        b"cemu_gpu_api" | b"vita3k_backend_renderer" | b"rpcs3_renderer" => c"OpenGL".as_ptr(),
+                        b"cemu_next_screen_layout_button" => c"Select + R3".as_ptr(),
+                        _ => std::ptr::null(),
+                    }
+                };
+                true
+            }
             RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE => {
                 if !data.is_null() {
                     *(data as *mut bool) = false;
@@ -248,7 +267,7 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                 }
                 true
             }
-            RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE => {
+            RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE | 47 => {
                 if !data.is_null() {
                     *(data as *mut c_uint) = 3; // Video + Audio enabled
                 }
@@ -276,13 +295,24 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                     | RETRO_HW_CONTEXT_OPENGL_CORE
                     | RETRO_HW_CONTEXT_OPENGLES2
                     | RETRO_HW_CONTEXT_OPENGLES3 => {
+                        let profile = |hw: &retro_hw_render_callback| {
+                            (hw.context_type == RETRO_HW_CONTEXT_OPENGL_CORE && hw.version_major > 0)
+                                .then_some((hw.version_major, hw.version_minor))
+                        };
+                        let requested = profile(cb);
+                        if ctx.hw_render.as_ref().is_some_and(|old| profile(old) != requested) {
+                            return false;
+                        }
+                        if ctx.gl_ctx.is_none() {
+                            let Some(gl) = GlOffscreen::new(640, 480, requested) else {
+                                return false;
+                            };
+                            ctx.gl_ctx = Some(gl);
+                        }
                         cb.get_current_framebuffer = Some(hw_get_current_framebuffer);
                         cb.get_proc_address = Some(get_proc_address);
-                        if ctx.gl_ctx.is_none() {
-                            ctx.gl_ctx = GlOffscreen::new(640, 480);
-                        }
                         ctx.hw_render = Some(*cb);
-                        ctx.gl_ctx.is_some()
+                        true
                     }
                     _ => false,
                 }
@@ -298,7 +328,13 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                 if data.is_null() {
                     return false;
                 }
-                ctx.av_info.geometry = *(data as *const retro_game_geometry);
+                let g = *(data as *const retro_game_geometry);
+                if let Some(gl) = ctx.gl_ctx.as_mut() {
+                    if !gl.ensure_size(g.base_width, g.base_height) {
+                        return false;
+                    }
+                }
+                ctx.av_info.geometry = g;
                 true
             }
             RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO => {
@@ -306,6 +342,12 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                     return false;
                 }
                 let av = *(data as *const retro_system_av_info);
+                if let Some(gl) = ctx.gl_ctx.as_mut() {
+                    let g = av.geometry;
+                    if !gl.ensure_size(g.max_width.max(g.base_width), g.max_height.max(g.base_height)) {
+                        return false;
+                    }
+                }
                 ctx.av_info = av;
                 ctx.audio.set_input_sample_rate(av.timing.sample_rate);
                 true
@@ -338,7 +380,11 @@ pub unsafe extern "C" fn video_refresh_callback(
                 .map(|hw| hw.bottom_left_origin)
                 .unwrap_or(true);
             if let Some(ref mut gl) = ctx.gl_ctx {
-                gl.ensure_size(width, height);
+                // Realocar aqui descarta a imagem já desenhada. Prepare o próximo quadro.
+                if !gl.fits(width, height) {
+                    gl.ensure_size(width, height);
+                    return;
+                }
                 if let Ok(mut fb) = ctx.framebuffer.write() {
                     fb.width = width;
                     fb.height = height;

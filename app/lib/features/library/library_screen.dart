@@ -107,7 +107,13 @@ class GameItem {
       };
 
   factory GameItem.fromJson(Map<String, dynamic> m) {
-    final coreId = (m['coreId'] as String?) ?? 'mgba';
+    final savedId = (m['coreId'] as String?) ?? 'mgba';
+    final coreId = switch (savedId) {
+      'cemu' => 'ue_wiiu',
+      'vita3k' => 'ue_vita',
+      'rpcs3' => 'ue_ps3',
+      _ => savedId,
+    };
     final brand = ConsoleBranding.of(coreId);
     return GameItem(
       id: (m['id'] as String?) ??
@@ -115,7 +121,7 @@ class GameItem {
       title: (m['title'] as String?) ?? 'Jogo',
       system: (m['system'] as String?) ?? brand.deviceName,
       coreId: coreId,
-      coreName: (m['coreName'] as String?) ?? coreId,
+      coreName: (m['coreName'] as String? ?? coreId).replaceFirst(' (Launcher)', ''),
       romPath: m['romPath'] as String?,
       coverPath: m['coverPath'] as String?,
       genre: (m['genre'] as String?) ?? brand.deviceCode,
@@ -229,7 +235,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           SnackBar(
             behavior: SnackBarBehavior.floating,
             content: Text(
-              'Falha ao baixar o motor de ${brand.deviceName}. Para consoles modernos, configure o .exe em Ajustes.',
+              'Falha ao baixar o motor de ${brand.deviceName}. Verifique a conexão e tente novamente.',
             ),
           ),
         );

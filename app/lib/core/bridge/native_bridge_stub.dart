@@ -31,10 +31,10 @@ class NativeBridge {
   Future<bool> installCore(String catalogJson, String coreId) async => false;
   bool removeCore(String coreId) => false;
 
-  int startEmulation({
+  Future<int> startEmulation({
     required String corePath,
     required String romPath,
-  }) =>
+  }) async =>
       -1;
 
   bool launchStandalone(String exePath, String romPath) => false;

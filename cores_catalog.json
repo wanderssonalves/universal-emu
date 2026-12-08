@@ -277,31 +277,37 @@
       }
     },
     {
-      "id": "rpcs3",
-      "name": "RPCS3 (Launcher)",
+      "id": "ue_ps3",
+      "name": "RPCS3",
       "system": "PlayStation 3",
-      "backend": "standalone",
-      "extensions": ["iso", "pkg", "bin"],
+      "backend": "libretro",
+      "extensions": ["iso", "pkg", "bin", "sfo", "sfb", "self", "elf"],
       "requires_bios": true,
-      "downloads": {}
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/rpcs3_libretro.dll.zip"
+      }
     },
     {
-      "id": "vita3k",
-      "name": "Vita3K (Launcher)",
+      "id": "ue_vita",
+      "name": "Vita3K",
       "system": "PlayStation Vita",
-      "backend": "standalone",
-      "extensions": ["vpk", "zip"],
+      "backend": "libretro",
+      "extensions": ["vpk", "zip", "pkg", "bin"],
       "requires_bios": true,
-      "downloads": {}
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/vita3k_libretro.dll.zip"
+      }
     },
     {
-      "id": "cemu",
-      "name": "Cemu (Launcher)",
+      "id": "ue_wiiu",
+      "name": "Cemu",
       "system": "Wii U",
-      "backend": "standalone",
+      "backend": "libretro",
       "extensions": ["wua", "wux", "wud", "rpx"],
       "requires_bios": false,
-      "downloads": {}
+      "downloads": {
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/cemu_libretro.dll.zip"
+      }
     },
     {
       "id": "ryujinx",

@@ -250,7 +250,11 @@ fn run_core_thread(
         let mut av_info = retro_system_av_info::default();
         retro_get_system_av_info(&mut av_info);
         set_system_av_info(av_info);
-        notify_hw_context_reset();
+        if !notify_hw_context_reset() {
+            retro_unload_game();
+            retro_deinit();
+            return Err(HostError::GameLoadFailed);
+        }
 
         // Carregar SRAM existente (.srm)
         let sram_path = sram_path_for(&config.save_dir, &config.rom_path);
@@ -347,6 +351,8 @@ fn run_core_thread(
                     if gp.is_pressed(Button::East) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_A; }
                     if gp.is_pressed(Button::West) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_Y; }
                     if gp.is_pressed(Button::North) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_X; }
+                    if gp.is_pressed(Button::LeftThumb) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_L3; }
+                    if gp.is_pressed(Button::RightThumb) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_R3; }
                     if gp.is_pressed(Button::Select) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_SELECT; }
                     if gp.is_pressed(Button::Start) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_START; }
                     if gp.is_pressed(Button::DPadUp) || gp.value(Axis::LeftStickY) > 0.4 { m |= 1 << RETRO_DEVICE_ID_JOYPAD_UP; }

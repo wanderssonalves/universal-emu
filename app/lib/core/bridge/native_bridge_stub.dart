@@ -69,6 +69,29 @@ class NativeBridge {
   Future<void> saveLibraryJson(String json) async {}
   Future<String?> loadSettingsJson() async => null;
   Future<void> saveSettingsJson(String json) async {}
+  Future<String?> loadProfileJson() async => null;
+  Future<void> saveProfileJson(String json) async {}
+  void setNextSystem(String system) {}
+  Future<({Map<String, dynamic>? user, String? error})> raLoginPassword(
+    String username,
+    String password,
+  ) async =>
+      (user: null, error: 'Indisponível na Web');
+  Future<({Map<String, dynamic>? user, String? error})> raLoginToken(
+    String username,
+    String token,
+  ) async =>
+      (user: null, error: 'Indisponível na Web');
+  void raLogout() {}
+  Map<String, dynamic>? raUserInfo() => null;
+  void raSetHardcore(bool enabled) {}
+  Map<String, dynamic>? raGameSummary() => null;
+  List<Map<String, dynamic>> raPollEvents() => const <Map<String, dynamic>>[];
+  Future<({Map<String, dynamic>? summary, String? error})> raPreviewGame(
+    String system,
+    String romPath,
+  ) async =>
+      (summary: null, error: 'Indisponível na Web');
   Future<String?> scaffoldEmuDeckFolders() async => null;
   Future<String?> backupSavesZip() async => null;
   Future<void> openFolderInExplorer(String path) async {}

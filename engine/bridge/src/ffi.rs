@@ -346,3 +346,113 @@ pub unsafe extern "C" fn emu_poll_ui_sticks(
     *out_ry = 0.0;
     0
 }
+
+unsafe fn write_bytes_to_buf(out_buf: *mut u8, out_cap: usize, bytes: &[u8]) -> i32 {
+    if out_buf.is_null() || out_cap == 0 {
+        return -1;
+    }
+    if bytes.len() > out_cap {
+        return -10;
+    }
+    if !bytes.is_empty() {
+        let dst = slice::from_raw_parts_mut(out_buf, bytes.len());
+        dst.copy_from_slice(bytes);
+    }
+    bytes.len() as i32
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_ra_set_next_system(system: *const c_char) {
+    if let Some(sys) = cstr_to_string(system) {
+        crate::set_next_system(sys);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_ra_login_password(
+    username: *const c_char,
+    password: *const c_char,
+    out_buf: *mut u8,
+    out_cap: usize,
+) -> i32 {
+    let (Some(u), Some(p)) = (cstr_to_string(username), cstr_to_string(password)) else {
+        return -1;
+    };
+    match crate::ra_login_with_password(u, p) {
+        Ok(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
+        Err(err) => {
+            let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
+            -2
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_ra_login_token(
+    username: *const c_char,
+    token: *const c_char,
+    out_buf: *mut u8,
+    out_cap: usize,
+) -> i32 {
+    let (Some(u), Some(t)) = (cstr_to_string(username), cstr_to_string(token)) else {
+        return -1;
+    };
+    match crate::ra_login_with_token(u, t) {
+        Ok(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
+        Err(err) => {
+            let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
+            -2
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn emu_ra_logout() {
+    crate::ra_logout();
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_ra_user_info(out_buf: *mut u8, out_cap: usize) -> i32 {
+    match crate::ra_get_user_info() {
+        Some(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
+        None => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn emu_ra_set_hardcore(enabled: i32) {
+    crate::ra_set_hardcore(enabled != 0);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_ra_game_summary(out_buf: *mut u8, out_cap: usize) -> i32 {
+    match crate::ra_get_game_summary() {
+        Some(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
+        None => 0,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_ra_poll_events(out_buf: *mut u8, out_cap: usize) -> i32 {
+    let json = crate::ra_poll_events();
+    write_bytes_to_buf(out_buf, out_cap, json.as_bytes())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_ra_preview_game(
+    system: *const c_char,
+    rom_path: *const c_char,
+    out_buf: *mut u8,
+    out_cap: usize,
+) -> i32 {
+    let (Some(sys), Some(rom)) = (cstr_to_string(system), cstr_to_string(rom_path)) else {
+        return -1;
+    };
+    match crate::ra_preview_game(sys, rom) {
+        Ok(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
+        Err(err) => {
+            let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
+            -2
+        }
+    }
+}

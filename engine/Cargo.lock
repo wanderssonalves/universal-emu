@@ -119,6 +119,8 @@ dependencies = [
  "gilrs",
  "library",
  "libretro_host",
+ "retroachievements",
+ "serde_json",
 ]
 
 [[package]]
@@ -900,6 +902,7 @@ dependencies = [
  "gilrs",
  "libloading",
  "log",
+ "retroachievements",
  "ringbuf",
  "thiserror 2.0.21",
 ]
@@ -1326,6 +1329,17 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "retroachievements"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "log",
+ "reqwest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

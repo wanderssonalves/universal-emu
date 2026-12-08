@@ -10,4 +10,6 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 core_manager = { path = "../core_manager" }
 library = { path = "../library" }
 libretro_host = { path = "../libretro_host" }
+retroachievements = { path = "../retroachievements" }
 gilrs = "0.11"
+serde_json.workspace = true

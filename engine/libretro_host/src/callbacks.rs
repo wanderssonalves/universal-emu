@@ -24,6 +24,8 @@ pub struct CallbackContext {
     /// Contexto OpenGL offscreen + callbacks HW Render (para cores 3D).
     pub hw_render: Option<retro_hw_render_callback>,
     pub gl_ctx: Option<GlOffscreen>,
+    /// Mapa de memória registrado pelo core para RetroAchievements.
+    pub memory_map: Vec<retro_memory_descriptor>,
 }
 
 thread_local! {
@@ -50,6 +52,15 @@ pub fn update_input_bitmask(port: usize, bitmask: u16) {
             }
         });
     }
+}
+
+pub fn get_memory_map_descriptors() -> Vec<retro_memory_descriptor> {
+    ACTIVE_CTX.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .map(|c| c.memory_map.clone())
+            .unwrap_or_default()
+    })
 }
 
 pub fn set_system_av_info(av_info: retro_system_av_info) {
@@ -231,8 +242,24 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
             | RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL
             | RETRO_ENVIRONMENT_SET_VARIABLES
             | RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME
-            | RETRO_ENVIRONMENT_SET_MEMORY_MAPS
             | RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS => true,
+            RETRO_ENVIRONMENT_SET_MEMORY_MAPS => {
+                if !data.is_null() {
+                    let mmap = &*(data as *const retro_memory_map);
+                    if !mmap.descriptors.is_null() && mmap.num_descriptors > 0 {
+                        let slice = std::slice::from_raw_parts(
+                            mmap.descriptors,
+                            mmap.num_descriptors as usize,
+                        );
+                        ACTIVE_CTX.with(|cell| {
+                            if let Some(ctx) = cell.borrow_mut().as_mut() {
+                                ctx.memory_map = slice.to_vec();
+                            }
+                        });
+                    }
+                }
+                true
+            }
             RETRO_ENVIRONMENT_GET_VARIABLE => {
                 let Some(var) = (data as *mut retro_variable).as_mut() else {
                     return true;

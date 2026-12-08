@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/bridge/native_bridge.dart';
+import '../../core/profile/player_profile.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
 
@@ -34,6 +35,7 @@ enum FilterMode { crisp, crtScanlines, lcdGrid }
 /// Tela de emulação com Padrão de Aparência Unificado + loop real de vídeo 60 FPS via `NativeBridge`.
 class PlayerScreen extends StatefulWidget {
   final String gameTitle;
+  final String system;
   final String coreId;
   final String? corePath;
   final String? romPath;
@@ -42,6 +44,7 @@ class PlayerScreen extends StatefulWidget {
   const PlayerScreen({
     super.key,
     required this.gameTitle,
+    this.system = '',
     this.coreId = 'mgba',
     this.corePath,
     this.romPath,
@@ -56,7 +59,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   final FocusNode _focusNode = FocusNode();
   final DateTime _sessionStartedAt = DateTime.now();
   Timer? _frameTimer;
+  Timer? _raTimer;
   ui.Image? _currentFrame;
+  Map<String, dynamic>? _raBanner;
   bool _decodingFrame = false;
   bool _paused = false;
   bool _showMenu = false;
@@ -258,6 +263,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
 
     _statusMessage = 'Iniciando ${_brand.deviceCode}...';
+    if (widget.system.isNotEmpty) {
+      NativeBridge.instance.setNextSystem(widget.system);
+    }
     final code = await NativeBridge.instance.startEmulation(
       corePath: corePath,
       romPath: romPath,
@@ -280,6 +288,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (frame != null) {
         updateFramebuffer(frame.rgba, frame.width, frame.height);
       }
+    });
+    _raTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      _pollRetroAchievements();
     });
 
     Future<void>.delayed(const Duration(milliseconds: 350), () {
@@ -308,6 +319,146 @@ class _PlayerScreenState extends State<PlayerScreen> {
         setState(() => _toastMessage = null);
       }
     });
+  }
+
+  Future<void> _pollRetroAchievements() async {
+    if (!mounted) return;
+    final events = NativeBridge.instance.raPollEvents();
+    if (events.isEmpty) return;
+    for (final ev in events) {
+      final kind = (ev['kind'] as String?) ?? '';
+      if (kind == 'achievement_triggered') {
+        final achId = (ev['achievementId'] as int?) ?? 0;
+        final title = (ev['title'] as String?) ?? 'Conquista';
+        final desc = (ev['description'] as String?) ?? '';
+        final points = (ev['points'] as int?) ?? 0;
+        final hardcore = (ev['hardcore'] as bool?) ?? false;
+        final xp = await PlayerProfileStore.instance.awardRetroAchievement(
+          achievementId: achId,
+          title: title,
+          points: points,
+          hardcore: hardcore,
+        );
+        if (!mounted) return;
+        _showRaBanner({
+          'title': title,
+          'description': desc,
+          'points': points,
+          'hardcore': hardcore,
+          'xp': xp,
+        });
+      } else if (kind == 'game_completed') {
+        _showToast('Jogo Masterizado no RetroAchievements!');
+      } else if (kind == 'disconnected' || kind == 'reconnected') {
+        final msg = (ev['message'] as String?) ?? '';
+        if (msg.isNotEmpty) _showToast(msg);
+      }
+    }
+  }
+
+  void _showRaBanner(Map<String, dynamic> banner) {
+    setState(() => _raBanner = banner);
+    Future<void>.delayed(const Duration(seconds: 5), () {
+      if (mounted && identical(_raBanner, banner)) {
+        setState(() => _raBanner = null);
+      }
+    });
+  }
+
+  void _openAchievementsModal() {
+    final summary = NativeBridge.instance.raGameSummary();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final achs = ((summary?['achievements'] as List<dynamic>?) ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .toList();
+        return AlertDialog(
+          backgroundColor: AppTheme.surfaceElevated,
+          title: Row(
+            children: [
+              const Icon(Icons.emoji_events, color: Color(0xFFF59E0B)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  summary != null
+                      ? '${summary['title']} (${summary['unlockedAchievements']}/${summary['totalAchievements']})'
+                      : 'Conquistas RetroAchievements',
+                  style: const TextStyle(fontSize: 16),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 460,
+            height: 360,
+            child: summary == null
+                ? Center(
+                    child: Text(
+                      PlayerProfileStore.instance.raConnected
+                          ? 'Nenhuma conquista encontrada para esta ROM no RetroAchievements.'
+                          : 'Conecte sua conta RetroAchievements em Ajustes.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white70),
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: achs.length,
+                    separatorBuilder: (_, __) => const Divider(height: 10, color: Colors.white10),
+                    itemBuilder: (_, i) {
+                      final a = achs[i];
+                      final unlocked = (a['unlocked'] as bool?) ?? false;
+                      final pts = (a['points'] as int?) ?? 0;
+                      return Row(
+                        children: [
+                          Icon(
+                            unlocked ? Icons.emoji_events : Icons.lock_outline,
+                            color: unlocked ? const Color(0xFFF59E0B) : Colors.white38,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  (a['title'] as String?) ?? '',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: unlocked ? Colors.white : Colors.white60,
+                                  ),
+                                ),
+                                Text(
+                                  (a['description'] as String?) ?? '',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.white54,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            '$pts pts',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: unlocked ? const Color(0xFF10B981) : Colors.white38,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Fechar'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   void _setButton(int bit, bool pressed) {
@@ -495,6 +646,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void dispose() {
     _frameTimer?.cancel();
+    _raTimer?.cancel();
     _autoSaveQuickResume();
     NativeBridge.instance.stop();
     _focusNode.dispose();
@@ -662,6 +814,97 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
             if (isMobile) _TouchControlsOverlay(brand: brand, onButton: _setButton),
 
+            if (_raBanner != null)
+              Positioned(
+                top: 16,
+                right: 20,
+                child: SafeArea(
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 340),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF121826),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFF59E0B), width: 1.5),
+                      boxShadow: const [
+                        BoxShadow(color: Colors.black87, blurRadius: 20),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B).withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.emoji_events,
+                            color: Color(0xFFF59E0B),
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  const Text(
+                                    'CONQUISTA DESBLOQUEADA!',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFFF59E0B),
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  if ((_raBanner!['xp'] as int? ?? 0) > 0)
+                                    Text(
+                                      '+${_raBanner!['xp']} XP',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF10B981),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                (_raBanner!['title'] as String?) ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              if (((_raBanner!['description'] as String?) ?? '').isNotEmpty)
+                                Text(
+                                  _raBanner!['description'] as String,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: Colors.white70,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
             if (_toastMessage != null)
               Positioned(
                 bottom: 24,
@@ -771,6 +1014,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               label: const Text('Reset'),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: _openAchievementsModal,
+                            icon: const Icon(Icons.emoji_events, size: 18, color: Color(0xFFF59E0B)),
+                            label: const Text('Conquistas RetroAchievements'),
+                          ),
                         ),
                         const SizedBox(height: 18),
                         const Text('Save States (Slots 1–4)',

@@ -110,6 +110,25 @@ typedef _EmuPollUiSticksDart = int Function(
   Pointer<Float> ry,
 );
 
+typedef _EmuRaLoginNative = Int32 Function(
+  Pointer<Utf8> a,
+  Pointer<Utf8> b,
+  Pointer<Uint8> outBuf,
+  IntPtr outCap,
+);
+typedef _EmuRaLoginDart = int Function(
+  Pointer<Utf8> a,
+  Pointer<Utf8> b,
+  Pointer<Uint8> outBuf,
+  int outCap,
+);
+
+typedef _EmuRaReadNative = Int32 Function(Pointer<Uint8> outBuf, IntPtr outCap);
+typedef _EmuRaReadDart = int Function(Pointer<Uint8> outBuf, int outCap);
+
+typedef _EmuSetIntNative = Void Function(Int32 val);
+typedef _EmuSetIntDart = void Function(int val);
+
 /// Ponte FFI nativa (`dart:ffi`) para carregar `bridge.dll` (Windows) ou `libbridge.so` (Android).
 class NativeBridge {
   NativeBridge._();
@@ -138,6 +157,12 @@ class NativeBridge {
   _EmuTwoStrIntDart? _isCoreInstalled;
   _EmuTwoStrIntDart? _removeCore;
   _EmuTwoStrIntDart? _validateBios;
+  _EmuPathVoidDart? _raSetNextSystem;
+  _EmuVoidDart? _raLogout;
+  _EmuSetIntDart? _raSetHardcore;
+  _EmuRaReadDart? _raUserInfo;
+  _EmuRaReadDart? _raGameSummary;
+  _EmuRaReadDart? _raPollEvents;
   _EmuTwoStrIntDart? _launchStandalone;
   _EmuPollGamepadDart? _pollUiGamepad;
   _EmuPollUiSticksDart? _pollUiSticks;
@@ -266,6 +291,17 @@ class NativeBridge {
             .lookupFunction<_EmuPollGamepadNative, _EmuPollGamepadDart>('emu_poll_ui_gamepad');
         _pollUiSticks = lib
             .lookupFunction<_EmuPollUiSticksNative, _EmuPollUiSticksDart>('emu_poll_ui_sticks');
+        _raSetNextSystem =
+            lib.lookupFunction<_EmuPathVoidNative, _EmuPathVoidDart>('emu_ra_set_next_system');
+        _raLogout = lib.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_ra_logout');
+        _raSetHardcore =
+            lib.lookupFunction<_EmuSetIntNative, _EmuSetIntDart>('emu_ra_set_hardcore');
+        _raUserInfo =
+            lib.lookupFunction<_EmuRaReadNative, _EmuRaReadDart>('emu_ra_user_info');
+        _raGameSummary =
+            lib.lookupFunction<_EmuRaReadNative, _EmuRaReadDart>('emu_ra_game_summary');
+        _raPollEvents =
+            lib.lookupFunction<_EmuRaReadNative, _EmuRaReadDart>('emu_ra_poll_events');
 
         _frameBuf = calloc<Uint8>(_frameBufCap);
         _outW = calloc<Uint32>(1);
@@ -676,6 +712,141 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
   Future<void> saveSettingsJson(String json) async {
     final file = File('$dataRootDir${Platform.pathSeparator}settings.json');
     await file.writeAsString(json);
+  }
+
+  Future<String?> loadProfileJson() async {
+    final file = File('$dataRootDir${Platform.pathSeparator}profile.json');
+    if (!file.existsSync()) return null;
+    return file.readAsString();
+  }
+
+  Future<void> saveProfileJson(String json) async {
+    final file = File('$dataRootDir${Platform.pathSeparator}profile.json');
+    await file.writeAsString(json);
+  }
+
+  void setNextSystem(String system) {
+    _ensureLoaded();
+    final fn = _raSetNextSystem;
+    if (fn == null) return;
+    final ptr = system.toNativeUtf8();
+    try {
+      fn(ptr);
+    } finally {
+      calloc.free(ptr);
+    }
+  }
+
+  Future<({Map<String, dynamic>? user, String? error})> raLoginPassword(
+    String username,
+    String password,
+  ) {
+    return Isolate.run(() => _raTwoArgCall('emu_ra_login_password', username, password))
+        .then((res) => (user: res.data, error: res.error));
+  }
+
+  Future<({Map<String, dynamic>? user, String? error})> raLoginToken(
+    String username,
+    String token,
+  ) {
+    return Isolate.run(() => _raTwoArgCall('emu_ra_login_token', username, token))
+        .then((res) => (user: res.data, error: res.error));
+  }
+
+  Future<({Map<String, dynamic>? summary, String? error})> raPreviewGame(
+    String system,
+    String romPath,
+  ) {
+    return Isolate.run(() => _raTwoArgCall('emu_ra_preview_game', system, romPath))
+        .then((res) => (summary: res.data, error: res.error));
+  }
+
+  static ({Map<String, dynamic>? data, String? error}) _raTwoArgCall(
+    String symbol,
+    String a,
+    String b,
+  ) {
+    final lib = _openLibrary();
+    if (lib == null) return (data: null, error: 'bridge.dll não encontrada');
+    final fn = lib.lookupFunction<_EmuRaLoginNative, _EmuRaLoginDart>(symbol);
+    const cap = 512 * 1024;
+    final aPtr = a.toNativeUtf8();
+    final bPtr = b.toNativeUtf8();
+    final outBuf = calloc<Uint8>(cap);
+    try {
+      final len = fn(aPtr, bPtr, outBuf, cap);
+      if (len > 0) {
+        final raw = utf8.decode(outBuf.asTypedList(len));
+        return (data: jsonDecode(raw) as Map<String, dynamic>, error: null);
+      }
+      if (len == -2) {
+        final bytes = outBuf.asTypedList(1024);
+        final zeroIdx = bytes.indexOf(0);
+        final msg = utf8.decode(zeroIdx >= 0 ? bytes.sublist(0, zeroIdx) : bytes).trim();
+        return (data: null, error: msg.isEmpty ? 'Falha na requisição' : msg);
+      }
+      return (data: null, error: 'Erro interno ($len)');
+    } catch (e) {
+      return (data: null, error: e.toString());
+    } finally {
+      calloc.free(aPtr);
+      calloc.free(bPtr);
+      calloc.free(outBuf);
+    }
+  }
+
+  void raLogout() {
+    _ensureLoaded();
+    _raLogout?.call();
+  }
+
+  void raSetHardcore(bool enabled) {
+    _ensureLoaded();
+    _raSetHardcore?.call(enabled ? 1 : 0);
+  }
+
+  Map<String, dynamic>? _raReadJson(_EmuRaReadDart? fn, {int cap = 512 * 1024}) {
+    if (fn == null) return null;
+    final outBuf = calloc<Uint8>(cap);
+    try {
+      final len = fn(outBuf, cap);
+      if (len <= 0) return null;
+      final raw = utf8.decode(outBuf.asTypedList(len));
+      return jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    } finally {
+      calloc.free(outBuf);
+    }
+  }
+
+  Map<String, dynamic>? raUserInfo() {
+    _ensureLoaded();
+    return _raReadJson(_raUserInfo, cap: 32 * 1024);
+  }
+
+  Map<String, dynamic>? raGameSummary() {
+    _ensureLoaded();
+    return _raReadJson(_raGameSummary, cap: 512 * 1024);
+  }
+
+  List<Map<String, dynamic>> raPollEvents() {
+    _ensureLoaded();
+    final fn = _raPollEvents;
+    if (fn == null) return const <Map<String, dynamic>>[];
+    const cap = 64 * 1024;
+    final outBuf = calloc<Uint8>(cap);
+    try {
+      final len = fn(outBuf, cap);
+      if (len <= 0) return const <Map<String, dynamic>>[];
+      final raw = utf8.decode(outBuf.asTypedList(len));
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const <Map<String, dynamic>>[];
+    } finally {
+      calloc.free(outBuf);
+    }
   }
 
   Future<String?> scaffoldEmuDeckFolders() async {

@@ -225,3 +225,23 @@ pub type RetroSetControllerPortDeviceFn = unsafe extern "C" fn(port: c_uint, dev
 pub type RetroCheatResetFn = unsafe extern "C" fn();
 pub type RetroGetRegionFn = unsafe extern "C" fn() -> c_uint;
 pub type RetroErrorCode = c_int;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct retro_memory_descriptor {
+    pub flags: u64,
+    pub ptr: *mut c_void,
+    pub offset: usize,
+    pub start: usize,
+    pub select: usize,
+    pub disconnect: usize,
+    pub len: usize,
+    pub addrspace: *const c_char,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct retro_memory_map {
+    pub descriptors: *const retro_memory_descriptor,
+    pub num_descriptors: c_uint,
+}

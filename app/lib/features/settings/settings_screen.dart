@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../../core/bridge/native_bridge.dart';
+import '../../../core/profile/player_profile.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -65,6 +66,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _globalFilter = 'crisp';
   bool _showBezel = true;
   bool _backingUpSaves = false;
+  final TextEditingController _raUserCtrl = TextEditingController();
+  final TextEditingController _raPassCtrl = TextEditingController();
+  final TextEditingController _displayNameCtrl = TextEditingController();
 
   static const Map<String, String> _defaultBindings = {
     'LT': 'Ação Secundária (Q)',
@@ -383,7 +387,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: switch (widget.selectedTab) {
             0 => _buildGeneralTab(),
             1 => _buildFoldersAndBiosTab(),
-            _ => _buildControlsTab(),
+            2 => _buildControlsTab(),
+            _ => _buildRetroAchievementsTab(),
           },
         ),
       ],
@@ -807,6 +812,255 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
   }
+
+  Widget _buildRetroAchievementsTab() {
+    return ListenableBuilder(
+      listenable: PlayerProfileStore.instance,
+      builder: (context, _) {
+        final profile = PlayerProfileStore.instance;
+        final lp = profile.levelProgress;
+        if (_displayNameCtrl.text.isEmpty) {
+          _displayNameCtrl.text = profile.displayName;
+        }
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(24, 6, 24, 28),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: AppTheme.neonCardDecoration(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.military_tech, color: AppColors.yellowAlert),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Perfil & Sistema de XP • Nível ${lp.level}',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${lp.totalXp} XP total',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.blueAccent,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: lp.fraction,
+                      minHeight: 8,
+                      backgroundColor: Colors.white12,
+                      valueColor: const AlwaysStoppedAnimation<Color>(AppColors.blueAccent),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${lp.xpIntoLevel} / ${lp.xpForNextLevel} XP para o Nível ${lp.level + 1} • Ganhe XP jogando (10 XP/min), completando marcos e desbloqueando conquistas.',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _displayNameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Nome do Jogador',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      FilledButton(
+                        onPressed: () async {
+                          await profile.setDisplayName(_displayNameCtrl.text);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                behavior: SnackBarBehavior.floating,
+                                content: Text('Nome atualizado!'),
+                              ),
+                            );
+                          }
+                        },
+                        child: const Text('Salvar Nome'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: AppTheme.neonCardDecoration(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.emoji_events, color: AppColors.yellowAlert),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'RetroAchievements',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const Spacer(),
+                      StatusBadge(
+                        label: profile.raConnected ? 'Conectado' : 'Desconectado',
+                        variant: profile.raConnected
+                            ? BadgeVariant.success
+                            : BadgeVariant.neutral,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Conecte sua conta gratuita de retroachievements.org para desbloquear conquistas em tempo real durante o jogo e ganhar XP bônus.',
+                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(height: 14),
+                  if (profile.raConnected) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.bgSecondary,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  profile.raUsername ?? '',
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${profile.raScore} pts (Hardcore) • ${profile.raScoreCasual} pts (Softcore)',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => profile.logoutRetroAchievements(),
+                            icon: const Icon(Icons.logout, size: 16),
+                            label: const Text('Desconectar'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _raUserCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Usuário RetroAchievements',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: _raPassCtrl,
+                            obscureText: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Senha',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        FilledButton.icon(
+                          onPressed: profile.raConnecting
+                              ? null
+                              : () async {
+                                  final err = await profile.loginRetroAchievements(
+                                    _raUserCtrl.text,
+                                    _raPassCtrl.text,
+                                  );
+                                  if (err == null) {
+                                    _raPassCtrl.clear();
+                                  }
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        behavior: SnackBarBehavior.floating,
+                                        content: Text(
+                                          err == null
+                                              ? 'Conectado ao RetroAchievements!'
+                                              : 'Erro: $err',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                          icon: profile.raConnecting
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.login, size: 16),
+                          label: Text(profile.raConnecting ? 'Conectando...' : 'Entrar'),
+                        ),
+                      ],
+                    ),
+                    if (profile.raError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        profile.raError!,
+                        style: const TextStyle(fontSize: 12, color: Colors.redAccent),
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 10),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Modo Hardcore (+50% XP por conquista)'),
+                    subtitle: const Text(
+                      'Desbloqueia conquistas no ranking Hardcore oficial do RetroAchievements.',
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                    value: profile.raHardcore,
+                    onChanged: (v) => profile.setHardcore(v),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
 }
 
 class SettingsTabs extends StatelessWidget {
@@ -825,6 +1079,7 @@ class SettingsTabs extends StatelessWidget {
       (Icons.tune_rounded, 'Geral'),
       (Icons.folder_copy_outlined, 'Pastas & BIOS'),
       (Icons.sports_esports_outlined, 'Controles'),
+      (Icons.emoji_events_outlined, 'RetroAchievements & XP'),
     ];
 
     return Row(

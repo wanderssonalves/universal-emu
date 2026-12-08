@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
+import '../profile/player_profile.dart';
 import '../theme/app_theme.dart';
 import 'status_badge.dart';
 
@@ -35,7 +36,7 @@ class AppLayout extends StatelessWidget {
     this.showViewToggle = true,
     this.controllerConnected = true,
     this.footerL1R1Label = 'Alternar categoria',
-    this.footerYLabel = 'Opções',
+    this.footerYLabel = 'OpÃ§Ãµes',
     required this.child,
   });
 
@@ -177,7 +178,7 @@ class Sidebar extends StatelessWidget {
                       ),
                       SizedBox(height: 2),
                       Text(
-                        'Emule • Organize • Jogue',
+                        'Emule â€¢ Organize â€¢ Jogue',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -224,83 +225,126 @@ class Sidebar extends StatelessWidget {
           const Spacer(),
           const Divider(height: 1, color: AppColors.borderSubtle),
 
-          // User profile
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-            child: Row(
-              children: [
-                Stack(
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF7C3AED), AppColors.bluePrimary],
-                        ),
-                        border: Border.all(
-                          color: AppColors.blueAccent.withValues(alpha: 0.7),
-                          width: 1.5,
-                        ),
-                      ),
-                      child: const Icon(Icons.person, size: 22, color: Colors.white),
-                    ),
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
-                      child: Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          color: AppColors.greenAction,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: AppColors.sidebarBg, width: 1.5),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          // User profile (XP & RetroAchievements reais)
+          ListenableBuilder(
+            listenable: PlayerProfileStore.instance,
+            builder: (context, _) {
+              final profile = PlayerProfileStore.instance;
+              final lp = profile.levelProgress;
+              return InkWell(
+                onTap: () => _showProfileDialog(context, profile),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                  child: Row(
                     children: [
-                      const Text(
-                        'Wandersson',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      const Text(
-                        'Nível 12',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: 0.72,
-                          minHeight: 3,
-                          backgroundColor: Colors.white12,
-                          valueColor: const AlwaysStoppedAnimation<Color>(
-                            AppColors.blueAccent,
+                      Stack(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF7C3AED), AppColors.bluePrimary],
+                              ),
+                              border: Border.all(
+                                color: (profile.raConnected
+                                        ? AppColors.yellowAlert
+                                        : AppColors.blueAccent)
+                                    .withValues(alpha: 0.8),
+                                width: 1.5,
+                              ),
+                            ),
+                            child: const Icon(Icons.person, size: 22, color: Colors.white),
                           ),
+                          Positioned(
+                            right: 0,
+                            bottom: 0,
+                            child: Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: profile.raConnected
+                                    ? AppColors.yellowAlert
+                                    : AppColors.greenAction,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: AppColors.sidebarBg, width: 1.5),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    profile.displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                if (profile.raConnected)
+                                  const Tooltip(
+                                    message: 'RetroAchievements conectado',
+                                    child: Icon(
+                                      Icons.emoji_events,
+                                      size: 13,
+                                      color: AppColors.yellowAlert,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'NÃ­vel ${lp.level}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                                Text(
+                                  '${lp.xpIntoLevel}/${lp.xpForNextLevel} XP',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                value: lp.fraction,
+                                minHeight: 3.5,
+                                backgroundColor: Colors.white12,
+                                valueColor: const AlwaysStoppedAnimation<Color>(
+                                  AppColors.blueAccent,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
+              );
+            },
           ),
 
           const Divider(height: 1, color: AppColors.borderSubtle),
@@ -348,6 +392,177 @@ class Sidebar extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showProfileDialog(BuildContext context, PlayerProfileStore profile) {
+    final lp = profile.levelProgress;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.cardSurface,
+        title: Row(
+          children: [
+            const Icon(Icons.military_tech, color: AppColors.yellowAlert),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '${profile.displayName} â€¢ NÃ­vel ${lp.level}',
+                style: const TextStyle(color: AppColors.textPrimary, fontSize: 17),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'XP Total: ${lp.totalXp} XP',
+                    style: const TextStyle(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    '${lp.xpIntoLevel} / ${lp.xpForNextLevel} XP para NÃ­vel ${lp.level + 1}',
+                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: lp.fraction,
+                  minHeight: 8,
+                  backgroundColor: Colors.white12,
+                  valueColor: const AlwaysStoppedAnimation<Color>(AppColors.blueAccent),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.bgSecondary,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.borderSubtle),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.emoji_events,
+                      color: profile.raConnected
+                          ? AppColors.yellowAlert
+                          : AppColors.textSecondary,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            profile.raConnected
+                                ? 'RetroAchievements: ${profile.raUsername}'
+                                : 'RetroAchievements nÃ£o conectado',
+                            style: const TextStyle(
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                          Text(
+                            profile.raConnected
+                                ? '${profile.raScore} pts Hardcore â€¢ ${profile.raScoreCasual} pts Softcore'
+                                : 'Conecte sua conta em Ajustes > RetroAchievements',
+                            style: const TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'HistÃ³rico recente de XP',
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (profile.recentLog.isEmpty)
+                const Text(
+                  'Jogue ou desbloqueie conquistas para ganhar XP!',
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                )
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 200),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: profile.recentLog.length,
+                    separatorBuilder: (_, __) => const Divider(height: 8, color: Colors.white10),
+                    itemBuilder: (_, i) {
+                      final entry = profile.recentLog[i];
+                      return Row(
+                        children: [
+                          Icon(
+                            entry.kind == 'achievement'
+                                ? Icons.emoji_events
+                                : entry.kind == 'milestone'
+                                    ? Icons.star
+                                    : Icons.timer,
+                            size: 16,
+                            color: entry.kind == 'achievement'
+                                ? AppColors.yellowAlert
+                                : AppColors.blueAccent,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              entry.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '+${entry.xp} XP',
+                            style: const TextStyle(
+                              color: AppColors.greenAction,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Fechar'),
           ),
         ],
       ),
@@ -513,7 +728,7 @@ class Topbar extends StatelessWidget {
                 onChanged: onSearchChanged,
                 style: const TextStyle(fontSize: 13.5),
                 decoration: const InputDecoration(
-                  hintText: 'Buscar jogos, gêneros ou consoles...',
+                  hintText: 'Buscar jogos, gÃªneros ou consoles...',
                   hintStyle: TextStyle(
                     color: AppColors.textSecondary,
                     fontSize: 13.5,
@@ -581,6 +796,7 @@ class Topbar extends StatelessWidget {
   }
 }
 
+
 class ControllerFooter extends StatelessWidget {
   final String l1R1Label;
   final String? yLabel;
@@ -588,7 +804,7 @@ class ControllerFooter extends StatelessWidget {
   const ControllerFooter({
     super.key,
     required this.l1R1Label,
-    this.yLabel = 'Opções',
+    this.yLabel = 'OpÃ§Ãµes',
   });
 
   @override

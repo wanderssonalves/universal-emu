@@ -12,6 +12,12 @@ use library::scanner::ScannedGame;
 use libretro_host::{CoreSession, EmuCommand, FrameBuffer, SessionConfig};
 
 static ACTIVE_SESSION: OnceLock<Mutex<Option<CoreSession>>> = OnceLock::new();
+static NEXT_CONSOLE_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn set_next_system(system: String) {
+    let cid = retroachievements::console_id_from_system(&system);
+    NEXT_CONSOLE_ID.store(cid, std::sync::atomic::Ordering::SeqCst);
+}
 
 fn session_slot() -> &'static Mutex<Option<CoreSession>> {
     ACTIVE_SESSION.get_or_init(|| Mutex::new(None))
@@ -105,11 +111,13 @@ pub fn start_emulation(
     system_dir: String,
     save_dir: String,
 ) -> Result<(), String> {
+    let console_id = NEXT_CONSOLE_ID.swap(0, std::sync::atomic::Ordering::SeqCst);
     let session = CoreSession::start(SessionConfig {
         core_path: PathBuf::from(core_path),
         rom_path: PathBuf::from(rom_path),
         system_dir: PathBuf::from(system_dir),
         save_dir: PathBuf::from(save_dir),
+        console_id,
     })
     .map_err(|e| e.to_string())?;
 
@@ -169,4 +177,52 @@ pub fn latest_frame() -> Option<FrameBuffer> {
     let fb = session.framebuffer();
     let read = fb.read().ok()?;
     Some(read.clone())
+}
+
+// --- RetroAchievements ---
+
+pub fn ra_login_with_password(username: String, password: String) -> Result<String, String> {
+    let info = retroachievements::login_with_password(&username, &password)?;
+    serde_json::to_string(&info).map_err(|e| e.to_string())
+}
+
+pub fn ra_login_with_token(username: String, token: String) -> Result<String, String> {
+    let info = retroachievements::login_with_token(&username, &token)?;
+    serde_json::to_string(&info).map_err(|e| e.to_string())
+}
+
+pub fn ra_logout() {
+    retroachievements::logout();
+}
+
+pub fn ra_get_user_info() -> Option<String> {
+    let info = retroachievements::get_user_info()?;
+    serde_json::to_string(&info).ok()
+}
+
+pub fn ra_set_hardcore(enabled: bool) {
+    retroachievements::set_hardcore(enabled);
+}
+
+pub fn ra_get_game_summary() -> Option<String> {
+    let summary = retroachievements::get_game_summary()?;
+    serde_json::to_string(&summary).ok()
+}
+
+pub fn ra_poll_events() -> String {
+    let events = retroachievements::poll_events();
+    serde_json::to_string(&events).unwrap_or_else(|_| "[]".to_string())
+}
+
+pub fn ra_preview_game(system: String, rom_path: String) -> Result<String, String> {
+    let cid = retroachievements::console_id_from_system(&system);
+    if cid == 0 {
+        return Err("Sistema sem suporte ao RetroAchievements".to_string());
+    }
+    let summary = retroachievements::load_game(cid, &rom_path)?;
+    let json = serde_json::to_string(&summary).map_err(|e| e.to_string())?;
+    if session_slot().lock().map(|g| g.is_none()).unwrap_or(true) {
+        retroachievements::unload_game();
+    }
+    Ok(json)
 }

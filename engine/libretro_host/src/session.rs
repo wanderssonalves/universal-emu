@@ -17,9 +17,9 @@ use thiserror::Error;
 use crate::audio::AudioRing;
 use crate::callbacks::{
     audio_sample_batch_callback, audio_sample_callback, clear_context, current_fps,
-    environment_callback, input_poll_callback, input_state_callback, install_context,
-    notify_hw_context_destroy, notify_hw_context_reset, set_audio_volume, set_system_av_info,
-    swap_disc, update_input_bitmask, video_refresh_callback, CallbackContext,
+    environment_callback, get_memory_map_descriptors, input_poll_callback, input_state_callback,
+    install_context, notify_hw_context_destroy, notify_hw_context_reset, set_audio_volume,
+    set_system_av_info, swap_disc, update_input_bitmask, video_refresh_callback, CallbackContext,
 };
 use crate::ffi_types::*;
 use crate::video::{FrameBuffer, PixelFormat};
@@ -62,6 +62,7 @@ pub struct SessionConfig {
     pub rom_path: PathBuf,
     pub system_dir: PathBuf,
     pub save_dir: PathBuf,
+    pub console_id: u32,
 }
 
 pub struct CoreSession {
@@ -208,6 +209,7 @@ fn run_core_thread(
             disk_control: None,
             hw_render: None,
             gl_ctx: None,
+            memory_map: Vec::new(),
         });
 
         // 1. Registrar os 5 callbacks obrigatórios antes de retro_init()
@@ -267,6 +269,14 @@ fn run_core_thread(
             }
         }
 
+        // Inicializa regiões de memória para RetroAchievements e carrega o jogo se autenticado
+        init_ra_for_session(
+            retro_get_memory_data,
+            retro_get_memory_size,
+            config.console_id,
+            &config.rom_path,
+        );
+
         let _ = init_tx.send(Ok(()));
 
         // 3. Loop principal de 60 FPS (com suporte automático a controles físicos USB/Bluetooth via gilrs)
@@ -283,7 +293,10 @@ fn run_core_thread(
                 match cmd {
                     EmuCommand::Pause => paused = true,
                     EmuCommand::Resume => paused = false,
-                    EmuCommand::Reset => retro_reset(),
+                    EmuCommand::Reset => {
+                        retro_reset();
+                        retroachievements::reset();
+                    }
                     EmuCommand::UpdateInput { port, bitmask } => {
                         if port < 4 {
                             keyboard_bitmasks[port] = bitmask;
@@ -336,6 +349,7 @@ fn run_core_thread(
             }
 
             if paused {
+                retroachievements::idle();
                 thread::sleep(Duration::from_millis(16));
                 continue;
             }
@@ -377,6 +391,7 @@ fn run_core_thread(
             }
 
             retro_run();
+            retroachievements::do_frame();
 
             let target_fps = (current_fps() * fast_forward as f64).max(1.0);
             let frame_duration = Duration::from_secs_f64(1.0 / target_fps);
@@ -394,10 +409,91 @@ fn run_core_thread(
             let _ = std::fs::write(&sram_path, slice);
         }
 
+        retroachievements::unload_game();
+        clear_ra_memory_fns();
         notify_hw_context_destroy();
         retro_unload_game();
         retro_deinit();
     }
 
     Ok(())
+}
+
+static RA_GET_MEM_DATA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static RA_GET_MEM_SIZE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn clear_ra_memory_fns() {
+    use std::sync::atomic::Ordering;
+    RA_GET_MEM_DATA.store(0, Ordering::SeqCst);
+    RA_GET_MEM_SIZE.store(0, Ordering::SeqCst);
+}
+
+unsafe extern "C" fn ra_get_core_memory_info(
+    id: u32,
+    info: *mut retroachievements::rc_libretro_core_memory_info_t,
+) {
+    use std::sync::atomic::Ordering;
+    if info.is_null() {
+        return;
+    }
+    let data_addr = RA_GET_MEM_DATA.load(Ordering::SeqCst);
+    let size_addr = RA_GET_MEM_SIZE.load(Ordering::SeqCst);
+    if data_addr == 0 || size_addr == 0 {
+        (*info).data = std::ptr::null_mut();
+        (*info).size = 0;
+        return;
+    }
+    let get_data: RetroGetMemoryDataFn = std::mem::transmute(data_addr);
+    let get_size: RetroGetMemorySizeFn = std::mem::transmute(size_addr);
+    (*info).data = get_data(id) as *mut u8;
+    (*info).size = get_size(id);
+}
+
+unsafe fn init_ra_for_session(
+    get_data: RetroGetMemoryDataFn,
+    get_size: RetroGetMemorySizeFn,
+    console_id: u32,
+    rom_path: &Path,
+) {
+    use std::sync::atomic::Ordering;
+    RA_GET_MEM_DATA.store(get_data as usize, Ordering::SeqCst);
+    RA_GET_MEM_SIZE.store(get_size as usize, Ordering::SeqCst);
+
+    let descriptors = get_memory_map_descriptors();
+    let ffi_descs: Vec<retroachievements::retro_memory_descriptor_ffi> = descriptors
+        .iter()
+        .map(|d| retroachievements::retro_memory_descriptor_ffi {
+            flags: d.flags,
+            ptr: d.ptr,
+            offset: d.offset,
+            start: d.start,
+            select: d.select,
+            disconnect: d.disconnect,
+            len: d.len,
+            addrspace: d.addrspace,
+        })
+        .collect();
+    let mmap = retroachievements::retro_memory_map_ffi {
+        descriptors: if ffi_descs.is_empty() {
+            std::ptr::null()
+        } else {
+            ffi_descs.as_ptr()
+        },
+        num_descriptors: ffi_descs.len() as u32,
+    };
+    let mmap_ptr = if ffi_descs.is_empty() {
+        std::ptr::null()
+    } else {
+        &mmap as *const _
+    };
+    retroachievements::init_libretro_memory(mmap_ptr, Some(ra_get_core_memory_info), console_id);
+
+    if console_id != 0 && retroachievements::get_user_info().is_some() {
+        let rom_str = rom_path.to_string_lossy().into_owned();
+        thread::spawn(move || {
+            if let Err(err) = retroachievements::load_game(console_id, &rom_str) {
+                log::warn!("[retroachievements] Falha ao carregar jogo: {}", err);
+            }
+        });
+    }
 }

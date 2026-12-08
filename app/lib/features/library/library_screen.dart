@@ -247,6 +247,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       MaterialPageRoute(
         builder: (_) => PlayerScreen(
           gameTitle: '${game.title}$discSuffix',
+          system: game.system,
           coreId: game.coreId,
           corePath: corePath,
           romPath: game.romPath,
@@ -268,9 +269,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
       builder: (_) => GameDetailSheet(
         title: game.title,
         system: '${brand.deviceCode} • ${brand.deviceName}',
+        rawSystem: game.system,
         coreName: coreReady
             ? '${game.coreName} (pronto)'
             : '${game.coreName} (automático ao jogar)',
+        romPath: game.romPath,
         discs: game.discs,
         onPlay: (discIdx, slot) => _launchGame(game, discIdx, slot),
       ),

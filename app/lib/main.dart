@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'core/bridge/native_bridge.dart';
+import 'core/profile/player_profile.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/console_branding.dart';
 import 'core/widgets/app_layout.dart';
@@ -190,6 +191,8 @@ class _HomeShellState extends State<HomeShell> {
       _catalogJson = await rootBundle.loadString('assets/cores_catalog.json');
     } catch (_) {}
 
+    await PlayerProfileStore.instance.load();
+
     final installed = <String>{};
     for (final c in _catalog) {
       if (NativeBridge.instance.isCoreInstalled(c.id)) {
@@ -287,7 +290,19 @@ class _HomeShellState extends State<HomeShell> {
       if (missingCovers.isNotEmpty) {
         _fetchCoversInBackground(missingCovers);
       }
+      _syncLibraryMilestones();
     }
+  }
+
+  void _syncLibraryMilestones() {
+    final realGames = _games.where((g) => g.romPath != null).toList();
+    final systems = realGames.map((g) => g.system).toSet();
+    final totalSecs = realGames.fold<int>(0, (sum, g) => sum + g.playSeconds);
+    PlayerProfileStore.instance.checkLibraryMilestones(
+      realGamesCount: realGames.length,
+      uniqueSystemsCount: systems.length,
+      totalPlaySeconds: totalSecs,
+    );
   }
 
   Future<void> _persistGames() async {
@@ -402,6 +417,7 @@ class _HomeShellState extends State<HomeShell> {
     }
 
     _fetchCoversInBackground(added);
+    _syncLibraryMilestones();
     return added.length;
   }
 
@@ -424,6 +440,13 @@ class _HomeShellState extends State<HomeShell> {
       _games.insert(0, updated);
     });
     await _persistGames();
+    final totalSecs = _games
+        .where((g) => g.romPath != null)
+        .fold<int>(0, (sum, g) => sum + g.playSeconds);
+    await PlayerProfileStore.instance.awardPlaytimeXp(
+      addedSeconds,
+      totalPlaySeconds: totalSecs,
+    );
   }
 
   void _toggleFavorite(String gameId) {
@@ -519,8 +542,8 @@ class _HomeShellState extends State<HomeShell> {
       final next = (safeIdx + delta) % list.length;
       setState(() => _selectedCategory = list[next < 0 ? list.length - 1 : next]);
     } else if (_section == AppSection.settings) {
-      setState(() => _settingsTab = (_settingsTab + delta) % 3);
-      if (_settingsTab < 0) setState(() => _settingsTab = 2);
+      setState(() => _settingsTab = (_settingsTab + delta) % 4);
+      if (_settingsTab < 0) setState(() => _settingsTab = 3);
     }
   }
 

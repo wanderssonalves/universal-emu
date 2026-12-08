@@ -4,6 +4,7 @@ members = [
     "libretro_host",
     "core_manager",
     "library",
+    "retroachievements",
     "bridge",
 ]
 

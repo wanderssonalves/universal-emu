@@ -1,0 +1,13 @@
+[package]
+name = "retroachievements"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+log.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+cc = "1.1"

@@ -82,8 +82,13 @@ class _HomeShellState extends State<HomeShell> {
   final Set<String> _readyCoreIds = <String>{};
   final List<GameItem> _games = <GameItem>[];
   bool _controllerConnected = false;
+  bool _quickMenuOpen = false;
+  Color? _ambientColor;
   Timer? _gamepadTimer;
   int _prevGamepadState = 0;
+  DateTime? _dirHoldStart;
+  DateTime? _lastDirRepeat;
+  int _heldDirBits = 0;
 
   Set<String> get _allAllowedExtensions =>
       _catalog.expand((c) => c.extensions).toSet();
@@ -138,26 +143,69 @@ class _HomeShellState extends State<HomeShell> {
 
     final l1Edge = edge(10);
     final r1Edge = edge(11);
+    final selectEdge = edge(2);
+    final startEdge = edge(3);
     final upEdge = edge(4);
     final downEdge = edge(5);
     final leftEdge = edge(6);
     final rightEdge = edge(7);
     final confirmEdge = edge(0); // South: Xbox A / PS Cruz
     final backEdge = edge(8);    // East: Xbox B / PS Círculo
+
+    final dirBits = state & ((1 << 4) | (1 << 5) | (1 << 6) | (1 << 7));
+    final now = DateTime.now();
+    bool repeatDir(int bit) {
+      if ((state & (1 << bit)) == 0) return false;
+      if (_dirHoldStart == null) return false;
+      if (now.difference(_dirHoldStart!) < const Duration(milliseconds: 280)) {
+        return false;
+      }
+      if (_lastDirRepeat != null &&
+          now.difference(_lastDirRepeat!) < const Duration(milliseconds: 120)) {
+        return false;
+      }
+      _lastDirRepeat = now;
+      return true;
+    }
+
+    if (dirBits == 0 || dirBits != _heldDirBits) {
+      _heldDirBits = dirBits;
+      _dirHoldStart = dirBits != 0 ? now : null;
+      _lastDirRepeat = null;
+    }
+
     _prevGamepadState = state;
 
+    if (startEdge) {
+      setState(() => _quickMenuOpen = !_quickMenuOpen);
+      return;
+    }
+    if (selectEdge) {
+      final next = (_section.index + 1) % AppSection.values.length;
+      setState(() {
+        _quickMenuOpen = false;
+        _section = AppSection.values[next];
+      });
+      return;
+    }
     if (l1Edge) _cycleTabs(-1);
     if (r1Edge) _cycleTabs(1);
-    if (upEdge) _moveFocus(TraversalDirection.up);
-    if (downEdge) _moveFocus(TraversalDirection.down);
-    if (leftEdge) _moveFocus(TraversalDirection.left);
-    if (rightEdge) _moveFocus(TraversalDirection.right);
+    if (upEdge || repeatDir(4)) _moveFocus(TraversalDirection.up);
+    if (downEdge || repeatDir(5)) _moveFocus(TraversalDirection.down);
+    if (leftEdge || repeatDir(6)) _moveFocus(TraversalDirection.left);
+    if (rightEdge || repeatDir(7)) _moveFocus(TraversalDirection.right);
     if (confirmEdge) {
       final ctx = FocusManager.instance.primaryFocus?.context;
       if (ctx != null) Actions.maybeInvoke(ctx, const ActivateIntent());
     }
     if (backEdge) {
-      Navigator.of(context).maybePop();
+      if (_quickMenuOpen) {
+        setState(() => _quickMenuOpen = false);
+      } else if (_section != AppSection.library) {
+        setState(() => _section = AppSection.library);
+      } else {
+        Navigator.of(context).maybePop();
+      }
     }
   }
 
@@ -582,6 +630,16 @@ class _HomeShellState extends State<HomeShell> {
           controllerConnected: _controllerConnected,
           footerL1R1Label: l1r1,
           footerYLabel: yLabel,
+          ambientColor: _ambientColor ?? (_games.isNotEmpty ? _games.first.accent : null),
+          quickMenuOpen: _quickMenuOpen,
+          onToggleQuickMenu: () =>
+              setState(() => _quickMenuOpen = !_quickMenuOpen),
+          onToggleFullscreen: () =>
+              _windowChannel.invokeMethod<bool>('toggleFullscreen'),
+          onOpenRetroAchievements: () => setState(() {
+            _section = AppSection.settings;
+            _settingsTab = 3;
+          }),
           child: switch (_section) {
             AppSection.library => LibraryScreen(
                 games: _games,
@@ -597,6 +655,11 @@ class _HomeShellState extends State<HomeShell> {
                 onToggleFavorite: _toggleFavorite,
                 onRemoveGame: _removeGame,
                 onPickCustomCover: _pickCustomCover,
+                onSelectedGameChanged: (g) {
+                  if (g != null && g.accent != _ambientColor) {
+                    setState(() => _ambientColor = g.accent);
+                  }
+                },
               ),
             AppSection.engines => CoresScreen(
                 catalog: _catalog,

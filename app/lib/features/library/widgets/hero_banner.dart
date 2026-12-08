@@ -12,12 +12,16 @@ class HeroBanner extends StatelessWidget {
   final GameItem game;
   final VoidCallback onPlay;
   final VoidCallback onDetails;
+  final VoidCallback? onToggleFavorite;
+  final bool showControllerHints;
 
   const HeroBanner({
     super.key,
     required this.game,
     required this.onPlay,
     required this.onDetails,
+    this.onToggleFavorite,
+    this.showControllerHints = false,
   });
 
   @override
@@ -28,18 +32,18 @@ class HeroBanner extends StatelessWidget {
         File(game.coverPath!).existsSync();
 
     return Container(
-      height: 226,
+      height: 274,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: AppColors.bluePrimary.withValues(alpha: 0.45),
+          color: Colors.white.withValues(alpha: 0.14),
           width: 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.bluePrimary.withValues(alpha: 0.16),
-            blurRadius: 24,
-            offset: const Offset(0, 6),
+            color: brand.primary.withValues(alpha: 0.22),
+            blurRadius: 34,
+            offset: const Offset(0, 10),
           ),
         ],
       ),
@@ -106,26 +110,58 @@ class HeroBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Console badge
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xAA161B2E),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: const Color(0xFF6366F1).withValues(alpha: 0.8),
+                // Console badge + playtime
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: brand.primary.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: brand.primary.withValues(alpha: 0.8),
+                        ),
+                      ),
+                      child: Text(
+                        brand.deviceName.toUpperCase(),
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.1,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
                     ),
-                  ),
-                  child: Text(
-                    brand.deviceName.toUpperCase(),
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.1,
-                      color: AppColors.textPrimary,
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.12),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.schedule_rounded,
+                              size: 13, color: AppColors.textSecondary),
+                          const SizedBox(width: 5),
+                          Text(
+                            game.playTime,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
 
                 // Title & availability
@@ -139,9 +175,9 @@ class HeroBanner extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 28,
-                          height: 1.12,
-                          fontWeight: FontWeight.w800,
+                          fontSize: 32,
+                          height: 1.1,
+                          fontWeight: FontWeight.w900,
                           color: AppColors.textPrimary,
                         ),
                       ),
@@ -182,22 +218,41 @@ class HeroBanner extends StatelessWidget {
                       glowColor: AppColors.greenAction,
                       borderColor: const Color(0xFF86EFAC),
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 22, vertical: 11),
-                      child: const Row(
+                          horizontal: 24, vertical: 12),
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.play_arrow_rounded,
-                              size: 20, color: Colors.white),
-                          SizedBox(width: 6),
-                          Text(
-                            'JOGAR AGORA',
+                          const Icon(Icons.play_arrow_rounded,
+                              size: 22, color: Colors.white),
+                          const SizedBox(width: 6),
+                          const Text(
+                            'JOGAR',
                             style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.4,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.5,
                               color: Colors.white,
                             ),
                           ),
+                          if (showControllerHints) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: Colors.black26,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                'A',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -206,20 +261,60 @@ class HeroBanner extends StatelessWidget {
                       onPressed: onDetails,
                       backgroundColor:
                           AppColors.cardSurface.withValues(alpha: 0.85),
-                      borderColor: AppColors.bluePrimary,
+                      borderColor: Colors.white.withValues(alpha: 0.25),
                       glowColor: AppColors.bluePrimary,
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 18, vertical: 11),
-                      child: const Row(
+                          horizontal: 18, vertical: 12),
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.save_outlined,
-                              size: 17, color: AppColors.textPrimary),
-                          SizedBox(width: 8),
-                          Text('Detalhes & Saves'),
+                          const Icon(Icons.emoji_events_outlined,
+                              size: 18, color: AppColors.yellowAlert),
+                          const SizedBox(width: 8),
+                          const Text('Detalhes & Conquistas'),
+                          if (showControllerHints) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: Colors.white12,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                'Y',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.yellowAlert,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
+                    if (onToggleFavorite != null) ...[
+                      const SizedBox(width: 10),
+                      IconButton(
+                        tooltip: game.favorite
+                            ? 'Remover dos favoritos'
+                            : 'Favoritar',
+                        onPressed: onToggleFavorite,
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.white.withValues(alpha: 0.08),
+                          padding: const EdgeInsets.all(11),
+                        ),
+                        icon: Icon(
+                          game.favorite
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          color: game.favorite
+                              ? AppColors.yellowAlert
+                              : AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ],

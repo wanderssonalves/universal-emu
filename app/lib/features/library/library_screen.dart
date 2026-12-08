@@ -147,6 +147,7 @@ class LibraryScreen extends StatefulWidget {
   final void Function(String gameId)? onToggleFavorite;
   final void Function(String gameId)? onRemoveGame;
   final Future<void> Function(String gameId)? onPickCustomCover;
+  final ValueChanged<GameItem?>? onSelectedGameChanged;
 
   const LibraryScreen({
     super.key,
@@ -163,6 +164,7 @@ class LibraryScreen extends StatefulWidget {
     this.onToggleFavorite,
     this.onRemoveGame,
     this.onPickCustomCover,
+    this.onSelectedGameChanged,
   });
 
   @override
@@ -399,55 +401,70 @@ class _LibraryScreenState extends State<LibraryScreen> {
           orElse: () => filtered.isNotEmpty ? filtered.first : null,
         );
 
-    final isWide = MediaQuery.sizeOf(context).width >= 980;
+    final recentGames = widget.games.take(10).toList();
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top Row: 70% Hero Banner + 30% Continuar Jogando
+          // Steam Big Picture Full-Width Hero Showcase
           if (selectedGame != null) ...[
-            if (isWide)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 7,
-                    child: HeroBanner(
-                      game: selectedGame,
-                      onPlay: () => _launchGame(selectedGame, 0, null),
-                      onDetails: () => _openDetails(selectedGame),
+            HeroBanner(
+              game: selectedGame,
+              onPlay: () => _launchGame(selectedGame, 0, null),
+              onDetails: () => _openDetails(selectedGame),
+              onToggleFavorite: () =>
+                  widget.onToggleFavorite?.call(selectedGame.id),
+              showControllerHints: widget.controllerConnected,
+            ),
+            const SizedBox(height: 22),
+          ],
+
+          // Carrossel Horizontal estilo Steam Big Picture
+          if (recentGames.isNotEmpty) ...[
+            const Row(
+              children: [
+                Icon(Icons.history_rounded,
+                    size: 18, color: AppColors.blueAccent),
+                SizedBox(width: 8),
+                Text(
+                  'Jogados Recentemente',
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 224,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: recentGames.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 14),
+                itemBuilder: (_, i) {
+                  final g = recentGames[i];
+                  return SizedBox(
+                    width: 164,
+                    child: GameCard(
+                      game: g,
+                      selected: selectedGame?.id == g.id,
+                      onTap: () {
+                        setState(() => _selectedGameId = g.id);
+                        widget.onSelectedGameChanged?.call(g);
+                      },
+                      onDoubleTap: () => _launchGame(g, 0, null),
+                      onMenuTap: () => _openGameMenu(g),
                     ),
-                  ),
-                  const SizedBox(width: 18),
-                  Expanded(
-                    flex: 3,
-                    child: ContinuePlaying(
-                      games: widget.games,
-                      onPlay: (g) => _launchGame(g, 0, null),
-                      onSelect: (g) => setState(() => _selectedGameId = g.id),
-                    ),
-                  ),
-                ],
-              )
-            else
-              Column(
-                children: [
-                  HeroBanner(
-                    game: selectedGame,
-                    onPlay: () => _launchGame(selectedGame, 0, null),
-                    onDetails: () => _openDetails(selectedGame),
-                  ),
-                  const SizedBox(height: 16),
-                  ContinuePlaying(
-                    games: widget.games,
-                    onPlay: (g) => _launchGame(g, 0, null),
-                    onSelect: (g) => setState(() => _selectedGameId = g.id),
-                  ),
-                ],
+                  );
+                },
               ),
-            const SizedBox(height: 20),
+            ),
+            const SizedBox(height: 24),
           ],
 
           // Sua Biblioteca + System Tabs dinâmicos (só exibe consoles com jogos na biblioteca)
@@ -464,7 +481,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
             games: filtered,
             selectedGameId: selectedGame?.id,
             isGridView: widget.isGridView,
-            onSelect: (g) => setState(() => _selectedGameId = g.id),
+            onSelect: (g) {
+              setState(() => _selectedGameId = g.id);
+              widget.onSelectedGameChanged?.call(g);
+            },
             onLaunch: (g) => _launchGame(g, 0, null),
             onDetails: _openGameMenu,
           ),

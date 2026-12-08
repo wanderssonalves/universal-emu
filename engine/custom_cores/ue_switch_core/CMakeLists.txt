@@ -1,0 +1,5 @@
+add_library(ue_switch_adapter OBJECT adapter.cpp)
+target_compile_features(ue_switch_adapter PUBLIC cxx_std_17)
+target_include_directories(ue_switch_adapter PUBLIC ../common)
+add_executable(test_switch_adapter EXCLUDE_FROM_ALL test.cpp)
+target_link_libraries(test_switch_adapter PRIVATE ue_switch_adapter)

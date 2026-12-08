@@ -1,0 +1,91 @@
+#include "backend.h"
+
+namespace {
+retro_environment_t env{};
+retro_video_refresh_t video{};
+retro_audio_sample_batch_t batch{};
+retro_audio_sample_t sample{};
+retro_input_poll_t poll{};
+retro_input_state_t input{};
+retro_hw_render_callback hw{};
+bool loaded{}, attached{};
+
+void detach() {
+    if (attached) switch_detach_gl();
+    attached = false;
+}
+
+void attach() {
+    detach();
+    if (loaded) attached = switch_attach_gl(hw.get_proc_address);
+    if (loaded && !attached) env(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
+}
+
+size_t audio(const int16_t* data, size_t count) {
+    if (!data) return 0;
+    if (batch) return batch(data, count);
+    if (!sample) return 0;
+    for (size_t i = 0; i < count; ++i) sample(data[2*i], data[2*i+1]);
+    return count;
+}
+}
+
+unsigned retro_api_version() { return RETRO_API_VERSION; }
+void retro_set_environment(retro_environment_t f) { env = f; }
+void retro_set_video_refresh(retro_video_refresh_t f) { video = f; }
+void retro_set_audio_sample(retro_audio_sample_t f) { sample = f; }
+void retro_set_audio_sample_batch(retro_audio_sample_batch_t f) { batch = f; }
+void retro_set_input_poll(retro_input_poll_t f) { poll = f; }
+void retro_set_input_state(retro_input_state_t f) { input = f; }
+void retro_get_system_info(retro_system_info* info) {
+    if (info) *info = {"Universal Emu Switch adapter", "0.1", "nsp|xci|nca|nro", true, false};
+}
+void retro_get_system_av_info(retro_system_av_info* info) {
+    if (info) *info = {{1280,720,1280,720,16.0f/9.0f},{60.0,48000.0}};
+}
+void retro_init() {}
+bool retro_load_game(const retro_game_info* game) {
+    if (loaded || !game || !game->path || !*game->path || !env ||
+        !video || !poll || !input || (!batch && !sample)) return false;
+    const char *system = nullptr, *saves = nullptr;
+    if (!env(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system) || !system || !*system ||
+        !env(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &saves) || !saves || !*saves) return false;
+    hw = {};
+    hw.context_type = RETRO_HW_CONTEXT_OPENGL_CORE;
+    hw.version_major = 4;
+    hw.version_minor = 5;
+    hw.bottom_left_origin = true;
+    hw.context_reset = attach;
+    hw.context_destroy = detach;
+    if (!env(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw) ||
+        !hw.get_proc_address || !hw.get_current_framebuffer) return false;
+    loaded = switch_open(game->path, system, saves);
+    return loaded;
+}
+void retro_run() {
+    if (!attached) return;
+    poll();
+    uint16_t buttons[4]{};
+    for (unsigned p = 0; p < 4; ++p)
+        for (unsigned i = 0; i < 16; ++i)
+            if (input(p, RETRO_DEVICE_JOYPAD, 0, i)) buttons[p] |= 1u << i;
+    const bool ready = switch_frame(hw.get_current_framebuffer(), buttons, audio);
+    video(ready ? RETRO_HW_FRAME_BUFFER_VALID : nullptr, 1280, 720, 0);
+}
+void retro_reset() { if (loaded) switch_reset(); }
+void retro_unload_game() {
+    detach();
+    if (loaded) switch_close();
+    loaded = false;
+}
+void retro_deinit() { retro_unload_game(); }
+size_t retro_serialize_size() { return 0; }
+bool retro_serialize(void*, size_t) { return false; }
+bool retro_unserialize(const void*, size_t) { return false; }
+void* retro_get_memory_data(unsigned) { return nullptr; }
+size_t retro_get_memory_size(unsigned) { return 0; }
+void retro_set_controller_port_device(unsigned, unsigned) {}
+void retro_cheat_reset() {}
+void retro_cheat_set(unsigned, bool, const char*) {}
+bool retro_load_game_special(unsigned, const retro_game_info*, size_t) { return false; }
+unsigned retro_get_region() { return RETRO_REGION_NTSC; }

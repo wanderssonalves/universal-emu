@@ -26,3 +26,4 @@ endfunction()
 
 add_subdirectory(ue_vita_core)
 add_subdirectory(ue_ps3_core)
+add_subdirectory(ue_switch_core)

@@ -501,13 +501,16 @@ class _HomeShellState extends State<HomeShell> {
 
   void _cycleTabs(int delta) {
     if (_section == AppSection.library) {
-      final tabs = <String>{'Todos', 'GBA', 'SNES', 'N64', 'PS1', 'NDS'};
+      final tabs = <String>{'Todos'};
       for (final g in _games) {
-        tabs.add(g.shortSystem);
+        if (g.romPath != null) {
+          tabs.add(g.shortSystem);
+        }
       }
       final list = tabs.toList();
       final idx = list.indexOf(_selectedCategory);
-      final next = (idx + delta) % list.length;
+      final safeIdx = idx < 0 ? 0 : idx;
+      final next = (safeIdx + delta) % list.length;
       setState(() => _selectedCategory = list[next < 0 ? list.length - 1 : next]);
     } else if (_section == AppSection.settings) {
       setState(() => _settingsTab = (_settingsTab + delta) % 3);

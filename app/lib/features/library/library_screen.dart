@@ -170,21 +170,14 @@ class LibraryScreen extends StatefulWidget {
 }
 
 class _LibraryScreenState extends State<LibraryScreen> {
-  static const List<String> _defaultTabs = [
-    'Todos',
-    'GBA',
-    'SNES',
-    'N64',
-    'PS1',
-    'NDS',
-  ];
-
   String? _selectedGameId;
 
   List<String> get _tabs {
-    final set = <String>{..._defaultTabs};
+    final set = <String>{'Todos'};
     for (final g in widget.games) {
-      set.add(g.shortSystem);
+      if (g.romPath != null) {
+        set.add(g.shortSystem);
+      }
     }
     return set.toList();
   }
@@ -382,10 +375,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tabs = _tabs;
+    final activeCategory =
+        tabs.contains(widget.selectedCategory) ? widget.selectedCategory : 'Todos';
+
     final q = widget.searchQuery.trim().toLowerCase();
     final filtered = widget.games.where((g) {
-      final matchesCat = widget.selectedCategory == 'Todos' ||
-          g.shortSystem == widget.selectedCategory;
+      final matchesCat = activeCategory == 'Todos' ||
+          g.shortSystem == activeCategory;
       final matchesQuery = q.isEmpty ||
           g.title.toLowerCase().contains(q) ||
           g.system.toLowerCase().contains(q) ||
@@ -450,10 +447,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
             const SizedBox(height: 20),
           ],
 
-          // Sua Biblioteca + System Tabs (L1 / Todos / GBA / SNES / N64 / PS1 / NDS / R1)
+          // Sua Biblioteca + System Tabs dinâmicos (só exibe consoles com jogos na biblioteca)
           SystemTabs(
-            tabs: _tabs,
-            selectedTab: widget.selectedCategory,
+            tabs: tabs,
+            selectedTab: activeCategory,
             onSelect: widget.onCategoryChanged,
             showControllerHints: widget.controllerConnected,
           ),

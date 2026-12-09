@@ -105,6 +105,7 @@ public static unsafe class Entry {
     static volatile bool stopped;
     static int width = 1280;
     static int height = 720;
+    static bool dockedMode = true;
     static int activePadMask = -1;
     static readonly Queue<byte[]> queue = new();
     static readonly ControllerKeys[] keys = [
@@ -184,6 +185,7 @@ public static unsafe class Entry {
         }
 
         var cfg = LoadConfig(root);
+        dockedMode = cfg.dockedMode;
         width = Math.Clamp(cfg.resolutionWidth, 640, 3840);
         height = Math.Clamp(cfg.resolutionHeight, 360, 2160);
         stopped = false;
@@ -224,7 +226,13 @@ public static unsafe class Entry {
         activePadMask = mask;
         var configs = new List<C.InputConfig>(4);
         for (int i = 0; i < 4; i++) {
-            if (i == 0 || (mask & (1 << i)) != 0) {
+            if (i == 0 && !dockedMode) {
+                configs.Add(new StandardControllerInputConfig {
+                    PlayerIndex = C.PlayerIndex.Handheld,
+                    ControllerType = C.ControllerType.Handheld,
+                    Id = "0"
+                });
+            } else if (i == 0 || (mask & (1 << i)) != 0) {
                 configs.Add(new StandardControllerInputConfig {
                     PlayerIndex = (C.PlayerIndex)i,
                     ControllerType = C.ControllerType.ProController,
@@ -261,7 +269,7 @@ public static unsafe class Entry {
                 if ((b & (1 << i)) != 0) mask |= keys[i];
             }
             pads.Add(new GamepadInput {
-                PlayerId = (PlayerIndex)p,
+                PlayerId = (p == 0 && !dockedMode) ? PlayerIndex.Handheld : (PlayerIndex)p,
                 Buttons = mask,
                 LStick = new AnalogStickState {
                     X = Math.Clamp((int)rawPads[p].Lx, -32767, 32767),

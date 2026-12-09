@@ -10,6 +10,7 @@ import 'core/theme/app_theme.dart';
 import 'core/theme/console_branding.dart';
 import 'core/widgets/app_layout.dart';
 import 'features/cores/cores_screen.dart';
+import 'features/home/home_screen.dart';
 import 'features/library/library_screen.dart';
 import 'features/profile/profile_screen.dart';
 import 'features/settings/settings_screen.dart';
@@ -42,7 +43,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   final TextEditingController _searchController = TextEditingController();
   final FocusScopeNode _rootFocusScope = FocusScopeNode();
-  AppSection _section = AppSection.library;
+  AppSection _section = AppSection.home;
   String _searchQuery = '';
   bool _isGridView = true;
   String _selectedCategory = 'Todos';
@@ -85,6 +86,7 @@ class _HomeShellState extends State<HomeShell> {
   bool _controllerConnected = false;
   bool _quickMenuOpen = false;
   Color? _ambientColor;
+  String? _ambientCoverPath;
   Timer? _gamepadTimer;
   int _prevGamepadState = 0;
   DateTime? _dirHoldStart;
@@ -605,6 +607,7 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final (String l1r1, String? yLabel, bool showTopbar, bool showViewToggle) =
         switch (_section) {
+      AppSection.home => ('Alternar aba', 'Detalhes', true, false),
       AppSection.library => ('Alternar categoria', 'Opções', true, true),
       AppSection.engines => ('Navegar sistemas', null, true, false),
       AppSection.profile => ('Alternar seção', null, false, false),
@@ -637,7 +640,10 @@ class _HomeShellState extends State<HomeShell> {
           controllerConnected: _controllerConnected,
           footerL1R1Label: l1r1,
           footerYLabel: yLabel,
-          ambientColor: _ambientColor ?? (_games.isNotEmpty ? _games.first.accent : null),
+          ambientColor:
+              _ambientColor ?? (_games.isNotEmpty ? _games.first.accent : null),
+          ambientCoverPath: _ambientCoverPath ??
+              (_games.isNotEmpty ? _games.first.coverPath : null),
           quickMenuOpen: _quickMenuOpen,
           onToggleQuickMenu: () =>
               setState(() => _quickMenuOpen = !_quickMenuOpen),
@@ -648,6 +654,38 @@ class _HomeShellState extends State<HomeShell> {
             _settingsTab = 3;
           }),
           child: switch (_section) {
+            AppSection.home => HomeScreen(
+                games: _games,
+                onPlayGame: (g) => LibraryScreen.launchGame(
+                  context,
+                  game: g,
+                  standaloneExes: _standaloneExes,
+                  readyCoreIds: _readyCoreIds,
+                  onEnsureCoreReady: _ensureCoreReady,
+                  onSessionFinished: _onSessionFinished,
+                ),
+                onOpenDetails: (g) => LibraryScreen.openDetails(
+                  context,
+                  game: g,
+                  standaloneExes: _standaloneExes,
+                  readyCoreIds: _readyCoreIds,
+                  onEnsureCoreReady: _ensureCoreReady,
+                  onSessionFinished: _onSessionFinished,
+                ),
+                onOpenLibrary: () =>
+                    setState(() => _section = AppSection.library),
+                onAddGame: _pickAndAddRomFiles,
+                onSelectedGameChanged: (g) {
+                  if (g != null &&
+                      (g.accent != _ambientColor ||
+                          g.coverPath != _ambientCoverPath)) {
+                    setState(() {
+                      _ambientColor = g.accent;
+                      _ambientCoverPath = g.coverPath;
+                    });
+                  }
+                },
+              ),
             AppSection.library => LibraryScreen(
                 games: _games,
                 readyCoreIds: _readyCoreIds,
@@ -658,13 +696,19 @@ class _HomeShellState extends State<HomeShell> {
                 onCategoryChanged: (c) => setState(() => _selectedCategory = c),
                 onEnsureCoreReady: _ensureCoreReady,
                 onSessionFinished: _onSessionFinished,
+                onAddGame: _pickAndAddRomFiles,
                 controllerConnected: _controllerConnected,
                 onToggleFavorite: _toggleFavorite,
                 onRemoveGame: _removeGame,
                 onPickCustomCover: _pickCustomCover,
                 onSelectedGameChanged: (g) {
-                  if (g != null && g.accent != _ambientColor) {
-                    setState(() => _ambientColor = g.accent);
+                  if (g != null &&
+                      (g.accent != _ambientColor ||
+                          g.coverPath != _ambientCoverPath)) {
+                    setState(() {
+                      _ambientColor = g.accent;
+                      _ambientCoverPath = g.coverPath;
+                    });
                   }
                 },
               ),

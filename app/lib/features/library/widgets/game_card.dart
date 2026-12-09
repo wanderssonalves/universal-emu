@@ -26,17 +26,6 @@ class SystemTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Icon(
-          Icons.library_books_outlined,
-          size: 18,
-          color: AppColors.accent,
-        ),
-        const SizedBox(width: Spacing.sm),
-        Text(
-          'Sua Biblioteca',
-          style: AppTypography.title.copyWith(fontSize: 17),
-        ),
-        const SizedBox(width: Spacing.xl),
         if (showControllerHints) ...[
           _bumperBadge('L1'),
           const SizedBox(width: Spacing.sm),
@@ -212,15 +201,15 @@ class _GameCardState extends State<GameCard> {
           onTap: widget.onTap,
           onDoubleTap: widget.onDoubleTap,
           child: AnimatedScale(
-            scale: active ? 1.02 : 1.0,
-            duration: Motion.medium,
+            scale: active ? 1.025 : 1.0,
+            duration: Motion.fast,
             curve: Motion.standard,
             child: AnimatedContainer(
-              duration: Motion.medium,
+              duration: Motion.fast,
               curve: Motion.standard,
               decoration: AppTheme.cardDecoration(
                 focused: ringActive,
-                radius: Radii.md,
+                radius: Radii.sm,
                 backgroundColor:
                     _hovered ? AppColors.surfaceAlt : AppColors.surface,
               ),
@@ -238,107 +227,75 @@ class _GameCardState extends State<GameCard> {
                   else
                     _FallbackArt(brand: brand),
 
-                  // Bottom dark gradient for text readability
-                  Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: const [0.38, 0.74, 1.0],
-                        colors: [
-                          Colors.transparent,
-                          AppColors.bg.withValues(alpha: 0.68),
-                          AppColors.bg.withValues(alpha: 0.96),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Subtle 2px top console signal line
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: 2,
-                    child: ColoredBox(
-                      color: brand.primary.withValues(alpha: 0.75),
-                    ),
-                  ),
-
-                  // Favorite badge
+                  // Favorite badge (minimal)
                   if (widget.game.favorite)
                     Positioned(
-                      top: Spacing.sm,
-                      right: Spacing.sm,
+                      top: Spacing.xs + 2,
+                      right: Spacing.xs + 2,
                       child: Container(
-                        padding: const EdgeInsets.all(5),
+                        padding: const EdgeInsets.all(4),
                         decoration: BoxDecoration(
-                          color: AppColors.bg.withValues(alpha: 0.8),
+                          color: AppColors.bg.withValues(alpha: 0.78),
                           shape: BoxShape.circle,
-                          border: Border.all(color: AppColors.border),
                         ),
                         child: const Icon(
                           Icons.star_rounded,
-                          size: 14,
-                          color: AppColors.warning,
+                          size: 13,
+                          color: AppColors.accent,
                         ),
                       ),
                     ),
 
-                  // Overlaid title + system pill + 3-dot menu
+                  // Minimal info overlay: always visible if no cover, or cleanly faded in on hover/focus
                   Positioned(
-                    left: Spacing.md,
-                    right: Spacing.sm,
-                    bottom: Spacing.sm,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          widget.game.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.title.copyWith(
-                            fontSize: 14,
-                            height: 1.18,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: AnimatedOpacity(
+                      opacity: (!hasCover || active) ? 1.0 : 0.0,
+                      duration: Motion.fast,
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(
+                          Spacing.sm + 2,
+                          Spacing.lg,
+                          Spacing.sm,
+                          Spacing.sm,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.transparent,
+                              AppColors.bg.withValues(alpha: 0.86),
+                              AppColors.bg.withValues(alpha: 0.96),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: Spacing.xs + 2),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: Spacing.sm,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.surface.withValues(alpha: 0.9),
-                                borderRadius: Radii.xsAll,
-                                border: Border.all(
-                                  color: ringActive
-                                      ? AppColors.accent
-                                      : AppColors.border,
-                                ),
-                              ),
-                              child: Row(
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Container(
-                                    width: 5,
-                                    height: 5,
-                                    decoration: BoxDecoration(
-                                      color: brand.primary,
-                                      shape: BoxShape.circle,
+                                  Text(
+                                    widget.game.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.title.copyWith(
+                                      fontSize: 13,
+                                      height: 1.15,
                                     ),
                                   ),
-                                  const SizedBox(width: 5),
+                                  const SizedBox(height: 3),
                                   Text(
                                     brand.deviceCode,
                                     style: AppTypography.mono.copyWith(
                                       fontSize: 10,
                                       fontWeight: FontWeight.w600,
-                                      color: AppColors.textMuted,
+                                      color: AppColors.accent,
                                     ),
                                   ),
                                 ],
@@ -350,14 +307,14 @@ class _GameCardState extends State<GameCard> {
                                 padding: EdgeInsets.all(2),
                                 child: Icon(
                                   Icons.more_horiz_rounded,
-                                  size: 18,
+                                  size: 17,
                                   color: AppColors.textMuted,
                                 ),
                               ),
                             ),
                           ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ],
@@ -488,13 +445,13 @@ class GameGrid extends StatelessWidget {
     }
 
     final width = MediaQuery.sizeOf(context).width;
-    final columns = width >= 1500
+    final columns = width >= 1360
         ? 6
-        : width >= 1180
+        : width >= 1100
             ? 5
-            : width >= 880
+            : width >= 840
                 ? 4
-                : width >= 600
+                : width >= 580
                     ? 3
                     : 2;
 
@@ -503,9 +460,9 @@ class GameGrid extends StatelessWidget {
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
-        crossAxisSpacing: Spacing.md + 2,
-        mainAxisSpacing: Spacing.md + 2,
-        childAspectRatio: 0.74,
+        crossAxisSpacing: Spacing.md + 4,
+        mainAxisSpacing: Spacing.md + 4,
+        childAspectRatio: 0.67,
       ),
       itemCount: games.length,
       itemBuilder: (context, index) {

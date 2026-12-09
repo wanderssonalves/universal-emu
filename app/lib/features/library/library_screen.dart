@@ -7,7 +7,6 @@ import '../../core/theme/tokens.dart';
 import '../player/player_screen.dart';
 import 'game_detail_sheet.dart';
 import 'widgets/game_card.dart';
-import 'widgets/hero_banner.dart';
 
 class GameItem {
   final String id;
@@ -171,6 +170,131 @@ class LibraryScreen extends StatefulWidget {
     this.onAddGame,
   });
 
+  static Future<void> launchGame(
+    BuildContext context, {
+    required GameItem game,
+    required Map<String, String> standaloneExes,
+    required Set<String> readyCoreIds,
+    required Future<bool> Function(String coreId, String system) onEnsureCoreReady,
+    void Function(String gameId, int elapsedSeconds)? onSessionFinished,
+    int selectedDiscIndex = 0,
+    int? selectedSaveSlot,
+  }) async {
+    final brand = ConsoleBranding.of(game.coreId);
+
+    final standaloneExe = standaloneExes[game.coreId];
+    if (standaloneExe != null &&
+        standaloneExe.isNotEmpty &&
+        game.romPath != null) {
+      final ok =
+          NativeBridge.instance.launchStandalone(standaloneExe, game.romPath!);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              ok
+                  ? 'Abrindo "${game.title}" no launcher ${brand.deviceName}...'
+                  : 'Não foi possível abrir o executável configurado em Ajustes.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    if (!readyCoreIds.contains(game.coreId)) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              'Baixando motor ${brand.deviceCode} (${brand.deviceName}) em segundo plano...',
+            ),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+      final ok = await onEnsureCoreReady(game.coreId, game.system);
+      if (!ok && context.mounted && game.romPath != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              'Falha ao baixar o motor de ${brand.deviceName}. Verifique a conexão e tente novamente.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
+    if (!context.mounted) return;
+    final discSuffix =
+        game.discs.length > 1 ? ' (${game.discs[selectedDiscIndex]})' : '';
+    final corePath = game.romPath != null
+        ? NativeBridge.instance.coreBinaryPath(game.coreId)
+        : null;
+
+    final elapsedSeconds = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (_) => PlayerScreen(
+          gameTitle: '${game.title}$discSuffix',
+          system: game.system,
+          coreId: game.coreId,
+          corePath: corePath,
+          romPath: game.romPath,
+          discs: game.discs,
+        ),
+      ),
+    );
+    if (elapsedSeconds != null && elapsedSeconds > 0) {
+      onSessionFinished?.call(game.id, elapsedSeconds);
+    }
+  }
+
+  static void openDetails(
+    BuildContext context, {
+    required GameItem game,
+    required Map<String, String> standaloneExes,
+    required Set<String> readyCoreIds,
+    required Future<bool> Function(String coreId, String system) onEnsureCoreReady,
+    void Function(String gameId, int elapsedSeconds)? onSessionFinished,
+  }) {
+    final brand = ConsoleBranding.of(game.coreId);
+    final coreReady = readyCoreIds.contains(game.coreId);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.lg)),
+        side: BorderSide(color: AppColors.border),
+      ),
+      builder: (_) => GameDetailSheet(
+        title: game.title,
+        system: '${brand.deviceCode} • ${brand.deviceName}',
+        rawSystem: game.system,
+        coreId: game.coreId,
+        coreName: coreReady
+            ? '${game.coreName} (pronto)'
+            : '${game.coreName} (automático ao jogar)',
+        romPath: game.romPath,
+        discs: game.discs,
+        onPlay: (discIdx, slot) => launchGame(
+          context,
+          game: game,
+          standaloneExes: standaloneExes,
+          readyCoreIds: readyCoreIds,
+          onEnsureCoreReady: onEnsureCoreReady,
+          onSessionFinished: onSessionFinished,
+          selectedDiscIndex: discIdx,
+          selectedSaveSlot: slot,
+        ),
+      ),
+    );
+  }
+
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
 }
@@ -206,103 +330,27 @@ class _LibraryScreenState extends State<LibraryScreen> {
     GameItem game,
     int selectedDiscIndex,
     int? selectedSaveSlot,
-  ) async {
-    final brand = ConsoleBranding.of(game.coreId);
-
-    final standaloneExe = widget.standaloneExes[game.coreId];
-    if (standaloneExe != null &&
-        standaloneExe.isNotEmpty &&
-        game.romPath != null) {
-      final ok =
-          NativeBridge.instance.launchStandalone(standaloneExe, game.romPath!);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text(
-              ok
-                  ? 'Abrindo "${game.title}" no launcher ${brand.deviceName}...'
-                  : 'Não foi possível abrir o executável configurado em Ajustes.',
-            ),
-          ),
-        );
-      }
-      return;
-    }
-
-    if (!widget.readyCoreIds.contains(game.coreId)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text(
-              'Baixando motor ${brand.deviceCode} (${brand.deviceName}) em segundo plano...',
-            ),
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
-      final ok = await widget.onEnsureCoreReady(game.coreId, game.system);
-      if (!ok && mounted && game.romPath != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text(
-              'Falha ao baixar o motor de ${brand.deviceName}. Verifique a conexão e tente novamente.',
-            ),
-          ),
-        );
-        return;
-      }
-    }
-
-    if (!mounted) return;
-    final discSuffix =
-        game.discs.length > 1 ? ' (${game.discs[selectedDiscIndex]})' : '';
-    final corePath = game.romPath != null
-        ? NativeBridge.instance.coreBinaryPath(game.coreId)
-        : null;
-
-    final elapsedSeconds = await Navigator.of(context).push<int>(
-      MaterialPageRoute(
-        builder: (_) => PlayerScreen(
-          gameTitle: '${game.title}$discSuffix',
-          system: game.system,
-          coreId: game.coreId,
-          corePath: corePath,
-          romPath: game.romPath,
-          discs: game.discs,
-        ),
-      ),
+  ) {
+    return LibraryScreen.launchGame(
+      context,
+      game: game,
+      standaloneExes: widget.standaloneExes,
+      readyCoreIds: widget.readyCoreIds,
+      onEnsureCoreReady: widget.onEnsureCoreReady,
+      onSessionFinished: widget.onSessionFinished,
+      selectedDiscIndex: selectedDiscIndex,
+      selectedSaveSlot: selectedSaveSlot,
     );
-    if (elapsedSeconds != null && elapsedSeconds > 0) {
-      widget.onSessionFinished?.call(game.id, elapsedSeconds);
-    }
   }
 
   void _openDetails(GameItem game) {
-    final brand = ConsoleBranding.of(game.coreId);
-    final coreReady = widget.readyCoreIds.contains(game.coreId);
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.lg)),
-        side: BorderSide(color: AppColors.border),
-      ),
-      builder: (_) => GameDetailSheet(
-        title: game.title,
-        system: '${brand.deviceCode} • ${brand.deviceName}',
-        rawSystem: game.system,
-        coreId: game.coreId,
-        coreName: coreReady
-            ? '${game.coreName} (pronto)'
-            : '${game.coreName} (automático ao jogar)',
-        romPath: game.romPath,
-        discs: game.discs,
-        onPlay: (discIdx, slot) => _launchGame(game, discIdx, slot),
-      ),
+    LibraryScreen.openDetails(
+      context,
+      game: game,
+      standaloneExes: widget.standaloneExes,
+      readyCoreIds: widget.readyCoreIds,
+      onEnsureCoreReady: widget.onEnsureCoreReady,
+      onSessionFinished: widget.onSessionFinished,
     );
   }
 
@@ -430,83 +478,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
           orElse: () => filtered.isNotEmpty ? filtered.first : null,
         );
 
-    final recentGames = widget.games.take(10).toList();
-
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
         Spacing.xl,
-        Spacing.lg,
+        Spacing.md,
         Spacing.xl,
         Spacing.xl,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (selectedGame != null) ...[
-            HeroBanner(
-              game: selectedGame,
-              onPlay: () => _launchGame(selectedGame, 0, null),
-              onDetails: () => _openDetails(selectedGame),
-              onToggleFavorite: () =>
-                  widget.onToggleFavorite?.call(selectedGame.id),
-              showControllerHints: widget.controllerConnected,
-            ),
-            const SizedBox(height: Spacing.xl),
-          ],
-
-          if (recentGames.isNotEmpty) ...[
-            Row(
-              children: [
-                const Icon(
-                  Icons.history_rounded,
-                  size: 18,
-                  color: AppColors.accent,
-                ),
-                const SizedBox(width: Spacing.sm),
-                Text(
-                  'Jogados Recentemente',
-                  style: AppTypography.title.copyWith(fontSize: 15.5),
-                ),
-              ],
-            ),
-            const SizedBox(height: Spacing.md),
-            SizedBox(
-              height: 224,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: recentGames.length,
-                separatorBuilder: (_, __) => const SizedBox(width: Spacing.md + 2),
-                itemBuilder: (_, i) {
-                  final g = recentGames[i];
-                  return SizedBox(
-                    width: 164,
-                    child: GameCard(
-                      game: g,
-                      selected: selectedGame?.id == g.id,
-                      onTap: () {
-                        setState(() => _selectedGameId = g.id);
-                        widget.onSelectedGameChanged?.call(g);
-                      },
-                      onDoubleTap: () => _launchGame(g, 0, null),
-                      onMenuTap: () => _openGameMenu(g),
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: Spacing.xl),
-          ],
-
-          // Sua Biblioteca + System Tabs dinâmicos
+          // Abas de console dinâmicas
           SystemTabs(
             tabs: tabs,
             selectedTab: activeCategory,
             onSelect: widget.onCategoryChanged,
             showControllerHints: widget.controllerConnected,
           ),
-          const SizedBox(height: Spacing.md + 2),
+          const SizedBox(height: Spacing.lg),
 
-          // Game Grid / List / Empty State
+          // Grade limpa 2:3 / Lista / Estado vazio
           GameGrid(
             games: filtered,
             selectedGameId: selectedGame?.id,

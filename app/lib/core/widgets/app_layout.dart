@@ -8,9 +8,8 @@ import '../profile/player_profile.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
 import 'brand_mark.dart';
-import 'status_badge.dart';
 
-enum AppSection { library, engines, profile, settings }
+enum AppSection { home, library, engines, profile, settings }
 
 class AppLayout extends StatefulWidget {
   final AppSection activeSection;
@@ -27,6 +26,7 @@ class AppLayout extends StatefulWidget {
   final String footerL1R1Label;
   final String? footerYLabel;
   final Color? ambientColor;
+  final String? ambientCoverPath;
   final VoidCallback? onToggleFullscreen;
   final VoidCallback? onOpenRetroAchievements;
   final bool quickMenuOpen;
@@ -49,6 +49,7 @@ class AppLayout extends StatefulWidget {
     this.footerL1R1Label = 'Alternar categoria',
     this.footerYLabel = 'Opções',
     this.ambientColor,
+    this.ambientCoverPath,
     this.onToggleFullscreen,
     this.onOpenRetroAchievements,
     this.quickMenuOpen = false,
@@ -91,8 +92,7 @@ class _AppLayoutState extends State<AppLayout> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Fundo neutro e quente (Console Archive). O antigo glow radial
-          // colorido foi removido; a cor do console aparece só em detalhes.
+          // Fundo neutro quente com arte sutil do jogo em foco (leve, sem blur pesado).
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -102,11 +102,41 @@ class _AppLayoutState extends State<AppLayout> {
               ),
             ),
           ),
+          if (!kIsWeb &&
+              widget.ambientCoverPath != null &&
+              File(widget.ambientCoverPath!).existsSync())
+            Positioned.fill(
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 280),
+                opacity: 0.14,
+                child: Image.file(
+                  File(widget.ambientCoverPath!),
+                  fit: BoxFit.cover,
+                  alignment: Alignment.topCenter,
+                ),
+              ),
+            ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0.0, 0.45, 1.0],
+                  colors: [
+                    AppColors.bg.withValues(alpha: 0.55),
+                    AppColors.bg.withValues(alpha: 0.88),
+                    AppColors.bg,
+                  ],
+                ),
+              ),
+            ),
+          ),
 
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Steam Big Picture Header
+              // Header minimalista
               _BigPictureHeader(
                 activeSection: widget.activeSection,
                 onSelectSection: widget.onSelectSection,
@@ -124,7 +154,21 @@ class _AppLayoutState extends State<AppLayout> {
                 onOpenRetroAchievements: widget.onOpenRetroAchievements,
               ),
 
-              Expanded(child: widget.child),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: Motion.medium,
+                  switchInCurve: Motion.standard,
+                  switchOutCurve: Motion.standard,
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: child,
+                  ),
+                  child: KeyedSubtree(
+                    key: ValueKey<AppSection>(widget.activeSection),
+                    child: widget.child,
+                  ),
+                ),
+              ),
             ],
           ),
 
@@ -196,11 +240,11 @@ class _BigPictureHeader extends StatelessWidget {
     final dense = width < 1240;
 
     return Container(
-      height: 70,
+      height: 60,
       padding: const EdgeInsets.symmetric(horizontal: Spacing.xl),
-      decoration: const BoxDecoration(
-        color: AppColors.bg,
-        border: Border(
+      decoration: BoxDecoration(
+        color: AppColors.bg.withValues(alpha: 0.78),
+        border: const Border(
           bottom: BorderSide(color: AppColors.borderSubtle),
         ),
       ),
@@ -208,13 +252,19 @@ class _BigPictureHeader extends StatelessWidget {
         children: [
           _MenuButton(onTap: onToggleQuickMenu, compact: compact),
 
-          const SizedBox(width: Spacing.lg),
-          Container(width: 1, height: 22, color: AppColors.borderSubtle),
-          const SizedBox(width: Spacing.lg),
+          const SizedBox(width: Spacing.md),
 
-          // Big Picture Section Pills
+          // Seções com nomes curtos e limpos
           _HeaderNavPill(
-            icon: Icons.sports_esports_rounded,
+            icon: Icons.home_rounded,
+            label: 'Início',
+            selected: activeSection == AppSection.home,
+            showLabel: !dense,
+            onTap: () => onSelectSection(AppSection.home),
+          ),
+          const SizedBox(width: Spacing.xs),
+          _HeaderNavPill(
+            icon: Icons.grid_view_rounded,
             label: 'Biblioteca',
             selected: activeSection == AppSection.library,
             showLabel: !dense,
@@ -237,59 +287,35 @@ class _BigPictureHeader extends StatelessWidget {
             onTap: () => onSelectSection(AppSection.settings),
           ),
 
-          const SizedBox(width: Spacing.lg),
+          const Spacer(),
 
-          // Search + Add Game
+          // Busca compacta + Adicionar
           if (showSearch) ...[
             SizedBox(
-              width: dense ? 300 : 360,
+              width: dense ? 200 : 250,
               child: _SearchField(
                 controller: searchController,
                 onChanged: onSearchChanged,
               ),
             ),
-            const SizedBox(width: Spacing.sm),
-            FocusableButton(
+            const SizedBox(width: Spacing.xs),
+            _IconSquareButton(
+              tooltip: 'Adicionar jogo',
+              icon: Icons.add_rounded,
               onPressed: onAddGame,
-              backgroundColor: AppColors.accent,
-              borderColor: AppColors.accent,
-              foregroundColor: AppColors.onAccent,
-              borderRadius: Radii.sm,
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.add_rounded, size: 16, color: AppColors.onAccent),
-                  if (!compact) ...[
-                    const SizedBox(width: 5),
-                    const Text(
-                      'Adicionar',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.onAccent,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
             ),
             if (showViewToggle) ...[
               const SizedBox(width: Spacing.xs),
               _IconSquareButton(
-                tooltip: isGridView ? 'Modo Lista' : 'Modo Grade',
+                tooltip: isGridView ? 'Lista' : 'Grade',
                 icon: isGridView
                     ? Icons.grid_view_rounded
                     : Icons.view_list_rounded,
                 onPressed: onToggleViewMode,
               ),
             ],
-          ] else
-            const Spacer(),
-
-          // Empurra o cluster de status/perfil para a direita.
-          const Spacer(),
-          const SizedBox(width: Spacing.md),
+            const SizedBox(width: Spacing.sm),
+          ],
 
           // Status Icons (Controller, Fullscreen, Clock)
           _ControllerChip(connected: controllerConnected),
@@ -315,7 +341,7 @@ class _BigPictureHeader extends StatelessWidget {
             ),
           ),
 
-          // Profile + Real XP Pill
+          // Avatar limpo de Perfil (sem texto longo)
           ListenableBuilder(
             listenable: PlayerProfileStore.instance,
             builder: (context, _) {
@@ -327,112 +353,41 @@ class _BigPictureHeader extends StatelessWidget {
               final hasLocalAvatar = !kIsWeb &&
                   profile.avatarPath != null &&
                   File(profile.avatarPath!).existsSync();
-              return InkWell(
-                borderRadius: Radii.pillAll,
-                onTap: () => onSelectSection(AppSection.profile),
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(5, 3, 11, 3),
-                  decoration: BoxDecoration(
-                    color: activeSection == AppSection.profile
-                        ? AppColors.accentSoft
-                        : AppColors.surface,
-                    borderRadius: Radii.pillAll,
-                    border: Border.all(
-                      color: activeSection == AppSection.profile
-                          ? AppColors.accent
-                          : (profile.raConnected
-                              ? AppColors.warning.withValues(alpha: 0.45)
-                              : AppColors.border),
+              return Tooltip(
+                message: '${profile.displayName} • Nível ${lp.level}',
+                child: InkWell(
+                  borderRadius: Radii.smAll,
+                  onTap: () => onSelectSection(AppSection.profile),
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.accentSoft,
+                      borderRadius: Radii.smAll,
+                      border: Border.all(
+                        color: activeSection == AppSection.profile
+                            ? AppColors.accent
+                            : AppColors.border,
+                        width: activeSection == AppSection.profile ? 1.8 : 1,
+                      ),
                     ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 27,
-                        height: 27,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: AppColors.accentSoft,
-                          border: Border.all(
-                            color: AppColors.accent.withValues(alpha: 0.55),
+                    clipBehavior: Clip.antiAlias,
+                    child: hasLocalAvatar
+                        ? Image.file(
+                            File(profile.avatarPath!),
+                            width: 32,
+                            height: 32,
+                            fit: BoxFit.cover,
+                          )
+                        : Text(
+                            initial,
+                            style: AppTypography.h3.copyWith(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.accent,
+                            ),
                           ),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: hasLocalAvatar
-                            ? Image.file(
-                                File(profile.avatarPath!),
-                                width: 27,
-                                height: 27,
-                                fit: BoxFit.cover,
-                              )
-                            : Text(
-                                initial,
-                                style: AppTypography.h3.copyWith(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.accent,
-                                ),
-                              ),
-                      ),
-                      const SizedBox(width: Spacing.sm),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                profile.displayName,
-                                style: AppTypography.title.copyWith(
-                                  fontSize: 11.5,
-                                  color: AppColors.text,
-                                ),
-                              ),
-                              if (profile.raConnected) ...[
-                                const SizedBox(width: Spacing.xs),
-                                const Icon(
-                                  Icons.emoji_events,
-                                  size: 11,
-                                  color: AppColors.warning,
-                                ),
-                              ],
-                            ],
-                          ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'NV ${lp.level}',
-                                style: AppTypography.mono.copyWith(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.6,
-                                  color: AppColors.accent,
-                                ),
-                              ),
-                              const SizedBox(width: Spacing.sm),
-                              SizedBox(
-                                width: 42,
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(2),
-                                  child: LinearProgressIndicator(
-                                    value: lp.fraction,
-                                    minHeight: 3,
-                                    backgroundColor: AppColors.border,
-                                    valueColor: const AlwaysStoppedAnimation<Color>(
-                                      AppColors.accent,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ],
                   ),
                 ),
               );
@@ -800,13 +755,19 @@ class _BigPictureQuickMenu extends StatelessWidget {
           onTap: onClose,
           child: Container(color: AppColors.bg.withValues(alpha: 0.72)),
         ),
-        Positioned(
-          top: 0,
-          bottom: 0,
-          left: 0,
-          width: 316,
+        TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: -280, end: 0),
+          duration: Motion.medium,
+          curve: Motion.standard,
+          builder: (context, offset, child) => Positioned(
+            top: 0,
+            bottom: 0,
+            left: offset,
+            width: 280,
+            child: child!,
+          ),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(24, 26, 24, 20),
+            padding: const EdgeInsets.fromLTRB(22, 26, 22, 20),
             decoration: const BoxDecoration(
               color: AppColors.sidebar,
               border: Border(
@@ -818,61 +779,57 @@ class _BigPictureQuickMenu extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const BrandLockup(
-                  markSize: 36,
-                  tagline: 'Big Picture Mode',
+                  markSize: 32,
+                  tagline: 'Console Archive',
                 ),
                 const SizedBox(height: Spacing.xl),
-                const _MenuSectionLabel('NAVEGAR'),
-                const SizedBox(height: Spacing.sm),
                 _QuickMenuItem(
-                  icon: Icons.sports_esports_rounded,
+                  icon: Icons.home_rounded,
+                  label: 'Início',
+                  selected: activeSection == AppSection.home,
+                  onTap: () => onSelectSection(AppSection.home),
+                ),
+                _QuickMenuItem(
+                  icon: Icons.grid_view_rounded,
                   label: 'Biblioteca',
                   selected: activeSection == AppSection.library,
                   onTap: () => onSelectSection(AppSection.library),
                 ),
                 _QuickMenuItem(
-                  icon: Icons.add_circle_outline_rounded,
-                  label: 'Adicionar Jogos',
-                  onTap: onAddGame,
-                ),
-                _QuickMenuItem(
                   icon: Icons.layers_rounded,
-                  label: 'Motores & Cores',
+                  label: 'Motores',
                   selected: activeSection == AppSection.engines,
                   onTap: () => onSelectSection(AppSection.engines),
                 ),
                 _QuickMenuItem(
                   icon: Icons.person_outline_rounded,
-                  label: 'Perfil, Foto & Conquistas',
+                  label: 'Perfil',
                   selected: activeSection == AppSection.profile,
                   onTap: () => onSelectSection(AppSection.profile),
                 ),
                 _QuickMenuItem(
-                  icon: Icons.emoji_events_outlined,
-                  label: 'RetroAchievements & XP',
-                  onTap: onOpenRetroAchievements,
+                  icon: Icons.add_circle_outline_rounded,
+                  label: 'Adicionar',
+                  onTap: onAddGame,
                 ),
                 _QuickMenuItem(
                   icon: Icons.settings_rounded,
-                  label: 'Ajustes & Controles',
+                  label: 'Ajustes',
                   selected: activeSection == AppSection.settings,
                   onTap: () => onSelectSection(AppSection.settings),
                 ),
-                const SizedBox(height: Spacing.lg),
-                const _MenuSectionLabel('SISTEMA'),
-                const SizedBox(height: Spacing.sm),
+                const Spacer(),
+                const Divider(color: AppColors.borderSubtle),
+                const SizedBox(height: Spacing.xs),
                 _QuickMenuItem(
                   icon: Icons.fullscreen_rounded,
-                  label: 'Alternar Tela Cheia',
+                  label: 'Tela cheia',
                   hint: 'F11',
                   onTap: onToggleFullscreen,
                 ),
-                const Spacer(),
-                const Divider(color: AppColors.borderSubtle),
-                const SizedBox(height: Spacing.sm),
                 _QuickMenuItem(
                   icon: Icons.power_settings_new_rounded,
-                  label: 'Sair do Universal Emu',
+                  label: 'Sair',
                   danger: true,
                   onTap: () => exit(0),
                 ),

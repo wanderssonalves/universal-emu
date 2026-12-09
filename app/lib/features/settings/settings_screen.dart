@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/bridge/native_bridge.dart';
@@ -67,6 +69,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _globalFilter = 'crisp';
   bool _showBezel = true;
   bool _backingUpSaves = false;
+  double _masterVolume = 1.0;
+  double _fastForwardSpeed = 2.0;
+  int _audioLatencyMs = 64;
+  int _audioSampleRate = 48000;
+  bool _vsyncEnabled = true;
+  bool _rewindEnabled = false;
+  bool _hardwareAccel = true;
+  String _logLevel = 'info';
   final TextEditingController _raUserCtrl = TextEditingController();
   final TextEditingController _raPassCtrl = TextEditingController();
   final TextEditingController _displayNameCtrl = TextEditingController();
@@ -171,6 +181,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _globalAspect = globalAspect;
           _globalFilter = globalFilter;
           _showBezel = showBezel;
+          _masterVolume = ((map['masterVolume'] as num?)?.toDouble() ?? 1.0)
+              .clamp(0.0, 1.0);
+          _fastForwardSpeed =
+              ((map['fastForwardSpeed'] as num?)?.toDouble() ?? 2.0)
+                  .clamp(1.5, 8.0);
+          _audioLatencyMs = (map['audioLatencyMs'] as int?) ?? 64;
+          _audioSampleRate = (map['audioSampleRate'] as int?) ?? 48000;
+          _vsyncEnabled = (map['vsyncEnabled'] as bool?) ?? true;
+          _rewindEnabled = (map['rewindEnabled'] as bool?) ?? false;
+          _hardwareAccel = (map['hardwareAccel'] as bool?) ?? true;
+          _logLevel = (map['logLevel'] as String?) ?? 'info';
         });
         widget.onStandaloneChanged?.call(Map<String, String>.from(_standaloneExes));
       }
@@ -188,6 +209,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'globalAspect': _globalAspect,
       'globalFilter': _globalFilter,
       'showBezel': _showBezel,
+      'masterVolume': _masterVolume,
+      'fastForwardSpeed': _fastForwardSpeed,
+      'audioLatencyMs': _audioLatencyMs,
+      'audioSampleRate': _audioSampleRate,
+      'vsyncEnabled': _vsyncEnabled,
+      'rewindEnabled': _rewindEnabled,
+      'hardwareAccel': _hardwareAccel,
+      'logLevel': _logLevel,
     });
     await NativeBridge.instance.saveSettingsJson(json);
     widget.onStandaloneChanged?.call(Map<String, String>.from(_standaloneExes));
@@ -397,7 +426,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             0 => _buildGeneralTab(),
             1 => _buildFoldersAndBiosTab(),
             2 => _buildControlsTab(),
-            _ => _buildRetroAchievementsTab(),
+            3 => _buildRetroAchievementsTab(),
+            _ => _buildTechnicalTab(),
           },
         ),
       ],
@@ -1103,6 +1133,349 @@ class _SettingsScreenState extends State<SettingsScreen> {
       },
     );
   }
+
+  Future<void> _clearCoverCache() async {
+    if (kIsWeb) return;
+    var removed = 0;
+    try {
+      final dir = Directory(NativeBridge.instance.coversDir);
+      if (dir.existsSync()) {
+        for (final entity in dir.listSync(recursive: true)) {
+          if (entity is File && entity.path.toLowerCase().endsWith('.png')) {
+            entity.deleteSync();
+            removed++;
+          }
+        }
+      }
+    } catch (_) {}
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Cache de capas limpo ($removed arquivos removidos).'),
+        ),
+      );
+    }
+  }
+
+  Widget _buildTechnicalTab() {
+    final paths = <(String, String)>[
+      ('Raiz de Dados', NativeBridge.instance.dataRootDir),
+      ('Motores (Cores)', NativeBridge.instance.coresDir),
+      ('BIOS / Firmware', NativeBridge.instance.biosDir),
+      ('Saves & States', NativeBridge.instance.savesDir),
+      ('Cache de Capas', NativeBridge.instance.coversDir),
+    ];
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(
+        Spacing.xl,
+        Spacing.xs,
+        Spacing.xl,
+        Spacing.xl,
+      ),
+      children: [
+        // Vídeo & Renderização
+        Container(
+          padding: const EdgeInsets.all(Spacing.lg),
+          decoration: AppTheme.cardDecoration(radius: Radii.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.display_settings_outlined,
+                      size: 18, color: AppColors.accent),
+                  const SizedBox(width: Spacing.sm),
+                  Text('Vídeo & Renderização', style: AppTypography.h3),
+                ],
+              ),
+              const SizedBox(height: Spacing.md),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Proporção de Tela Padrão'),
+                trailing: DropdownButton<String>(
+                  value: _globalAspect,
+                  dropdownColor: AppColors.surfaceAlt,
+                  items: const [
+                    DropdownMenuItem(value: 'original', child: Text('Original (4:3)')),
+                    DropdownMenuItem(value: 'widescreen', child: Text('Widescreen (16:9)')),
+                    DropdownMenuItem(value: 'pixel', child: Text('Pixel Perfect')),
+                  ],
+                  onChanged: (v) async {
+                    if (v == null) return;
+                    setState(() => _globalAspect = v);
+                    await _saveSettings();
+                  },
+                ),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Shader / Filtro de Imagem'),
+                trailing: DropdownButton<String>(
+                  value: _globalFilter,
+                  dropdownColor: AppColors.surfaceAlt,
+                  items: const [
+                    DropdownMenuItem(value: 'crisp', child: Text('Nítido (Nearest)')),
+                    DropdownMenuItem(value: 'crt', child: Text('CRT Scanlines')),
+                    DropdownMenuItem(value: 'lcd', child: Text('LCD Grid')),
+                  ],
+                  onChanged: (v) async {
+                    if (v == null) return;
+                    setState(() => _globalFilter = v);
+                    await _saveSettings();
+                  },
+                ),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('V-Sync (Sincronização Vertical)'),
+                subtitle: Text(
+                  'Sincroniza quadros a 60 Hz para evitar tearing.',
+                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                ),
+                value: _vsyncEnabled,
+                onChanged: (v) async {
+                  setState(() => _vsyncEnabled = v);
+                  await _saveSettings();
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Aceleração de Hardware (OpenGL HW Render)'),
+                subtitle: Text(
+                  'Habilita contexto OpenGL offscreen para cores 3D (N64, Wii U, PS3, Vita).',
+                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                ),
+                value: _hardwareAccel,
+                onChanged: (v) async {
+                  setState(() => _hardwareAccel = v);
+                  await _saveSettings();
+                },
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Velocidade Fast-Forward: ${_fastForwardSpeed.toStringAsFixed(1)}x',
+                      style: AppTypography.body.copyWith(fontSize: 13),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 240,
+                    child: Slider(
+                      value: _fastForwardSpeed,
+                      min: 1.5,
+                      max: 8.0,
+                      divisions: 13,
+                      activeColor: AppColors.accent,
+                      onChanged: (v) => setState(() => _fastForwardSpeed = v),
+                      onChangeEnd: (_) => _saveSettings(),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: Spacing.lg),
+
+        // Áudio
+        Container(
+          padding: const EdgeInsets.all(Spacing.lg),
+          decoration: AppTheme.cardDecoration(radius: Radii.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.graphic_eq, size: 18, color: AppColors.accent),
+                  const SizedBox(width: Spacing.sm),
+                  Text('Áudio', style: AppTypography.h3),
+                ],
+              ),
+              const SizedBox(height: Spacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Volume Master: ${(_masterVolume * 100).round()}%',
+                      style: AppTypography.body.copyWith(fontSize: 13),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 240,
+                    child: Slider(
+                      value: _masterVolume,
+                      min: 0.0,
+                      max: 1.0,
+                      divisions: 20,
+                      activeColor: AppColors.accent,
+                      onChanged: (v) {
+                        setState(() => _masterVolume = v);
+                        NativeBridge.instance.setVolume(v);
+                      },
+                      onChangeEnd: (_) => _saveSettings(),
+                    ),
+                  ),
+                ],
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Latência do Buffer de Áudio'),
+                trailing: DropdownButton<int>(
+                  value: _audioLatencyMs,
+                  dropdownColor: AppColors.surfaceAlt,
+                  items: const [
+                    DropdownMenuItem(value: 32, child: Text('Baixa (32 ms)')),
+                    DropdownMenuItem(value: 64, child: Text('Padrão (64 ms)')),
+                    DropdownMenuItem(value: 128, child: Text('Segura (128 ms)')),
+                  ],
+                  onChanged: (v) async {
+                    if (v == null) return;
+                    setState(() => _audioLatencyMs = v);
+                    await _saveSettings();
+                  },
+                ),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Taxa de Amostragem'),
+                trailing: DropdownButton<int>(
+                  value: _audioSampleRate,
+                  dropdownColor: AppColors.surfaceAlt,
+                  items: const [
+                    DropdownMenuItem(value: 44100, child: Text('44.100 Hz')),
+                    DropdownMenuItem(value: 48000, child: Text('48.000 Hz')),
+                  ],
+                  onChanged: (v) async {
+                    if (v == null) return;
+                    setState(() => _audioSampleRate = v);
+                    await _saveSettings();
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: Spacing.lg),
+
+        // Emulação, Logs & Diretórios Técnicos
+        Container(
+          padding: const EdgeInsets.all(Spacing.lg),
+          decoration: AppTheme.cardDecoration(radius: Radii.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.terminal, size: 18, color: AppColors.accent),
+                  const SizedBox(width: Spacing.sm),
+                  Text('Sistema, Diagnóstico & Caminhos', style: AppTypography.h3),
+                  const Spacer(),
+                  StatusBadge(
+                    label: NativeBridge.instance.isAvailable
+                        ? 'bridge.dll OK'
+                        : 'Bridge indisponível',
+                    variant: NativeBridge.instance.isAvailable
+                        ? BadgeVariant.success
+                        : BadgeVariant.danger,
+                  ),
+                ],
+              ),
+              const SizedBox(height: Spacing.sm),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Rebobinar (Rewind) em memória'),
+                subtitle: Text(
+                  'Permite voltar alguns segundos durante o jogo (consome RAM extra).',
+                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                ),
+                value: _rewindEnabled,
+                onChanged: (v) async {
+                  setState(() => _rewindEnabled = v);
+                  await _saveSettings();
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Nível de Log do Motor'),
+                trailing: DropdownButton<String>(
+                  value: _logLevel,
+                  dropdownColor: AppColors.surfaceAlt,
+                  items: const [
+                    DropdownMenuItem(value: 'error', child: Text('Apenas Erros')),
+                    DropdownMenuItem(value: 'warn', child: Text('Avisos')),
+                    DropdownMenuItem(value: 'info', child: Text('Info (Padrão)')),
+                    DropdownMenuItem(value: 'debug', child: Text('Debug Verboso')),
+                  ],
+                  onChanged: (v) async {
+                    if (v == null) return;
+                    setState(() => _logLevel = v);
+                    await _saveSettings();
+                  },
+                ),
+              ),
+              const Divider(height: 24, color: AppColors.borderSubtle),
+              for (final p in paths) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 130,
+                        child: Text(
+                          p.$1,
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.textMuted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          p.$2,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.mono.copyWith(fontSize: 11.5),
+                        ),
+                      ),
+                      const SizedBox(width: Spacing.sm),
+                      TextButton.icon(
+                        onPressed: () =>
+                            NativeBridge.instance.openFolderInExplorer(p.$2),
+                        icon: const Icon(Icons.folder_open, size: 15),
+                        label: const Text('Abrir'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: Spacing.md),
+              Wrap(
+                spacing: Spacing.md,
+                runSpacing: Spacing.sm,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _clearCoverCache,
+                    icon: const Icon(Icons.cleaning_services_outlined, size: 16),
+                    label: const Text('Limpar Cache de Capas'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _backingUpSaves ? null : _backupSavesZip,
+                    icon: const Icon(Icons.archive_outlined, size: 16),
+                    label: Text(
+                      _backingUpSaves ? 'Gerando .zip...' : 'Backup de Saves (.zip)',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class SettingsTabs extends StatelessWidget {
@@ -1122,6 +1495,7 @@ class SettingsTabs extends StatelessWidget {
       (Icons.folder_copy_outlined, 'Pastas & BIOS'),
       (Icons.sports_esports_outlined, 'Controles'),
       (Icons.emoji_events_outlined, 'RetroAchievements & XP'),
+      (Icons.memory_rounded, 'Técnico'),
     ];
 
     return Row(

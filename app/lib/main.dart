@@ -11,6 +11,7 @@ import 'core/theme/console_branding.dart';
 import 'core/widgets/app_layout.dart';
 import 'features/cores/cores_screen.dart';
 import 'features/library/library_screen.dart';
+import 'features/profile/profile_screen.dart';
 import 'features/settings/settings_screen.dart';
 
 void main() {
@@ -590,8 +591,8 @@ class _HomeShellState extends State<HomeShell> {
       final next = (safeIdx + delta) % list.length;
       setState(() => _selectedCategory = list[next < 0 ? list.length - 1 : next]);
     } else if (_section == AppSection.settings) {
-      setState(() => _settingsTab = (_settingsTab + delta) % 4);
-      if (_settingsTab < 0) setState(() => _settingsTab = 3);
+      setState(() => _settingsTab = (_settingsTab + delta) % 5);
+      if (_settingsTab < 0) setState(() => _settingsTab = 4);
     }
   }
 
@@ -601,6 +602,7 @@ class _HomeShellState extends State<HomeShell> {
         switch (_section) {
       AppSection.library => ('Alternar categoria', 'Opções', true, true),
       AppSection.engines => ('Navegar sistemas', null, true, false),
+      AppSection.profile => ('Alternar seção', null, false, false),
       AppSection.settings => ('Alternar aba', 'Restaurar Padrão', false, false),
     };
 
@@ -667,6 +669,16 @@ class _HomeShellState extends State<HomeShell> {
                 searchQuery: _searchQuery,
                 onInstallOrUpdate: _installOrUpdateCore,
                 onRemove: _removeCore,
+              ),
+            AppSection.profile => ProfileScreen(
+                totalGames: _games.where((g) => g.romPath != null).length,
+                totalPlaySeconds: _games
+                    .where((g) => g.romPath != null)
+                    .fold<int>(0, (sum, g) => sum + g.playSeconds),
+                onOpenRetroSettings: () => setState(() {
+                  _section = AppSection.settings;
+                  _settingsTab = 3;
+                }),
               ),
             AppSection.settings => SettingsScreen(
                 selectedTab: _settingsTab,

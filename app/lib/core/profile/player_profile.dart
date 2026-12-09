@@ -1,8 +1,51 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
 import '../bridge/native_bridge.dart';
+
+class UnlockedAchievementRecord {
+  final int id;
+  final String title;
+  final String description;
+  final int points;
+  final bool hardcore;
+  final String gameTitle;
+  final DateTime unlockedAt;
+
+  const UnlockedAchievementRecord({
+    required this.id,
+    required this.title,
+    this.description = '',
+    required this.points,
+    required this.hardcore,
+    this.gameTitle = '',
+    required this.unlockedAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'description': description,
+        'points': points,
+        'hardcore': hardcore,
+        'gameTitle': gameTitle,
+        'unlockedAt': unlockedAt.toIso8601String(),
+      };
+
+  factory UnlockedAchievementRecord.fromJson(Map<String, dynamic> m) =>
+      UnlockedAchievementRecord(
+        id: (m['id'] as int?) ?? 0,
+        title: (m['title'] as String?) ?? '',
+        description: (m['description'] as String?) ?? '',
+        points: (m['points'] as int?) ?? 0,
+        hardcore: (m['hardcore'] as bool?) ?? false,
+        gameTitle: (m['gameTitle'] as String?) ?? '',
+        unlockedAt: DateTime.tryParse((m['unlockedAt'] as String?) ?? '') ??
+            DateTime.now(),
+      );
+}
 
 class XpLogEntry {
   final String title;
@@ -55,11 +98,15 @@ class PlayerProfileStore extends ChangeNotifier {
   static final PlayerProfileStore instance = PlayerProfileStore._();
 
   String displayName = 'Wandersson';
+  String bio = 'Colecionador Retrô';
+  String favoriteSystem = 'Game Boy Advance';
+  String? avatarPath;
   int totalXp = 0;
   int pendingPlaySeconds = 0;
 
   String? raUsername;
   String? raToken;
+  String? raAvatarUrl;
   int raScore = 0;
   int raScoreCasual = 0;
   bool raHardcore = true;
@@ -70,6 +117,8 @@ class PlayerProfileStore extends ChangeNotifier {
   final Set<int> unlockedRaIds = <int>{};
   final Set<String> unlockedMilestones = <String>{};
   final List<XpLogEntry> recentLog = <XpLogEntry>[];
+  final List<UnlockedAchievementRecord> unlockedAchievements =
+      <UnlockedAchievementRecord>[];
 
   static LevelProgress computeLevel(int xp) {
     var level = 1;
@@ -97,10 +146,14 @@ class PlayerProfileStore extends ChangeNotifier {
       if (raw != null && raw.isNotEmpty) {
         final m = jsonDecode(raw) as Map<String, dynamic>;
         displayName = (m['displayName'] as String?) ?? 'Wandersson';
+        bio = (m['bio'] as String?) ?? 'Colecionador Retrô';
+        favoriteSystem = (m['favoriteSystem'] as String?) ?? 'Game Boy Advance';
+        avatarPath = m['avatarPath'] as String?;
         totalXp = (m['totalXp'] as int?) ?? 0;
         pendingPlaySeconds = (m['pendingPlaySeconds'] as int?) ?? 0;
         raUsername = m['raUsername'] as String?;
         raToken = m['raToken'] as String?;
+        raAvatarUrl = m['raAvatarUrl'] as String?;
         raScore = (m['raScore'] as int?) ?? 0;
         raScoreCasual = (m['raScoreCasual'] as int?) ?? 0;
         raHardcore = (m['raHardcore'] as bool?) ?? true;
@@ -118,6 +171,11 @@ class PlayerProfileStore extends ChangeNotifier {
           ..addAll(((m['recentLog'] as List<dynamic>?) ?? const [])
               .whereType<Map<String, dynamic>>()
               .map(XpLogEntry.fromJson));
+        unlockedAchievements
+          ..clear()
+          ..addAll(((m['unlockedAchievements'] as List<dynamic>?) ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(UnlockedAchievementRecord.fromJson));
       }
     } catch (_) {}
 
@@ -192,10 +250,49 @@ class PlayerProfileStore extends ChangeNotifier {
     }
     raScore = (user['score'] as int?) ?? raScore;
     raScoreCasual = (user['scoreCasual'] as int?) ?? raScoreCasual;
+    final avatar = user['avatarUrl'] as String?;
+    if (avatar != null && avatar.isNotEmpty) {
+      raAvatarUrl = avatar;
+    }
     if (displayName == 'Wandersson' &&
         (user['displayName'] as String?)?.isNotEmpty == true) {
       displayName = user['displayName'] as String;
     }
+  }
+
+  Future<void> setAvatarPath(String? path) async {
+    if (path != null && path.isNotEmpty && !kIsWeb) {
+      try {
+        final ext = path.contains('.') ? path.substring(path.lastIndexOf('.')) : '.png';
+        final dest = '${NativeBridge.instance.dataRootDir}${Platform.pathSeparator}avatar$ext';
+        await File(path).copy(dest);
+        avatarPath = dest;
+      } catch (_) {
+        avatarPath = path;
+      }
+    } else {
+      avatarPath = null;
+    }
+    await save();
+    notifyListeners();
+  }
+
+  Future<void> updateProfileDetails({
+    String? name,
+    String? newBio,
+    String? newFavoriteSystem,
+  }) async {
+    if (name != null && name.trim().isNotEmpty) {
+      displayName = name.trim();
+    }
+    if (newBio != null) {
+      bio = newBio.trim().isEmpty ? 'Colecionador Retrô' : newBio.trim();
+    }
+    if (newFavoriteSystem != null && newFavoriteSystem.trim().isNotEmpty) {
+      favoriteSystem = newFavoriteSystem.trim();
+    }
+    await save();
+    notifyListeners();
   }
 
   Future<void> setHardcore(bool enabled) async {
@@ -247,6 +344,8 @@ class PlayerProfileStore extends ChangeNotifier {
   Future<int> awardRetroAchievement({
     required int achievementId,
     required String title,
+    String description = '',
+    String gameTitle = '',
     required int points,
     required bool hardcore,
   }) async {
@@ -256,6 +355,18 @@ class PlayerProfileStore extends ChangeNotifier {
     if (achievementId > 0) {
       unlockedRaIds.add(achievementId);
     }
+    unlockedAchievements.insert(
+      0,
+      UnlockedAchievementRecord(
+        id: achievementId,
+        title: title,
+        description: description,
+        points: points,
+        hardcore: hardcore,
+        gameTitle: gameTitle,
+        unlockedAt: DateTime.now(),
+      ),
+    );
     final base = points <= 0 ? 10 : points * 10;
     final xp = hardcore ? (base * 3) ~/ 2 : base;
     _addXp(
@@ -322,16 +433,22 @@ class PlayerProfileStore extends ChangeNotifier {
   Future<void> save() async {
     final data = <String, dynamic>{
       'displayName': displayName,
+      'bio': bio,
+      'favoriteSystem': favoriteSystem,
+      'avatarPath': avatarPath,
       'totalXp': totalXp,
       'pendingPlaySeconds': pendingPlaySeconds,
       'raUsername': raUsername,
       'raToken': raToken,
+      'raAvatarUrl': raAvatarUrl,
       'raScore': raScore,
       'raScoreCasual': raScoreCasual,
       'raHardcore': raHardcore,
       'unlockedRaIds': unlockedRaIds.toList(),
       'unlockedMilestones': unlockedMilestones.toList(),
       'recentLog': recentLog.map((e) => e.toJson()).toList(),
+      'unlockedAchievements':
+          unlockedAchievements.map((e) => e.toJson()).toList(),
     };
     await NativeBridge.instance.saveProfileJson(jsonEncode(data));
   }

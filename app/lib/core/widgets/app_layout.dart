@@ -1,6 +1,7 @@
 ﻿import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../profile/player_profile.dart';
@@ -9,7 +10,7 @@ import '../theme/tokens.dart';
 import 'brand_mark.dart';
 import 'status_badge.dart';
 
-enum AppSection { library, engines, settings }
+enum AppSection { library, engines, profile, settings }
 
 class AppLayout extends StatefulWidget {
   final AppSection activeSection;
@@ -329,22 +330,25 @@ class _BigPictureHeader extends StatelessWidget {
               final initial = profile.displayName.trim().isEmpty
                   ? '?'
                   : profile.displayName.trim()[0].toUpperCase();
+              final hasLocalAvatar = !kIsWeb &&
+                  profile.avatarPath != null &&
+                  File(profile.avatarPath!).existsSync();
               return InkWell(
                 borderRadius: Radii.pillAll,
-                onTap: () => _showProfileDialog(
-                  context,
-                  profile,
-                  onOpenRetroAchievements: onOpenRetroAchievements,
-                ),
+                onTap: () => onSelectSection(AppSection.profile),
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(5, 3, 11, 3),
                   decoration: BoxDecoration(
-                    color: AppColors.surface,
+                    color: activeSection == AppSection.profile
+                        ? AppColors.accentSoft
+                        : AppColors.surface,
                     borderRadius: Radii.pillAll,
                     border: Border.all(
-                      color: profile.raConnected
-                          ? AppColors.warning.withValues(alpha: 0.45)
-                          : AppColors.border,
+                      color: activeSection == AppSection.profile
+                          ? AppColors.accent
+                          : (profile.raConnected
+                              ? AppColors.warning.withValues(alpha: 0.45)
+                              : AppColors.border),
                     ),
                   ),
                   child: Row(
@@ -361,14 +365,22 @@ class _BigPictureHeader extends StatelessWidget {
                             color: AppColors.accent.withValues(alpha: 0.55),
                           ),
                         ),
-                        child: Text(
-                          initial,
-                          style: AppTypography.h3.copyWith(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.accent,
-                          ),
-                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: hasLocalAvatar
+                            ? Image.file(
+                                File(profile.avatarPath!),
+                                width: 27,
+                                height: 27,
+                                fit: BoxFit.cover,
+                              )
+                            : Text(
+                                initial,
+                                style: AppTypography.h3.copyWith(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.accent,
+                                ),
+                              ),
                       ),
                       const SizedBox(width: Spacing.sm),
                       Column(
@@ -819,6 +831,12 @@ class _BigPictureQuickMenu extends StatelessWidget {
                   label: 'Motores & Cores',
                   selected: activeSection == AppSection.engines,
                   onTap: () => onSelectSection(AppSection.engines),
+                ),
+                _QuickMenuItem(
+                  icon: Icons.person_outline_rounded,
+                  label: 'Perfil, Foto & Conquistas',
+                  selected: activeSection == AppSection.profile,
+                  onTap: () => onSelectSection(AppSection.profile),
                 ),
                 _QuickMenuItem(
                   icon: Icons.emoji_events_outlined,

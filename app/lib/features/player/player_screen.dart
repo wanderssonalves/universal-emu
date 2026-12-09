@@ -337,6 +337,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         final xp = await PlayerProfileStore.instance.awardRetroAchievement(
           achievementId: achId,
           title: title,
+          description: desc,
+          gameTitle: widget.gameTitle,
           points: points,
           hardcore: hardcore,
         );

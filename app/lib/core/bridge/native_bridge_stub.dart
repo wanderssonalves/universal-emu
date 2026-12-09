@@ -95,4 +95,8 @@ class NativeBridge {
   Future<String?> scaffoldEmuDeckFolders() async => null;
   Future<String?> backupSavesZip() async => null;
   Future<void> openFolderInExplorer(String path) async {}
+  Future<String?> getSwitchFirmwareVersion() async => null;
+  Future<({String? version, String? error})> installSwitchFirmware(String sourcePath) async =>
+      (version: null, error: 'Indisponível na Web');
+  Future<bool> importSwitchKeyFile(String sourcePath, String targetName) async => false;
 }

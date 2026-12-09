@@ -311,19 +311,10 @@
     },
     {
       "id": "ue_switch",
-      "name": "Ryujinx (experimental)",
+      "name": "Nintendo Switch",
       "system": "Nintendo Switch",
       "backend": "libretro",
       "extensions": ["nro", "nsp", "xci", "nca"],
-      "requires_bios": true,
-      "downloads": {}
-    },
-    {
-      "id": "ryujinx",
-      "name": "Ryujinx (Launcher)",
-      "system": "Nintendo Switch",
-      "backend": "standalone",
-      "extensions": ["nsp", "xci", "nca"],
       "requires_bios": true,
       "downloads": {}
     }

@@ -1,14 +1,27 @@
 #pragma once
+#include <cstddef>
+#include <cstdint>
 #include "libretro.h"
 
-// Boundary for the in-process .NET backend. Copy paths on open.
-// Only call the frontend from the emulation thread, never a GPU/audio worker.
-extern "C" {
+struct SwitchPadInput {
+    uint16_t buttons;
+    int16_t lx;
+    int16_t ly;
+    int16_t rx;
+    int16_t ry;
+    uint8_t connected;
+    uint8_t reserved[3];
+};
+
 bool switch_open(const char* path, const char* system, const char* saves);
 bool switch_attach_gl(retro_hw_get_proc_address_t resolve);
 void switch_detach_gl();
-int switch_frame(uintptr_t framebuffer, const uint16_t* buttons,
-                  retro_audio_sample_batch_t audio);
+int switch_frame(uintptr_t fbo, const SwitchPadInput* pads, retro_audio_sample_batch_t audio);
+void switch_get_dimensions(unsigned* width, unsigned* height);
 void switch_reset();
 void switch_close();
+
+extern "C" {
+__declspec(dllexport) int ue_switch_get_firmware_version(const char* system_dir, char* out_ver, int out_cap);
+__declspec(dllexport) int ue_switch_install_firmware(const char* system_dir, const char* source_path, char* out_ver, int out_cap);
 }

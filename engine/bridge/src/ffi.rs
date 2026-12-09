@@ -380,3 +380,54 @@ pub unsafe extern "C" fn emu_ra_preview_game(
         }
     }
 }
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_switch_get_firmware_version(
+    cores_dir: *const c_char,
+    system_dir: *const c_char,
+    out_buf: *mut u8,
+    out_cap: usize,
+) -> i32 {
+    let (Some(cores), Some(sys)) = (cstr_to_string(cores_dir), cstr_to_string(system_dir)) else {
+        return -1;
+    };
+    match libretro_host::switch_firmware_op(
+        std::path::Path::new(&cores),
+        std::path::Path::new(&sys),
+        None,
+    ) {
+        Ok(ver) => write_bytes_to_buf(out_buf, out_cap, ver.as_bytes()),
+        Err(err) => {
+            let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
+            -2
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_switch_install_firmware(
+    cores_dir: *const c_char,
+    system_dir: *const c_char,
+    source_path: *const c_char,
+    out_buf: *mut u8,
+    out_cap: usize,
+) -> i32 {
+    let (Some(cores), Some(sys), Some(src)) = (
+        cstr_to_string(cores_dir),
+        cstr_to_string(system_dir),
+        cstr_to_string(source_path),
+    ) else {
+        return -1;
+    };
+    match libretro_host::switch_firmware_op(
+        std::path::Path::new(&cores),
+        std::path::Path::new(&sys),
+        Some(&src),
+    ) {
+        Ok(ver) => write_bytes_to_buf(out_buf, out_cap, ver.as_bytes()),
+        Err(err) => {
+            let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
+            -2
+        }
+    }
+}

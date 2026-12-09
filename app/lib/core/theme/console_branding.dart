@@ -265,14 +265,6 @@ class ConsoleBranding {
       secondary: Color(0xFF0EA5E9),
       glyph: ConsoleGlyph.switchSplit,
     ),
-    'ryujinx': ConsoleBrand(
-      coreId: 'ryujinx',
-      deviceCode: 'UE-NSW',
-      deviceName: 'Nintendo Switch',
-      primary: Color(0xFFE11D48),
-      secondary: Color(0xFF0EA5E9),
-      glyph: ConsoleGlyph.switchSplit,
-    ),
   };
 
   static ConsoleBrand of(String coreId) {

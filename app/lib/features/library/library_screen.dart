@@ -114,6 +114,7 @@ class GameItem {
       'cemu' => 'ue_wiiu',
       'vita3k' => 'ue_vita',
       'rpcs3' => 'ue_ps3',
+      'ryujinx' => 'ue_switch',
       _ => savedId,
     };
     final brand = ConsoleBranding.of(coreId);
@@ -123,8 +124,9 @@ class GameItem {
       title: (m['title'] as String?) ?? 'Jogo',
       system: (m['system'] as String?) ?? brand.deviceName,
       coreId: coreId,
-      coreName:
-          (m['coreName'] as String? ?? coreId).replaceFirst(' (Launcher)', ''),
+      coreName: savedId == 'ryujinx'
+          ? 'Universal Switch'
+          : (m['coreName'] as String? ?? coreId).replaceFirst(' (Launcher)', ''),
       romPath: m['romPath'] as String?,
       coverPath: m['coverPath'] as String?,
       genre: (m['genre'] as String?) ?? brand.deviceCode,

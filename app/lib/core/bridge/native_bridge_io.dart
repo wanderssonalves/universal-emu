@@ -129,6 +129,34 @@ typedef _EmuRaReadDart = int Function(Pointer<Uint8> outBuf, int outCap);
 typedef _EmuSetIntNative = Void Function(Int32 val);
 typedef _EmuSetIntDart = void Function(int val);
 
+typedef _EmuSwitchFwGetNative = Int32 Function(
+  Pointer<Utf8> coresDir,
+  Pointer<Utf8> sysDir,
+  Pointer<Uint8> outBuf,
+  IntPtr outCap,
+);
+typedef _EmuSwitchFwGetDart = int Function(
+  Pointer<Utf8> coresDir,
+  Pointer<Utf8> sysDir,
+  Pointer<Uint8> outBuf,
+  int outCap,
+);
+
+typedef _EmuSwitchFwInstallNative = Int32 Function(
+  Pointer<Utf8> coresDir,
+  Pointer<Utf8> sysDir,
+  Pointer<Utf8> srcPath,
+  Pointer<Uint8> outBuf,
+  IntPtr outCap,
+);
+typedef _EmuSwitchFwInstallDart = int Function(
+  Pointer<Utf8> coresDir,
+  Pointer<Utf8> sysDir,
+  Pointer<Utf8> srcPath,
+  Pointer<Uint8> outBuf,
+  int outCap,
+);
+
 /// Ponte FFI nativa (`dart:ffi`) para carregar `bridge.dll` (Windows) ou `libbridge.so` (Android).
 class NativeBridge {
   NativeBridge._();
@@ -314,6 +342,15 @@ class NativeBridge {
   }
 
   bool isCoreInstalled(String coreId) {
+    if (coreId == 'ue_switch') {
+      final sep = Platform.pathSeparator;
+      final dllExists = File(coreBinaryPath(coreId)).existsSync();
+      final subDir = '$coresDir${sep}ue_switch';
+      return dllExists &&
+          File('$subDir${sep}SwitchHost.dll').existsSync() &&
+          File('$subDir${sep}SwitchHost.runtimeconfig.json').existsSync() &&
+          Directory('$subDir${sep}dotnet${sep}host${sep}fxr').existsSync();
+    }
     if (File(coreBinaryPath(coreId)).existsSync()) {
       return true;
     }
@@ -933,5 +970,125 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       }
       await Process.start('explorer', [path]);
     } catch (_) {}
+  }
+
+  Future<bool> importSwitchKeyFile(String sourcePath, String targetName) async {
+    try {
+      final src = File(sourcePath);
+      if (!src.existsSync()) return false;
+      final sep = Platform.pathSeparator;
+      final destDir = Directory('$biosDir${sep}switch${sep}system');
+      if (!destDir.existsSync()) {
+        destDir.createSync(recursive: true);
+      }
+      await src.copy('${destDir.path}$sep$targetName');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<String?> getSwitchFirmwareVersion() async {
+    if (!isCoreInstalled('ue_switch')) return null;
+    final cDir = coresDir;
+    final bDir = biosDir;
+    return Isolate.run(() {
+      final lib = _openLibrary();
+      if (lib == null) return null;
+      final fn = lib.lookupFunction<_EmuSwitchFwGetNative, _EmuSwitchFwGetDart>(
+        'emu_switch_get_firmware_version',
+      );
+      const cap = 256;
+      final cPtr = cDir.toNativeUtf8();
+      final bPtr = bDir.toNativeUtf8();
+      final outBuf = calloc<Uint8>(cap);
+      try {
+        final len = fn(cPtr, bPtr, outBuf, cap);
+        if (len <= 0) return null;
+        return utf8.decode(outBuf.asTypedList(len)).trim();
+      } catch (_) {
+        return null;
+      } finally {
+        calloc.free(cPtr);
+        calloc.free(bPtr);
+        calloc.free(outBuf);
+      }
+    });
+  }
+
+  Future<({String? version, String? error})> installSwitchFirmware(
+    String sourcePath,
+  ) async {
+    if (!isCoreInstalled('ue_switch')) {
+      return (version: null, error: 'Motor do Switch não está instalado.');
+    }
+    String installSrc = sourcePath;
+    Directory? tempExtractDir;
+    try {
+      if (sourcePath.toLowerCase().endsWith('.zip') && Platform.isWindows) {
+        tempExtractDir = await Directory.systemTemp.createTemp('ue_sw_fw_');
+        final escapedZip = sourcePath.replaceAll("'", "''");
+        final escapedOut = tempExtractDir.path.replaceAll("'", "''");
+        final res = await Process.run(
+          'powershell',
+          [
+            '-NoProfile',
+            '-Command',
+            "Expand-Archive -Path '$escapedZip' -DestinationPath '$escapedOut' -Force",
+          ],
+        );
+        if (res.exitCode != 0) {
+          return (version: null, error: 'Falha ao extrair o arquivo .zip do firmware.');
+        }
+        installSrc = tempExtractDir.path;
+      }
+      final cDir = coresDir;
+      final bDir = biosDir;
+      return await Isolate.run(() {
+        final lib = _openLibrary();
+        if (lib == null) {
+          return (version: null, error: 'bridge.dll não encontrada.');
+        }
+        final fn = lib.lookupFunction<_EmuSwitchFwInstallNative,
+            _EmuSwitchFwInstallDart>('emu_switch_install_firmware');
+        const cap = 512;
+        final cPtr = cDir.toNativeUtf8();
+        final bPtr = bDir.toNativeUtf8();
+        final sPtr = installSrc.toNativeUtf8();
+        final outBuf = calloc<Uint8>(cap);
+        try {
+          final len = fn(cPtr, bPtr, sPtr, outBuf, cap);
+          if (len > 0) {
+            final ver = utf8.decode(outBuf.asTypedList(len)).trim();
+            return (version: ver.isEmpty ? 'Instalado' : ver, error: null);
+          }
+          if (len == -2) {
+            final bytes = outBuf.asTypedList(256);
+            final zeroIdx = bytes.indexOf(0);
+            final msg = utf8
+                .decode(zeroIdx >= 0 ? bytes.sublist(0, zeroIdx) : bytes)
+                .trim();
+            return (
+              version: null,
+              error: msg.isEmpty ? 'Falha ao instalar firmware.' : msg,
+            );
+          }
+          return (version: null, error: 'Erro ao instalar firmware ($len).');
+        } catch (e) {
+          return (version: null, error: e.toString());
+        } finally {
+          calloc.free(cPtr);
+          calloc.free(bPtr);
+          calloc.free(sPtr);
+          calloc.free(outBuf);
+        }
+      });
+    } finally {
+      try {
+        if (tempExtractDir != null && tempExtractDir.existsSync()) {
+          tempExtractDir.deleteSync(recursive: true);
+        }
+      } catch (_) {}
+    }
   }
 }

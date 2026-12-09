@@ -9,6 +9,8 @@ retro_input_poll_t poll{};
 retro_input_state_t input{};
 retro_hw_render_callback hw{};
 bool loaded{}, attached{};
+unsigned video_width = 1280;
+unsigned video_height = 720;
 
 void detach() {
     if (attached) switch_detach_gl();
@@ -38,10 +40,11 @@ void retro_set_audio_sample_batch(retro_audio_sample_batch_t f) { batch = f; }
 void retro_set_input_poll(retro_input_poll_t f) { poll = f; }
 void retro_set_input_state(retro_input_state_t f) { input = f; }
 void retro_get_system_info(retro_system_info* info) {
-    if (info) *info = {"Universal Emu Switch adapter", "0.1", "nsp|xci|nca|nro", true, false};
+    if (info) *info = {"Universal Emu Switch", "0.2", "nsp|xci|nca|nro", true, false};
 }
 void retro_get_system_av_info(retro_system_av_info* info) {
-    if (info) *info = {{1280,720,1280,720,16.0f/9.0f},{60.0,48000.0}};
+    switch_get_dimensions(&video_width, &video_height);
+    if (info) *info = {{video_width, video_height, video_width, video_height, 16.0f/9.0f}, {60.0, 48000.0}};
 }
 void retro_init() {}
 bool retro_load_game(const retro_game_info* game) {
@@ -60,18 +63,31 @@ bool retro_load_game(const retro_game_info* game) {
     if (!env(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw) ||
         !hw.get_proc_address || !hw.get_current_framebuffer) return false;
     loaded = switch_open(game->path, system, saves);
+    if (loaded) switch_get_dimensions(&video_width, &video_height);
     return loaded;
 }
 void retro_run() {
     if (!attached) return;
     poll();
-    uint16_t buttons[4]{};
-    for (unsigned p = 0; p < 4; ++p)
+    SwitchPadInput pads[4]{};
+    for (unsigned p = 0; p < 4; ++p) {
+        uint16_t mask = 0;
         for (unsigned i = 0; i < 16; ++i)
-            if (input(p, RETRO_DEVICE_JOYPAD, 0, i)) buttons[p] |= 1u << i;
-    const int ready = switch_frame(hw.get_current_framebuffer(), buttons, audio);
+            if (input(p, RETRO_DEVICE_JOYPAD, 0, i)) mask |= static_cast<uint16_t>(1u << i);
+        const int16_t lx = input(p, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
+        const int16_t ly = input(p, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
+        const int16_t rx = input(p, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X);
+        const int16_t ry = input(p, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y);
+        pads[p].buttons = mask;
+        pads[p].lx = lx;
+        pads[p].ly = ly;
+        pads[p].rx = rx;
+        pads[p].ry = ry;
+        pads[p].connected = (p == 0 || mask != 0 || lx != 0 || ly != 0 || rx != 0 || ry != 0) ? 1 : 0;
+    }
+    const int ready = switch_frame(hw.get_current_framebuffer(), pads, audio);
     if (ready < 0) { detach(); env(RETRO_ENVIRONMENT_SHUTDOWN, nullptr); return; }
-    video(ready ? RETRO_HW_FRAME_BUFFER_VALID : nullptr, 1280, 720, 0);
+    video(ready ? RETRO_HW_FRAME_BUFFER_VALID : nullptr, video_width, video_height, 0);
 }
 void retro_reset() { if (loaded) switch_reset(); }
 void retro_unload_game() {

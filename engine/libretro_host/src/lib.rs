@@ -11,6 +11,51 @@ pub mod winmm_pad;
 pub use session::{CoreSession, EmuCommand, HostError, SessionConfig};
 pub use video::{FrameBuffer, PixelFormat};
 
+/// Consulta ou instala o firmware do Nintendo Switch usando `ue_switch_libretro.dll`.
+pub fn switch_firmware_op(
+    cores_dir: &std::path::Path,
+    system_dir: &std::path::Path,
+    source_path: Option<&str>,
+) -> Result<String, String> {
+    use std::ffi::{c_char, c_int, CStr, CString};
+
+    let dll = cores_dir.join("ue_switch_libretro.dll");
+    if !dll.exists() {
+        return Err("ue_switch_libretro.dll nao encontrada.".to_string());
+    }
+    let sys_c = CString::new(system_dir.to_string_lossy().as_ref())
+        .map_err(|_| "Caminho system_dir invalido.".to_string())?;
+    let mut out = vec![0u8; 256];
+
+    unsafe {
+        let lib = libloading::Library::new(&dll)
+            .map_err(|e| format!("Falha ao carregar ue_switch_libretro.dll: {e}"))?;
+        let rc: c_int = if let Some(src) = source_path {
+            let src_c = CString::new(src).map_err(|_| "Caminho de origem invalido.".to_string())?;
+            let f: libloading::Symbol<
+                unsafe extern "C" fn(*const c_char, *const c_char, *mut c_char, c_int) -> c_int,
+            > = lib
+                .get(b"ue_switch_install_firmware\0")
+                .map_err(|e| format!("Simbolo ue_switch_install_firmware ausente: {e}"))?;
+            f(sys_c.as_ptr(), src_c.as_ptr(), out.as_mut_ptr() as *mut c_char, out.len() as c_int)
+        } else {
+            let f: libloading::Symbol<
+                unsafe extern "C" fn(*const c_char, *mut c_char, c_int) -> c_int,
+            > = lib
+                .get(b"ue_switch_get_firmware_version\0")
+                .map_err(|e| format!("Simbolo ue_switch_get_firmware_version ausente: {e}"))?;
+            f(sys_c.as_ptr(), out.as_mut_ptr() as *mut c_char, out.len() as c_int)
+        };
+        if rc < 0 {
+            return Err(format!("Operacao de firmware falhou (codigo {rc})."));
+        }
+        let ver = CStr::from_ptr(out.as_ptr() as *const c_char)
+            .to_string_lossy()
+            .into_owned();
+        Ok(ver)
+    }
+}
+
 #[cfg(test)]
 mod diag_tests {
     use super::*;

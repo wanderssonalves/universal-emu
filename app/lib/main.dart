@@ -78,8 +78,7 @@ class _HomeShellState extends State<HomeShell> {
     CoreItem(id: 'ue_ps3', name: 'RPCS3', system: 'PlayStation 3', extensions: ['iso', 'pkg', 'bin', 'sfo', 'sfb', 'self', 'elf'], requiresBios: true, version: 'libretro'),
     CoreItem(id: 'ue_vita', name: 'Vita3K', system: 'PlayStation Vita', extensions: ['vpk', 'zip', 'pkg', 'bin'], requiresBios: true, version: 'libretro'),
     CoreItem(id: 'ue_wiiu', name: 'Cemu', system: 'Wii U', extensions: ['wua', 'wux', 'wud', 'rpx'], requiresBios: false, version: 'libretro'),
-    CoreItem(id: 'ue_switch', name: 'Ryujinx (experimental)', system: 'Nintendo Switch', extensions: ['nro', 'nsp', 'xci', 'nca'], requiresBios: true, version: 'libretro'),
-    CoreItem(id: 'ryujinx', name: 'Ryujinx (Launcher)', system: 'Nintendo Switch', extensions: ['nsp', 'xci'], requiresBios: true, version: 'Launcher'),
+    CoreItem(id: 'ue_switch', name: 'Universal Switch', system: 'Nintendo Switch', extensions: ['nro', 'nsp', 'xci', 'nca'], requiresBios: true, version: 'libretro'),
   ];
 
   final Set<String> _readyCoreIds = <String>{};

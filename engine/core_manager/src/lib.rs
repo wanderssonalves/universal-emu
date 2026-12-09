@@ -105,7 +105,16 @@ impl CoreManager {
     }
 
     pub fn is_installed(&self, core_id: &str) -> bool {
-        self.core_binary_path(core_id).exists()
+        if !self.core_binary_path(core_id).exists() {
+            return false;
+        }
+        if core_id == "ue_switch" {
+            let dir = self.cores_dir.join("ue_switch");
+            return dir.join("SwitchHost.dll").exists()
+                && dir.join("SwitchHost.runtimeconfig.json").exists()
+                && dir.join("dotnet").join("host").join("fxr").exists();
+        }
+        true
     }
 
     /// Baixa o arquivo `.zip` do core via HTTPS (rustls) e extrai o binário `.dll`/`.so`.

@@ -126,9 +126,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
   ];
 
-  static const _standaloneSystems = <(String, String)>[
-    ('ryujinx', 'Nintendo Switch (Ryujinx)'),
-  ];
+  bool _switchDocked = true;
+  int _switchResWidth = 1280;
+  int _switchResHeight = 720;
+  bool _switchVsync = true;
+  String? _switchFwVersion;
+  bool _installingSwitchFw = false;
+  bool _hasProdKeys = false;
+  bool _hasTitleKeys = false;
+  bool _switchMotorReady = false;
 
   @override
   void initState() {
@@ -136,6 +142,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _bindings = Map<String, String>.from(_defaultBindings);
     _loadSettings();
     _refreshBiosStatuses();
+    _loadSwitchConfigAndStatus();
   }
 
   Future<void> _loadSettings() async {
@@ -323,13 +330,107 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _pickStandaloneExe(String coreId, String label) async {
+  String get _switchRootDir =>
+      '${NativeBridge.instance.biosDir}${Platform.pathSeparator}switch';
+
+  String get _switchSavesDir =>
+      '$_switchRootDir${Platform.pathSeparator}bis${Platform.pathSeparator}user${Platform.pathSeparator}save';
+
+  Future<void> _loadSwitchConfigAndStatus() async {
+    if (!kIsWeb) {
+      final sep = Platform.pathSeparator;
+      final cfgFile = File('$_switchRootDir${sep}ue_switch_config.json');
+      if (cfgFile.existsSync()) {
+        try {
+          final m = jsonDecode(cfgFile.readAsStringSync()) as Map<String, dynamic>;
+          if (mounted) {
+            setState(() {
+              _switchDocked = (m['dockedMode'] as bool?) ?? true;
+              _switchResWidth = (m['resolutionWidth'] as int?) ?? 1280;
+              _switchResHeight = (m['resolutionHeight'] as int?) ?? 720;
+              _switchVsync = (m['enableVsync'] as bool?) ?? true;
+            });
+          }
+        } catch (_) {}
+      }
+      final prodOk = File('$_switchRootDir${sep}system${sep}prod.keys').existsSync();
+      final titleOk = File('$_switchRootDir${sep}system${sep}title.keys').existsSync();
+      final motorOk = NativeBridge.instance.isCoreInstalled('ue_switch');
+      if (mounted) {
+        setState(() {
+          _hasProdKeys = prodOk;
+          _hasTitleKeys = titleOk;
+          _switchMotorReady = motorOk;
+        });
+      }
+      if (motorOk) {
+        final fwVer = await NativeBridge.instance.getSwitchFirmwareVersion();
+        if (mounted) {
+          setState(() => _switchFwVersion = fwVer);
+        }
+      }
+    }
+  }
+
+  Future<void> _saveSwitchConfig() async {
+    if (kIsWeb) return;
+    try {
+      final dir = Directory(_switchRootDir);
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      final cfgFile = File('$_switchRootDir${Platform.pathSeparator}ue_switch_config.json');
+      await cfgFile.writeAsString(jsonEncode({
+        'dockedMode': _switchDocked,
+        'resolutionWidth': _switchResWidth,
+        'resolutionHeight': _switchResHeight,
+        'enableVsync': _switchVsync,
+      }));
+    } catch (_) {}
+  }
+
+  Future<void> _importSwitchKey(String fileName) async {
     final path = await NativeBridge.instance.pickSingleFile(
-      title: 'Selecionar executável de $label (.exe)',
+      title: 'Selecionar $fileName (Nintendo Switch)',
     );
     if (path == null || path.isEmpty) return;
-    setState(() => _standaloneExes[coreId] = path);
-    await _saveSettings();
+    final ok = await NativeBridge.instance.importSwitchKeyFile(path, fileName);
+    await _loadSwitchConfigAndStatus();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            ok
+                ? '$fileName importado com sucesso.'
+                : 'Não foi possível importar $fileName.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _importSwitchFirmware({required bool fromZip}) async {
+    final src = fromZip
+        ? await NativeBridge.instance.pickSingleFile(
+            title: 'Selecionar Firmware do Nintendo Switch (.zip)',
+          )
+        : await NativeBridge.instance.pickFolder();
+    if (src == null || src.isEmpty) return;
+    setState(() => _installingSwitchFw = true);
+    final res = await NativeBridge.instance.installSwitchFirmware(src);
+    await _loadSwitchConfigAndStatus();
+    if (mounted) {
+      setState(() => _installingSwitchFw = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            res.version != null
+                ? 'Firmware Switch instalado: ${res.version}'
+                : (res.error ?? 'Falha ao instalar firmware do Switch.'),
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _editBinding(String key) async {
@@ -801,59 +902,149 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: Spacing.xl),
         Text(
-          'Modo Launcher (Consoles Modernos)',
+          'Nintendo Switch — Firmware, Chaves & Desempenho',
           style: AppTypography.title.copyWith(color: AppColors.text),
         ),
         const SizedBox(height: Spacing.xs),
         Text(
-          'Configure aqui o executável do Switch. Para PS3, coloque PS3UPDAT.PUP em bios/rpcs3/. Para Vita, coloque os arquivos .PUP em bios/vita3k/.',
+          'Motor integrado nativo (OpenGL 4.5 + runtime privado). Importe suas chaves e firmware para executar jogos comerciais.',
           style: AppTypography.caption.copyWith(color: AppColors.textMuted),
         ),
         const SizedBox(height: Spacing.md),
-        for (final (coreId, label) in _standaloneSystems) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: Spacing.lg,
-              vertical: Spacing.md,
-            ),
-            decoration: AppTheme.cardDecoration(radius: Radii.md),
-            child: Row(
-              children: [
-                ConsoleLogo(brand: ConsoleBranding.of(coreId), size: 38),
-                const SizedBox(width: Spacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(label,
-                          style: AppTypography.title.copyWith(
-                            fontSize: 14,
-                            color: AppColors.text,
-                          )),
-                      const SizedBox(height: Spacing.xxs),
-                      Text(
-                        _standaloneExes[coreId] ?? 'Não configurado',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.mono
-                            .copyWith(color: AppColors.textMuted),
-                      ),
-                    ],
+        Container(
+          padding: const EdgeInsets.all(Spacing.lg),
+          decoration: AppTheme.cardDecoration(radius: Radii.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  ConsoleLogo(brand: ConsoleBranding.of('ue_switch'), size: 36),
+                  const SizedBox(width: Spacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _switchMotorReady
+                              ? 'Motor Switch instalado e pronto'
+                              : 'Motor Switch ausente (ue_switch_libretro.dll / ue_switch)',
+                          style: AppTypography.title.copyWith(fontSize: 14),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Firmware: ${(_switchFwVersion != null && _switchFwVersion!.isNotEmpty) ? _switchFwVersion! : 'Não instalado'}  •  prod.keys: ${_hasProdKeys ? 'OK' : 'Ausente'}  •  title.keys: ${_hasTitleKeys ? 'OK' : 'Opcional'}',
+                          style: AppTypography.mono.copyWith(
+                            fontSize: 11.5,
+                            color: (_hasProdKeys && _switchFwVersion != null && _switchFwVersion!.isNotEmpty)
+                                ? AppColors.accent
+                                : AppColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+                ],
+              ),
+              const SizedBox(height: Spacing.md),
+              Wrap(
+                spacing: Spacing.sm,
+                runSpacing: Spacing.sm,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => _importSwitchKey('prod.keys'),
+                    icon: Icon(
+                      _hasProdKeys ? Icons.check_circle_outline : Icons.vpn_key_outlined,
+                      size: 16,
+                    ),
+                    label: Text(_hasProdKeys ? 'Atualizar prod.keys' : 'Importar prod.keys'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _importSwitchKey('title.keys'),
+                    icon: Icon(
+                      _hasTitleKeys ? Icons.check_circle_outline : Icons.key_outlined,
+                      size: 16,
+                    ),
+                    label: Text(_hasTitleKeys ? 'Atualizar title.keys' : 'Importar title.keys'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: _installingSwitchFw
+                        ? null
+                        : () => _importSwitchFirmware(fromZip: true),
+                    icon: const Icon(Icons.archive_outlined, size: 16),
+                    label: Text(_installingSwitchFw ? 'Instalando...' : 'Firmware (.zip)'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _installingSwitchFw
+                        ? null
+                        : () => _importSwitchFirmware(fromZip: false),
+                    icon: const Icon(Icons.folder_open_rounded, size: 16),
+                    label: const Text('Firmware (Pasta)'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => NativeBridge.instance.openFolderInExplorer(_switchSavesDir),
+                    icon: const Icon(Icons.save_outlined, size: 16),
+                    label: const Text('Pasta de Saves'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Spacing.md),
+              const Divider(color: AppColors.borderSubtle),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Modo Docked (TV)'),
+                subtitle: Text(
+                  _switchDocked
+                      ? 'Docked ativado (maior resolução/desempenho)'
+                      : 'Modo Portátil ativado (720p nativo)',
+                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
                 ),
-                FocusableButton(
-                  onPressed: () => _pickStandaloneExe(coreId, label),
-                  backgroundColor: AppColors.surfaceAlt,
-                  borderColor: AppColors.border,
-                  foregroundColor: AppColors.text,
-                  borderRadius: Radii.sm,
-                  child: const Text('Selecionar .exe'),
-                ),
-              ],
-            ),
+                value: _switchDocked,
+                onChanged: (v) async {
+                  setState(() => _switchDocked = v);
+                  await _saveSwitchConfig();
+                },
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Resolução interna (OpenGL 4.5)',
+                      style: AppTypography.body.copyWith(fontSize: 13.5),
+                    ),
+                  ),
+                  DropdownButton<String>(
+                    value: '${_switchResWidth}x$_switchResHeight',
+                    dropdownColor: AppColors.surface,
+                    items: const [
+                      DropdownMenuItem(value: '960x540', child: Text('540p (960×540)')),
+                      DropdownMenuItem(value: '1280x720', child: Text('720p (1280×720)')),
+                      DropdownMenuItem(value: '1920x1080', child: Text('1080p (1920×1080)')),
+                    ],
+                    onChanged: (val) async {
+                      if (val == null) return;
+                      final parts = val.split('x');
+                      setState(() {
+                        _switchResWidth = int.parse(parts[0]);
+                        _switchResHeight = int.parse(parts[1]);
+                      });
+                      await _saveSwitchConfig();
+                    },
+                  ),
+                ],
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Sincronização Vertical (VSync)'),
+                value: _switchVsync,
+                onChanged: (v) async {
+                  setState(() => _switchVsync = v);
+                  await _saveSwitchConfig();
+                },
+              ),
+            ],
           ),
-          const SizedBox(height: Spacing.sm),
-        ],
+        ),
         const SizedBox(height: Spacing.lg),
         Container(
           decoration: AppTheme.cardDecoration(radius: Radii.md),

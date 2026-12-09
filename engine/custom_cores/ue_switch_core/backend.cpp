@@ -8,13 +8,15 @@
 namespace {
 namespace fs = std::filesystem;
 using Dispatch = int (*)(int, intptr_t, intptr_t, intptr_t);
+using FirmwareOp = int (*)(int, intptr_t, intptr_t, intptr_t, int);
 Dispatch dispatch{};
+FirmwareOp firmware_op{};
 std::string content, systemDir;
 retro_hw_get_proc_address_t proc{};
 bool live{}, restart{};
 
 bool bind_runtime() {
-    if (dispatch) return true;
+    if (dispatch && firmware_op) return true;
     HMODULE self{};
     wchar_t name[32768];
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
@@ -44,8 +46,12 @@ bool bind_runtime() {
     auto rc = get(ctx,hdt_load_assembly_and_get_function_pointer,reinterpret_cast<void**>(&load));
     close(ctx);
     if (rc<0 || !load) return false;
-    return load((dir/L"SwitchHost.dll").c_str(),L"Entry, SwitchHost",L"Dispatch",
-        UNMANAGEDCALLERSONLY_METHOD,nullptr,reinterpret_cast<void**>(&dispatch))==0 && dispatch;
+    if (load((dir/L"SwitchHost.dll").c_str(),L"Entry, SwitchHost",L"Dispatch",
+        UNMANAGEDCALLERSONLY_METHOD,nullptr,reinterpret_cast<void**>(&dispatch))!=0 || !dispatch)
+        return false;
+    load((dir/L"SwitchHost.dll").c_str(),L"Entry, SwitchHost",L"FirmwareOp",
+        UNMANAGEDCALLERSONLY_METHOD,nullptr,reinterpret_cast<void**>(&firmware_op));
+    return true;
 }
 bool open_saved() {
     live = dispatch(0,reinterpret_cast<intptr_t>(content.c_str()),
@@ -53,6 +59,7 @@ bool open_saved() {
     return live;
 }
 }
+
 bool switch_open(const char* path,const char* system,const char*) {
     try {
         if (!path || !system || live || !bind_runtime()) return false;
@@ -70,16 +77,27 @@ bool switch_attach_gl(retro_hw_get_proc_address_t resolve) {
     if (!proc || (!live && !open_saved())) return false;
     return dispatch(1,reinterpret_cast<intptr_t>(proc),0,0)==1;
 }
-int switch_frame(uintptr_t fbo,const uint16_t* buttons,retro_audio_sample_batch_t audio) {
+int switch_frame(uintptr_t fbo,const SwitchPadInput* pads,retro_audio_sample_batch_t audio) {
     if (restart) {
         restart=false;
         switch_detach_gl();
         if (!switch_attach_gl(proc)) return -1;
     }
     if (!live) return -1;
-    int rc=dispatch(2,fbo,reinterpret_cast<intptr_t>(buttons),reinterpret_cast<intptr_t>(audio));
+    int rc=dispatch(2,fbo,reinterpret_cast<intptr_t>(pads),reinterpret_cast<intptr_t>(audio));
     if (rc<0) switch_detach_gl();
     return rc;
+}
+void switch_get_dimensions(unsigned* width, unsigned* height) {
+    if (!width || !height) return;
+    *width = 1280;
+    *height = 720;
+    if (!dispatch) return;
+    uint32_t dims[2]{1280, 720};
+    if (dispatch(4, reinterpret_cast<intptr_t>(dims), 0, 0) == 1 && dims[0] > 0 && dims[1] > 0) {
+        *width = dims[0];
+        *height = dims[1];
+    }
 }
 void switch_reset() { restart=live; }
 void switch_close() {
@@ -88,4 +106,19 @@ void switch_close() {
     proc=nullptr;
     content.clear();
     systemDir.clear();
+}
+
+extern "C" {
+__declspec(dllexport) int ue_switch_get_firmware_version(const char* system_dir, char* out_ver, int out_cap) {
+    try {
+        if (!system_dir || !bind_runtime() || !firmware_op) return -1;
+        return firmware_op(0, reinterpret_cast<intptr_t>(system_dir), 0, reinterpret_cast<intptr_t>(out_ver), out_cap);
+    } catch (...) { return -1; }
+}
+__declspec(dllexport) int ue_switch_install_firmware(const char* system_dir, const char* source_path, char* out_ver, int out_cap) {
+    try {
+        if (!system_dir || !source_path || !bind_runtime() || !firmware_op) return -1;
+        return firmware_op(1, reinterpret_cast<intptr_t>(system_dir), reinterpret_cast<intptr_t>(source_path), reinterpret_cast<intptr_t>(out_ver), out_cap);
+    } catch (...) { return -1; }
+}
 }

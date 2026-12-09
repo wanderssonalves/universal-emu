@@ -1,11 +1,13 @@
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
 using LibHac.Tools.FsSystem;
 using Ryujinx.Audio.Backends.Dummy;
 using Ryujinx.Common;
-using Ryujinx.Common.Logging;
 using Ryujinx.Common.Configuration;
-using Ryujinx.Common.Configuration.Multiplayer;
 using Ryujinx.Common.Configuration.Hid.Controller;
+using Ryujinx.Common.Configuration.Multiplayer;
+using Ryujinx.Common.Logging;
 using Ryujinx.Cpu;
 using Ryujinx.Graphics.OpenGL;
 using Ryujinx.Headless;
@@ -22,16 +24,35 @@ using Ryujinx.Horizon.Sdk.Account.Types;
 using Ryujinx.Horizon.Sdk.Am;
 using Ryujinx.Horizon.Sdk.Am.Types;
 using Ryujinx.Horizon.Sdk.Fssrv.Impl;
-using Ryujinx.Horizon.Sdk.Ncm.Impl;
 using Ryujinx.Horizon.Sdk.Hid.Types;
 using Ryujinx.Horizon.Sdk.Hid.Types.Npad;
 using Ryujinx.Horizon.Sdk.Settings.Types;
 using Ryujinx.Horizon.Services.Account;
 using Ryujinx.Horizon.Services.AppletManager;
-using Ryujinx.Horizon.Services.Ncm;
 using Ryujinx.Horizon.Services.Hid;
+using Ryujinx.Horizon.Services.Ncm;
 using GL = OpenTK.Graphics.OpenGL.GL;
 using C = Ryujinx.Common.Configuration.Hid;
+
+[StructLayout(LayoutKind.Sequential)]
+public struct SwitchPadInput {
+    public ushort Buttons;
+    public short Lx;
+    public short Ly;
+    public short Rx;
+    public short Ry;
+    public byte Connected;
+    public byte R0;
+    public byte R1;
+    public byte R2;
+}
+
+sealed class SwitchConfig {
+    public bool dockedMode { get; set; } = true;
+    public int resolutionWidth { get; set; } = 1280;
+    public int resolutionHeight { get; set; } = 720;
+    public bool enableVsync { get; set; } = true;
+}
 
 sealed class Ui : IHostUIHandler {
     public IHostUITheme HostUITheme { get; } = new HeadlessHostUiTheme();
@@ -42,7 +63,7 @@ sealed class Ui : IHostUIHandler {
     public void DisplayCabinetMessageDialog() {}
     public IDynamicTextInputHandler CreateDynamicTextInputHandler() => new HeadlessDynamicTextInputHandler();
     public void ExecuteProgram(ProgramSpecifyKind kind, ulong value) => Entry.Stop();
-    public bool DisplayErrorAppletDialog(string title,string message,string[] buttonsText,(uint Module,uint Description)? errorCode=null) => false;
+    public bool DisplayErrorAppletDialog(string title, string message, string[] buttonsText, (uint Module, uint Description)? errorCode = null) => false;
     public UserProfile ShowPlayerSelectDialog() => AccountSaveDataManager.GetLastUsedUser();
     public void TakeScreenshot() {}
 }
@@ -50,7 +71,7 @@ sealed class Ui : IHostUIHandler {
 sealed unsafe class Bindings(nint proc) : OpenTK.IBindingsContext {
     public nint GetProcAddress(string name) {
         var ptr = Marshal.StringToCoTaskMemUTF8(name);
-        try { return ((delegate* unmanaged[Cdecl]<nint,nint>)proc)(ptr); }
+        try { return ((delegate* unmanaged[Cdecl]<nint, nint>)proc)(ptr); }
         finally { Marshal.FreeCoTaskMem(ptr); }
     }
 }
@@ -58,22 +79,22 @@ sealed unsafe class Bindings(nint proc) : OpenTK.IBindingsContext {
 sealed class SharedGl : IOpenGLContext {
     [DllImport("opengl32")] static extern nint wglGetCurrentDC();
     [DllImport("opengl32")] static extern nint wglGetCurrentContext();
-    [DllImport("opengl32")] static extern bool wglMakeCurrent(nint dc,nint rc);
+    [DllImport("opengl32")] static extern bool wglMakeCurrent(nint dc, nint rc);
     [DllImport("opengl32")] static extern bool wglDeleteContext(nint rc);
     readonly nint dc = wglGetCurrentDC();
     readonly nint rc;
-    public unsafe SharedGl(Bindings bindings) {
-        var create = (delegate* unmanaged[Stdcall]<nint,nint,int*,nint>)bindings.GetProcAddress("wglCreateContextAttribsARB");
-        int* attrs = stackalloc int[]{0x2091,4,0x2092,5,0x9126,1,0};
-        if (dc == 0 || create == null || (rc = create(dc,wglGetCurrentContext(),attrs)) == 0)
-            throw new InvalidOperationException("WGL shared context unavailable");
-        if (!wglMakeCurrent(dc,rc)) { wglDeleteContext(rc); throw new InvalidOperationException(); }
-        if (!wglMakeCurrent(dc,main)) throw new InvalidOperationException();
-    }
     readonly nint main = wglGetCurrentContext();
+    public unsafe SharedGl(Bindings bindings) {
+        var create = (delegate* unmanaged[Stdcall]<nint, nint, int*, nint>)bindings.GetProcAddress("wglCreateContextAttribsARB");
+        int* attrs = stackalloc int[] { 0x2091, 4, 0x2092, 5, 0x9126, 1, 0 };
+        if (dc == 0 || create == null || (rc = create(dc, main, attrs)) == 0)
+            throw new InvalidOperationException("WGL shared context unavailable");
+        if (!wglMakeCurrent(dc, rc)) { wglDeleteContext(rc); throw new InvalidOperationException(); }
+        if (!wglMakeCurrent(dc, main)) throw new InvalidOperationException();
+    }
     public bool HasContext() => wglGetCurrentContext() != 0;
-    public void MakeCurrent() => wglMakeCurrent(dc,rc);
-    public void Dispose() { if(wglGetCurrentContext()==rc) wglMakeCurrent(0,0); wglDeleteContext(rc); }
+    public void MakeCurrent() => wglMakeCurrent(dc, rc);
+    public void Dispose() { if (wglGetCurrentContext() == rc) wglMakeCurrent(0, 0); wglDeleteContext(rc); }
 }
 
 public static unsafe class Entry {
@@ -82,121 +103,250 @@ public static unsafe class Entry {
     static OpenGLRenderer renderer;
     static string root;
     static volatile bool stopped;
+    static int width = 1280;
+    static int height = 720;
+    static int activePadMask = -1;
     static readonly Queue<byte[]> queue = new();
     static readonly ControllerKeys[] keys = [
-        ControllerKeys.B,ControllerKeys.Y,ControllerKeys.Minus,ControllerKeys.Plus,
-        ControllerKeys.DpadUp,ControllerKeys.DpadDown,ControllerKeys.DpadLeft,ControllerKeys.DpadRight,
-        ControllerKeys.A,ControllerKeys.X,ControllerKeys.L,ControllerKeys.R,
-        ControllerKeys.Zl,ControllerKeys.Zr,ControllerKeys.LStick,ControllerKeys.RStick];
+        ControllerKeys.B, ControllerKeys.Y, ControllerKeys.Minus, ControllerKeys.Plus,
+        ControllerKeys.DpadUp, ControllerKeys.DpadDown, ControllerKeys.DpadLeft, ControllerKeys.DpadRight,
+        ControllerKeys.A, ControllerKeys.X, ControllerKeys.L, ControllerKeys.R,
+        ControllerKeys.Zl, ControllerKeys.Zr, ControllerKeys.LStick, ControllerKeys.RStick
+    ];
     static readonly List<GamepadInput> pads = new(4);
-    public static void Stop() => stopped=true;
-    static void Audio(byte[] data,int count) {
-        if(count<4 || stopped) return;
-        lock(queue) {
-            if(queue.Count>=16) queue.Dequeue();
-            queue.Enqueue(data.AsSpan(0,count & ~3).ToArray());
-        }
-    }
-    static void Close() {
-        stopped=true;
-        var old=device;
-        device=null;
-        try { old?.Dispose(); }
-        finally { old?.DisposeGpu(); lock(queue) queue.Clear(); }
-    }
-    static bool Open(string path,string system) {
-        if(device!=null || !File.Exists(path) || !Path.IsPathFullyQualified(system)) return false;
-        var ext=Path.GetExtension(path).ToLowerInvariant();
-        if(ext is not (".nro" or ".nsp" or ".xci" or ".nca")) return false;
-        using(var f=File.OpenRead(path)) {
-            if(f.Length<0x80) return false;
-            if(ext==".nro" || ext==".nsp") {
-                f.Position=ext==".nro"?16:0;
-                using var reader=new BinaryReader(f);
-                if(reader.ReadUInt32()!=(ext==".nro"?0x304f524e:0x30534650)) return false;
-            }
-        }
-        string dir=Path.GetFullPath(Path.Combine(system,"switch"));
-        if(fs==null) {
-            Logger.SetEnable(LogLevel.Trace,false);
-            Logger.SetEnable(LogLevel.Debug,false);
+
+    public static void Stop() => stopped = true;
+
+    static bool EnsureFs(string system) {
+        if (!Path.IsPathFullyQualified(system)) return false;
+        string dir = Path.GetFullPath(Path.Combine(system, "switch"));
+        if (fs == null) {
+            Logger.SetEnable(LogLevel.Trace, false);
+            Logger.SetEnable(LogLevel.Debug, false);
             Directory.CreateDirectory(dir);
             AppDataManager.Initialize(dir);
-            if(!string.Equals(AppDataManager.BaseDirPath,dir,StringComparison.OrdinalIgnoreCase)) return false;
-            fs=VirtualFileSystem.CreateInstance(new ModLoader());
+            if (!string.Equals(AppDataManager.BaseDirPath, dir, StringComparison.OrdinalIgnoreCase)) return false;
+            fs = VirtualFileSystem.CreateInstance(new ModLoader());
             LibHacHorizonManager.Initialize(fs);
             NcmService.InitContentManager(fs);
-            AccountService.AccountManager=new AccountManager(LibHacHorizonManager.RyujinxClient,null);
-            AmService.UserChannelPersistence=new UserChannelPersistence();
-            root=dir;
+            AccountService.AccountManager = new AccountManager(LibHacHorizonManager.RyujinxClient, null);
+            AmService.UserChannelPersistence = new UserChannelPersistence();
+            root = dir;
         }
-        if(root!=dir) return false;
-        stopped=false;
+        return string.Equals(root, dir, StringComparison.OrdinalIgnoreCase);
+    }
 
-        renderer=new OpenGLRenderer();
-        device=new Switch(new DeviceConfig(MemoryConfiguration.MemoryConfiguration4GiB,
-            MemoryManagerMode.SoftwarePageTable,false,false,0,false,IntegrityCheckLevel.ErrorOnInvalid,
-            false,MultiplayerMode.Disabled,"","UTC",0,Language.AmericanEnglish,RegionCode.USA,
-            false,0,new DirtyHacks(Array.Empty<ulong>())),
-            new HorizonConfig(false,false,"","",true,AspectRatio.Fixed16x9,VSyncMode.Switch,
-                60,TickSource.RealityTickScalar,1f),fs,renderer,new Ui(),
-            new DummyHardwareDeviceDriver { Output=Audio }, _=>Stop());
-        bool ok=ext switch {
-            ".nro"=>device.LoadProgram(path), ".nsp"=>device.LoadNsp(path),
-            ".xci"=>device.LoadXci(path), _=>device.LoadNca(path)
+    static SwitchConfig LoadConfig(string switchDir) {
+        try {
+            var cfgPath = Path.Combine(switchDir, "ue_switch_config.json");
+            if (File.Exists(cfgPath)) {
+                var cfg = JsonSerializer.Deserialize<SwitchConfig>(File.ReadAllText(cfgPath));
+                if (cfg != null) return cfg;
+            }
+        } catch {}
+        return new SwitchConfig();
+    }
+
+    static void Audio(byte[] data, int count) {
+        if (count < 4 || stopped) return;
+        lock (queue) {
+            if (queue.Count >= 32) queue.Dequeue();
+            queue.Enqueue(data.AsSpan(0, count & ~3).ToArray());
+        }
+    }
+
+    static void Close() {
+        stopped = true;
+        activePadMask = -1;
+        var old = device;
+        device = null;
+        renderer = null;
+        try { old?.Dispose(); }
+        finally {
+            old?.DisposeGpu();
+            lock (queue) queue.Clear();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+    }
+
+    static bool Open(string path, string system) {
+        if (device != null || !File.Exists(path) || !EnsureFs(system)) return false;
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext is not (".nro" or ".nsp" or ".xci" or ".nca")) return false;
+        using (var f = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+            if (f.Length < 0x80) return false;
+            if (ext == ".nro" || ext == ".nsp") {
+                f.Position = ext == ".nro" ? 16 : 0;
+                using var reader = new BinaryReader(f);
+                if (reader.ReadUInt32() != (ext == ".nro" ? 0x304f524e : 0x30534650)) return false;
+            }
+        }
+
+        var cfg = LoadConfig(root);
+        width = Math.Clamp(cfg.resolutionWidth, 640, 3840);
+        height = Math.Clamp(cfg.resolutionHeight, 360, 2160);
+        stopped = false;
+        activePadMask = -1;
+
+        renderer = new OpenGLRenderer();
+        device = new Switch(
+            new DeviceConfig(
+                MemoryConfiguration.MemoryConfiguration4GiB,
+                MemoryManagerMode.SoftwarePageTable,
+                false, false, 0, false,
+                IntegrityCheckLevel.ErrorOnInvalid,
+                false, MultiplayerMode.Disabled, "", "UTC", 0,
+                Language.AmericanEnglish, RegionCode.USA,
+                false, 0, new DirtyHacks(Array.Empty<ulong>())),
+            new HorizonConfig(
+                true, false, "", "",
+                cfg.dockedMode,
+                AspectRatio.Fixed16x9,
+                cfg.enableVsync ? VSyncMode.Switch : VSyncMode.Unbounded,
+                60, TickSource.RealityTickScalar, 1f),
+            fs, renderer, new Ui(),
+            new DummyHardwareDeviceDriver { Output = Audio },
+            _ => Stop());
+
+        bool ok = ext switch {
+            ".nro" => device.LoadProgram(path),
+            ".nsp" => device.LoadNsp(path),
+            ".xci" => device.LoadXci(path),
+            _ => device.LoadNca(path)
         };
-        if(!ok) Close();
+        if (!ok) Close();
         return ok;
     }
+
+    static void RefreshConnectedControllers(int mask) {
+        if (mask == activePadMask) return;
+        activePadMask = mask;
+        var configs = new List<C.InputConfig>(4);
+        for (int i = 0; i < 4; i++) {
+            if (i == 0 || (mask & (1 << i)) != 0) {
+                configs.Add(new StandardControllerInputConfig {
+                    PlayerIndex = (C.PlayerIndex)i,
+                    ControllerType = C.ControllerType.ProController,
+                    Id = i.ToString()
+                });
+            }
+        }
+        HidService.HidImpl.RefreshInputConfig(configs);
+    }
+
     static void Attach(nint proc) {
-        var bindings=new Bindings(proc);
+        var bindings = new Bindings(proc);
         GL.LoadBindings(bindings);
         renderer.InitializeBackgroundContext(new SharedGl(bindings));
         renderer.Initialize(default);
-        renderer.Window.SetSize(1280,720);
+        renderer.Window.SetSize(width, height);
         device.Gpu.SetGpuThread();
         device.Gpu.InitializeShaderCache(CancellationToken.None);
-        HidService.HidImpl.RefreshInputConfig(Enumerable.Range(0,4).Select(i=>
-            (C.InputConfig)new StandardControllerInputConfig { PlayerIndex=(C.PlayerIndex)i,
-                ControllerType=C.ControllerType.ProController, Id=i.ToString() }).ToList());
+        RefreshConnectedControllers(1);
     }
-    static int Frame(nint target,ushort* buttons,delegate* unmanaged[Cdecl]<byte*,nuint,nuint> audio) {
-        if(stopped || device==null) return -1;
-        renderer.OutputFramebuffer=checked((int)target);
+
+    static int Frame(nint target, SwitchPadInput* rawPads, delegate* unmanaged[Cdecl]<byte*, nuint, nuint> audio) {
+        if (stopped || device == null) return -1;
+        renderer.OutputFramebuffer = checked((int)target);
+
+        int connectedMask = 1;
         pads.Clear();
-        for(int p=0;p<4;p++) {
-            ControllerKeys mask=0;
-            for(int i=0;i<16;i++) if((buttons[p]&(1<<i))!=0) mask|=keys[i];
-            pads.Add(new GamepadInput { PlayerId=(PlayerIndex)p, Buttons=mask });
+        for (int p = 0; p < 4; p++) {
+            if (p != 0 && rawPads[p].Connected == 0) continue;
+            if (p != 0) connectedMask |= 1 << p;
+            ControllerKeys mask = 0;
+            ushort b = rawPads[p].Buttons;
+            for (int i = 0; i < 16; i++) {
+                if ((b & (1 << i)) != 0) mask |= keys[i];
+            }
+            pads.Add(new GamepadInput {
+                PlayerId = (PlayerIndex)p,
+                Buttons = mask,
+                LStick = new AnalogStickState {
+                    X = Math.Clamp((int)rawPads[p].Lx, -32767, 32767),
+                    Y = Math.Clamp(-(int)rawPads[p].Ly, -32767, 32767),
+                },
+                RStick = new AnalogStickState {
+                    X = Math.Clamp((int)rawPads[p].Rx, -32767, 32767),
+                    Y = Math.Clamp(-(int)rawPads[p].Ry, -32767, 32767),
+                },
+            });
         }
-        Ryujinx.Horizon.Horizon.CurrentProcessBackup=HidService.HidProcess;
+
+        RefreshConnectedControllers(connectedMask);
+        Ryujinx.Horizon.Horizon.CurrentProcessBackup = HidService.HidProcess;
         HidService.HidImpl.Npads.Update(pads);
-        int ready=0;
-        long end=Environment.TickCount64+16;
+
+        int ready = 0;
+        long end = Environment.TickCount64 + 16;
         do {
-            if(device.WaitFifo()) device.ProcessFrame();
-            if(device.ConsumeFrameAvailable()) { device.PresentFrame(()=>{}); ready=1; break; }
-        } while(!stopped && Environment.TickCount64<end);
-        for(int i=0;i<16;i++) {
+            if (device.WaitFifo()) device.ProcessFrame();
+            if (device.ConsumeFrameAvailable()) {
+                device.PresentFrame(() => {});
+                ready = 1;
+                break;
+            }
+        } while (!stopped && Environment.TickCount64 < end);
+
+        for (int i = 0; i < 32; i++) {
             byte[] data;
-            lock(queue) if(!queue.TryDequeue(out data)) break;
-            fixed(byte* ptr=data) audio(ptr,(nuint)data.Length/4);
+            lock (queue) {
+                if (!queue.TryDequeue(out data)) break;
+            }
+            fixed (byte* ptr = data) {
+                audio(ptr, (nuint)data.Length / 4);
+            }
         }
         return ready;
     }
+
+    static void WriteUtf8(string value, nint outPtr, int outCap) {
+        if (outPtr == 0 || outCap <= 0) return;
+        var bytes = Encoding.UTF8.GetBytes(value ?? "");
+        int n = Math.Min(bytes.Length, outCap - 1);
+        if (n > 0) Marshal.Copy(bytes, 0, outPtr, n);
+        Marshal.WriteByte(outPtr, n, 0);
+    }
+
     [UnmanagedCallersOnly]
-    public static int Dispatch(int op,nint a,nint b,nint c) {
+    public static int Dispatch(int op, nint a, nint b, nint c) {
         try {
-            switch(op) {
-                case 0: return Open(Marshal.PtrToStringUTF8(a),Marshal.PtrToStringUTF8(b))?1:0;
+            switch (op) {
+                case 0: return Open(Marshal.PtrToStringUTF8(a), Marshal.PtrToStringUTF8(b)) ? 1 : 0;
                 case 1: Attach(a); return 1;
-                case 2: return Frame(a,(ushort*)b,(delegate* unmanaged[Cdecl]<byte*,nuint,nuint>)c);
+                case 2: return Frame(a, (SwitchPadInput*)b, (delegate* unmanaged[Cdecl]<byte*, nuint, nuint>)c);
                 case 3: Close(); return 1;
+                case 4: {
+                    int* dims = (int*)a;
+                    if (dims != null) { dims[0] = width; dims[1] = height; }
+                    return 1;
+                }
                 default: return -1;
             }
-        } catch(Exception ex) {
+        } catch (Exception ex) {
             try { Console.Error.WriteLine(ex); } catch {}
             try { Close(); } catch {}
+            return -1;
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    public static int FirmwareOp(int op, nint sysDirPtr, nint srcPtr, nint outPtr, int outCap) {
+        try {
+            var sysDir = Marshal.PtrToStringUTF8(sysDirPtr);
+            if (!EnsureFs(sysDir)) return -1;
+            if (op == 1) {
+                var src = Marshal.PtrToStringUTF8(srcPtr);
+                if (string.IsNullOrEmpty(src)) return -2;
+                NcmService.ContentManager.InstallFirmware(src);
+                NcmService.ContentManager.LoadEntries();
+            }
+            var ver = NcmService.ContentManager.GetCurrentFirmwareVersion()?.VersionString ?? "";
+            WriteUtf8(ver, outPtr, outCap);
+            return ver.Length > 0 ? 1 : 0;
+        } catch (Exception ex) {
+            try { Console.Error.WriteLine(ex); } catch {}
             return -1;
         }
     }

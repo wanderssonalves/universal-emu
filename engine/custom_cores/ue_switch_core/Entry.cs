@@ -179,8 +179,20 @@ public static unsafe class Entry {
     static void Audio(byte[] data, int count) {
         if (count < 4 || stopped) return;
         lock (queue) {
-            if (queue.Count >= 32) queue.Dequeue();
+            if (queue.Count >= 256) queue.Dequeue();
             queue.Enqueue(data.AsSpan(0, count & ~3).ToArray());
+        }
+    }
+
+    static void DrainAudio(delegate* unmanaged[Cdecl]<byte*, nuint, nuint> audio) {
+        for (int i = 0; i < 64; i++) {
+            byte[] data;
+            lock (queue) {
+                if (!queue.TryDequeue(out data)) break;
+            }
+            fixed (byte* ptr = data) {
+                audio(ptr, (nuint)data.Length / 4);
+            }
         }
     }
 
@@ -348,6 +360,7 @@ public static unsafe class Entry {
 
     static int Frame(nint target, SwitchPadInput* rawPads, delegate* unmanaged[Cdecl]<byte*, nuint, nuint> audio) {
         if (stopped || device == null) return -1;
+        DrainAudio(audio);
         if (!useVulkan) {
             renderer.OutputFramebuffer = checked((int)target);
         } else {
@@ -402,15 +415,7 @@ public static unsafe class Entry {
             vkOut->Height = vkFrameH;
         }
 
-        for (int i = 0; i < 32; i++) {
-            byte[] data;
-            lock (queue) {
-                if (!queue.TryDequeue(out data)) break;
-            }
-            fixed (byte* ptr = data) {
-                audio(ptr, (nuint)data.Length / 4);
-            }
-        }
+        DrainAudio(audio);
         return ready;
     }
 

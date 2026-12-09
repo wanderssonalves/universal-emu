@@ -587,7 +587,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
         }
         final old = _currentFrame;
         setState(() => _currentFrame = img);
-        old?.dispose();
+        if (old != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+        }
       },
     );
   }

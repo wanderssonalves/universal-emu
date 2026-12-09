@@ -344,9 +344,9 @@ class NativeBridge {
   bool isCoreInstalled(String coreId) {
     if (coreId == 'ue_switch') {
       final sep = Platform.pathSeparator;
-      final dllExists = File(coreBinaryPath(coreId)).existsSync();
-      final subDir = '$coresDir${sep}ue_switch';
-      return dllExists &&
+      final binFile = File(coreBinaryPath(coreId));
+      final subDir = '${binFile.parent.path}${sep}ue_switch';
+      return binFile.existsSync() &&
           File('$subDir${sep}SwitchHost.dll').existsSync() &&
           File('$subDir${sep}SwitchHost.runtimeconfig.json').existsSync() &&
           Directory('$subDir${sep}dotnet${sep}host${sep}fxr').existsSync();
@@ -368,6 +368,7 @@ class NativeBridge {
   }
 
   Future<bool> installCore(String catalogJson, String coreId) async {
+    if (isCoreInstalled(coreId)) return true;
     _ensureLoaded();
     if (_lib == null) return false;
     final targetCoresDir = coresDir;
@@ -990,7 +991,7 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
 
   Future<String?> getSwitchFirmwareVersion() async {
     if (!isCoreInstalled('ue_switch')) return null;
-    final cDir = coresDir;
+    final cDir = File(coreBinaryPath('ue_switch')).parent.path;
     final bDir = biosDir;
     return Isolate.run(() {
       final lib = _openLibrary();
@@ -1042,7 +1043,7 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
         }
         installSrc = tempExtractDir.path;
       }
-      final cDir = coresDir;
+      final cDir = File(coreBinaryPath('ue_switch')).parent.path;
       final bDir = biosDir;
       return await Isolate.run(() {
         final lib = _openLibrary();

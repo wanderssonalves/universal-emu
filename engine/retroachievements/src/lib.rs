@@ -338,6 +338,15 @@ pub struct RaEvent {
 struct SendClientPtr(*mut rc_client_t);
 unsafe impl Send for SendClientPtr {}
 
+impl Drop for SendClientPtr {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { rc_client_destroy(self.0) };
+            self.0 = ptr::null_mut();
+        }
+    }
+}
+
 struct RaState {
     client: SendClientPtr,
     memory: rc_libretro_memory_regions_t,

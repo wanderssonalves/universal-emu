@@ -131,11 +131,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   int _switchResHeight = 720;
   bool _switchVsync = true;
   String _switchGraphicsBackend = 'vulkan';
+  final List<String> _switchAutoloadDirs = <String>[];
   String? _switchFwVersion;
   bool _installingSwitchFw = false;
   bool _hasProdKeys = false;
   bool _hasTitleKeys = false;
   bool _switchMotorReady = false;
+  bool _ps3MotorReady = false;
+  bool _ps3FirmwareReady = false;
+  bool _vitaMotorReady = false;
+  bool _vitaFirmwareReady = false;
 
   @override
   void initState() {
@@ -144,6 +149,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _loadSettings();
     _refreshBiosStatuses();
     _loadSwitchConfigAndStatus();
+    _refreshNextGenFirmwareStatus();
   }
 
   Future<void> _loadSettings() async {
@@ -352,6 +358,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (cfgFile.existsSync()) {
         try {
           final m = jsonDecode(cfgFile.readAsStringSync()) as Map<String, dynamic>;
+          final dirs = (m['autoloadDirs'] as List<dynamic>?)
+                  ?.map((e) => e.toString())
+                  .where((e) => e.isNotEmpty)
+                  .toList() ??
+              <String>[];
           if (mounted) {
             setState(() {
               _switchDocked = (m['dockedMode'] as bool?) ?? true;
@@ -360,6 +371,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _switchVsync = (m['enableVsync'] as bool?) ?? true;
               _switchGraphicsBackend =
                   (m['graphicsBackend'] as String?) ?? 'vulkan';
+              _switchAutoloadDirs
+                ..clear()
+                ..addAll(dirs);
             });
           }
         } catch (_) {}
@@ -388,15 +402,100 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final dir = Directory(_switchRootDir);
       if (!dir.existsSync()) dir.createSync(recursive: true);
-      final cfgFile = File('$_switchRootDir${Platform.pathSeparator}ue_switch_config.json');
-      await cfgFile.writeAsString(jsonEncode({
-        'dockedMode': _switchDocked,
-        'resolutionWidth': _switchResWidth,
-        'resolutionHeight': _switchResHeight,
-        'enableVsync': _switchVsync,
-        'graphicsBackend': _switchGraphicsBackend,
-      }));
+      final cfgFile =
+          File('$_switchRootDir${Platform.pathSeparator}ue_switch_config.json');
+      final payload = <String, dynamic>{};
+      if (cfgFile.existsSync()) {
+        try {
+          final existing = jsonDecode(cfgFile.readAsStringSync());
+          if (existing is Map<String, dynamic>) {
+            payload.addAll(existing);
+          }
+        } catch (_) {}
+      }
+      payload['dockedMode'] = _switchDocked;
+      payload['resolutionWidth'] = _switchResWidth;
+      payload['resolutionHeight'] = _switchResHeight;
+      payload['enableVsync'] = _switchVsync;
+      payload['graphicsBackend'] = _switchGraphicsBackend;
+      payload['autoloadDirs'] = _switchAutoloadDirs;
+      await cfgFile.writeAsString(jsonEncode(payload));
     } catch (_) {}
+  }
+
+  Future<void> _addSwitchAutoloadDir() async {
+    final folder = await NativeBridge.instance.pickFolder();
+    if (folder == null || folder.isEmpty) return;
+    if (!_switchAutoloadDirs.contains(folder)) {
+      setState(() => _switchAutoloadDirs.add(folder));
+      await _saveSwitchConfig();
+    }
+  }
+
+  Future<void> _removeSwitchAutoloadDir(String folder) async {
+    setState(() => _switchAutoloadDirs.remove(folder));
+    await _saveSwitchConfig();
+  }
+
+  void _refreshNextGenFirmwareStatus() {
+    final ps3Motor = NativeBridge.instance.isCoreInstalled('ue_ps3');
+    final vitaMotor = NativeBridge.instance.isCoreInstalled('ue_vita');
+    var ps3Fw = false;
+    var vitaFw = false;
+    if (!kIsWeb) {
+      final sep = Platform.pathSeparator;
+      final bios = NativeBridge.instance.biosDir;
+      ps3Fw = File('$bios${sep}PS3UPDAT.PUP').existsSync() ||
+          File('$bios${sep}rpcs3${sep}PS3UPDAT.PUP').existsSync() ||
+          Directory('$bios${sep}rpcs3${sep}dev_flash').existsSync();
+      vitaFw = File('$bios${sep}PSP2UPDAT.PUP').existsSync() ||
+          File('$bios${sep}PSVUPDAT.PUP').existsSync() ||
+          File('$bios${sep}vita3k${sep}PSP2UPDAT.PUP').existsSync() ||
+          Directory('$bios${sep}vita3k${sep}vs0').existsSync() ||
+          Directory('$bios${sep}vita3k${sep}os0').existsSync();
+    }
+    if (mounted) {
+      setState(() {
+        _ps3MotorReady = ps3Motor;
+        _ps3FirmwareReady = ps3Fw;
+        _vitaMotorReady = vitaMotor;
+        _vitaFirmwareReady = vitaFw;
+      });
+    }
+  }
+
+  Future<void> _importNextGenFirmware({
+    required String systemName,
+    required String targetFileName,
+  }) async {
+    final source = await NativeBridge.instance.pickSingleFile(
+      title: 'Selecionar $targetFileName ($systemName)',
+    );
+    if (source == null || source.isEmpty || kIsWeb) return;
+    try {
+      final biosDir = Directory(NativeBridge.instance.biosDir);
+      if (!biosDir.existsSync()) biosDir.createSync(recursive: true);
+      final dest = '${biosDir.path}${Platform.pathSeparator}$targetFileName';
+      await File(source).copy(dest);
+      _refreshNextGenFirmwareStatus();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text('$targetFileName importado para $systemName!'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text('Falha ao importar $targetFileName: $e'),
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _importSwitchKey(String fileName) async {
@@ -440,56 +539,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ? 'Firmware Switch instalado: ${res.version}'
                 : (res.error ?? 'Falha ao instalar firmware do Switch.'),
           ),
-        ),
-      );
-    }
-  }
-
-  Future<void> _editBinding(String key) async {
-    final controller = TextEditingController(text: _bindings[key] ?? '');
-    final updated = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: Radii.mdAll,
-          side: const BorderSide(color: AppColors.border),
-        ),
-        title: Text('Remapear botão $key', style: AppTypography.title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Nova ação / tecla',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Salvar'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (updated != null && updated.isNotEmpty) {
-      setState(() => _bindings[key] = updated);
-      await _saveSettings();
-    }
-  }
-
-  Future<void> _restoreDefaultBindings() async {
-    setState(() => _bindings = Map<String, String>.from(_defaultBindings));
-    await _saveSettings();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('Mapeamento de controles restaurado para o padrão.'),
         ),
       );
     }
@@ -713,6 +762,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (i < _biosEntries.length - 1)
                   const SizedBox(height: Spacing.sm),
               ],
+            ],
+          ),
+        ),
+        const SizedBox(height: Spacing.lg),
+        Container(
+          padding: const EdgeInsets.all(Spacing.lg),
+          decoration: AppTheme.cardDecoration(radius: Radii.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.system_update_alt_rounded,
+                      size: 18, color: AppColors.accent),
+                  const SizedBox(width: Spacing.sm),
+                  Expanded(
+                    child: Text(
+                      'Firmware & Requisitos — PS3 (RPCS3) & PS Vita (Vita3K)',
+                      style: AppTypography.title.copyWith(color: AppColors.text),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Reverificar status',
+                    icon: const Icon(Icons.refresh_rounded,
+                        size: 18, color: AppColors.textMuted),
+                    onPressed: _refreshNextGenFirmwareStatus,
+                  ),
+                ],
+              ),
+              const SizedBox(height: Spacing.xs),
+              Text(
+                'Sistemas de 7ª/8ª geração exigem firmware oficial (.PUP) na pasta de BIOS além do motor correspondente.',
+                style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+              ),
+              const SizedBox(height: Spacing.md),
+              _NextGenFirmwareRow(
+                brand: ConsoleBranding.of('ue_ps3'),
+                title: 'PlayStation 3 (rpcs3)',
+                requirement: 'Requer PS3UPDAT.PUP (ou pasta rpcs3/dev_flash)',
+                motorReady: _ps3MotorReady,
+                firmwareReady: _ps3FirmwareReady,
+                onImport: () => _importNextGenFirmware(
+                  systemName: 'PlayStation 3',
+                  targetFileName: 'PS3UPDAT.PUP',
+                ),
+                onOpenFolder: () => NativeBridge.instance
+                    .openFolderInExplorer(NativeBridge.instance.biosDir),
+              ),
+              const SizedBox(height: Spacing.sm),
+              _NextGenFirmwareRow(
+                brand: ConsoleBranding.of('ue_vita'),
+                title: 'PlayStation Vita (vita3k)',
+                requirement:
+                    'Requer PSP2UPDAT.PUP / PSVUPDAT.PUP (ou pasta vita3k/vs0)',
+                motorReady: _vitaMotorReady,
+                firmwareReady: _vitaFirmwareReady,
+                onImport: () => _importNextGenFirmware(
+                  systemName: 'PlayStation Vita',
+                  targetFileName: 'PSP2UPDAT.PUP',
+                ),
+                onOpenFolder: () => NativeBridge.instance
+                    .openFolderInExplorer(NativeBridge.instance.biosDir),
+              ),
             ],
           ),
         ),
@@ -1009,6 +1121,84 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: Spacing.md),
               const Divider(color: AppColors.borderSubtle),
+              const SizedBox(height: Spacing.sm),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Pastas de Updates & DLCs (autoloadDirs)',
+                          style: AppTypography.title.copyWith(fontSize: 13.5),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Pastas escaneadas automaticamente para aplicar Updates (.nsp/.xci) e DLCs.',
+                          style: AppTypography.caption
+                              .copyWith(color: AppColors.textMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: Spacing.sm),
+                  OutlinedButton.icon(
+                    onPressed: _addSwitchAutoloadDir,
+                    icon: const Icon(Icons.create_new_folder_outlined, size: 16),
+                    label: const Text('Adicionar Pasta'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Spacing.sm),
+              if (_switchAutoloadDirs.isEmpty)
+                Text(
+                  'Nenhuma pasta de Updates/DLCs configurada.',
+                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                )
+              else
+                for (final dirPath in _switchAutoloadDirs)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: Spacing.xs),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: Spacing.md,
+                      vertical: Spacing.xs,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceAlt,
+                      borderRadius: Radii.smAll,
+                      border: Border.all(color: AppColors.borderSubtle),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.folder_outlined,
+                            size: 16, color: AppColors.accent),
+                        const SizedBox(width: Spacing.sm),
+                        Expanded(
+                          child: Text(
+                            dirPath,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.mono.copyWith(fontSize: 11.5),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Abrir pasta',
+                          icon: const Icon(Icons.folder_open_rounded,
+                              size: 16, color: AppColors.textMuted),
+                          onPressed: () =>
+                              NativeBridge.instance.openFolderInExplorer(dirPath),
+                        ),
+                        IconButton(
+                          tooltip: 'Remover pasta',
+                          icon: const Icon(Icons.close_rounded,
+                              size: 16, color: AppColors.danger),
+                          onPressed: () => _removeSwitchAutoloadDir(dirPath),
+                        ),
+                      ],
+                    ),
+                  ),
+              const SizedBox(height: Spacing.sm),
+              const Divider(color: AppColors.borderSubtle),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Modo Docked (TV)'),
@@ -1085,14 +1275,83 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildControlsTab() {
+    final gamepadActive = NativeBridge.instance.pollUiGamepad() != 0;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-      child: RyujinxControllerConfig(
-        initialBindings: _bindings,
-        onSaveBindings: (updated) async {
-          setState(() => _bindings = updated);
-          await _saveSettings();
-        },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(Spacing.lg),
+            decoration: AppTheme.cardDecoration(radius: Radii.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.groups_outlined,
+                        size: 20, color: AppColors.accent),
+                    const SizedBox(width: Spacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Multiplayer & Controles Locais (Local Pads)',
+                        style: AppTypography.title.copyWith(color: AppColors.text),
+                      ),
+                    ),
+                    StatusBadge(
+                      label: gamepadActive
+                          ? 'Gamepad XInput ativo'
+                          : 'Teclado + XInput pronto',
+                      variant: gamepadActive
+                          ? BadgeVariant.success
+                          : BadgeVariant.neutral,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Spacing.xs),
+                Text(
+                  'Até 4 jogadores locais via XInput (Xbox/DualSense via DS4Windows) e teclado no Jogador 1.',
+                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                ),
+                const SizedBox(height: Spacing.md),
+                Wrap(
+                  spacing: Spacing.sm,
+                  runSpacing: Spacing.sm,
+                  children: const [
+                    _LocalPadChip(
+                      slot: 'P1',
+                      device: 'Teclado + XInput 0',
+                      active: true,
+                    ),
+                    _LocalPadChip(
+                      slot: 'P2',
+                      device: 'XInput 1 (Automático)',
+                      active: false,
+                    ),
+                    _LocalPadChip(
+                      slot: 'P3',
+                      device: 'XInput 2 (Automático)',
+                      active: false,
+                    ),
+                    _LocalPadChip(
+                      slot: 'P4',
+                      device: 'XInput 3 (Automático)',
+                      active: false,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: Spacing.md),
+          RyujinxControllerConfig(
+            initialBindings: _bindings,
+            onSaveBindings: (updated) async {
+              setState(() => _bindings = updated);
+              await _saveSettings();
+            },
+          ),
+        ],
       ),
     );
   }
@@ -2217,6 +2476,154 @@ class BiosCard extends StatelessWidget {
                 ],
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NextGenFirmwareRow extends StatelessWidget {
+  final ConsoleBrand brand;
+  final String title;
+  final String requirement;
+  final bool motorReady;
+  final bool firmwareReady;
+  final VoidCallback onImport;
+  final VoidCallback onOpenFolder;
+
+  const _NextGenFirmwareRow({
+    required this.brand,
+    required this.title,
+    required this.requirement,
+    required this.motorReady,
+    required this.firmwareReady,
+    required this.onImport,
+    required this.onOpenFolder,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final (BadgeVariant variant, String statusLabel, IconData icon) =
+        !motorReady
+            ? (BadgeVariant.warning, 'Motor ausente', Icons.extension_off_outlined)
+            : firmwareReady
+                ? (BadgeVariant.success, 'Pronto', Icons.check_circle_rounded)
+                : (BadgeVariant.danger, 'Firmware ausente', Icons.warning_amber_rounded);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Spacing.md,
+        vertical: Spacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceAlt,
+        borderRadius: Radii.smAll,
+        border: Border.all(color: AppColors.borderSubtle),
+      ),
+      child: Row(
+        children: [
+          ConsoleLogo(brand: brand, size: 28),
+          const SizedBox(width: Spacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: AppTypography.title.copyWith(
+                    fontSize: 12.5,
+                    color: AppColors.text,
+                  ),
+                ),
+                const SizedBox(height: Spacing.xxs),
+                Text(
+                  '$requirement • Motor: ${motorReady ? "OK" : "Não instalado"}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.mono.copyWith(
+                    fontSize: 10.5,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: Spacing.sm),
+          StatusBadge(label: statusLabel, variant: variant, icon: icon),
+          const SizedBox(width: Spacing.xs),
+          IconButton(
+            tooltip: 'Abrir pasta de BIOS',
+            icon: const Icon(Icons.folder_open_rounded,
+                size: 16, color: AppColors.textMuted),
+            onPressed: onOpenFolder,
+          ),
+          FocusableButton(
+            onPressed: onImport,
+            backgroundColor: firmwareReady ? AppColors.surface : AppColors.accent,
+            borderColor: firmwareReady ? AppColors.border : AppColors.accent,
+            foregroundColor: firmwareReady ? AppColors.text : AppColors.onAccent,
+            borderRadius: Radii.sm,
+            padding: const EdgeInsets.symmetric(
+              horizontal: Spacing.md,
+              vertical: 7,
+            ),
+            child: Text(
+              firmwareReady ? 'Atualizar .PUP' : 'Importar .PUP',
+              style: TextStyle(
+                fontSize: 12,
+                color: firmwareReady ? AppColors.text : AppColors.onAccent,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LocalPadChip extends StatelessWidget {
+  final String slot;
+  final String device;
+  final bool active;
+
+  const _LocalPadChip({
+    required this.slot,
+    required this.device,
+    required this.active,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Spacing.md,
+        vertical: Spacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: active ? AppColors.accentSoft : AppColors.surfaceAlt,
+        borderRadius: Radii.smAll,
+        border: Border.all(
+          color: active ? AppColors.accent : AppColors.borderSubtle,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            slot,
+            style: AppTypography.mono.copyWith(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: active ? AppColors.accent : AppColors.textMuted,
+            ),
+          ),
+          const SizedBox(width: Spacing.xs),
+          Text(
+            device,
+            style: AppTypography.caption.copyWith(
+              color: active ? AppColors.text : AppColors.textMuted,
+            ),
+          ),
         ],
       ),
     );

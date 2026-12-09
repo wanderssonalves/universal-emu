@@ -5,7 +5,7 @@ pub mod ffi;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-use core_manager::bios::{self, BiosSpec, BiosValidationResult};
+use core_manager::bios::{self, BiosSpec, BiosValidationResult, CoreFirmwareDiagnostic};
 use core_manager::CoreManager;
 use library::covers::CoverCache;
 use library::scanner::ScannedGame;
@@ -70,6 +70,72 @@ pub fn validate_bios(path: String, expected_md5: String) -> Result<BiosValidatio
 
 pub fn validate_known_bios(path: String) -> Result<BiosValidationResult, String> {
     bios::validate_known_bios(PathBuf::from(path).as_path()).map_err(|e| e.to_string())
+}
+
+pub fn diagnose_core_firmware(core_id: String, system_dir: String) -> CoreFirmwareDiagnostic {
+    bios::diagnose_core_firmware(&core_id, PathBuf::from(system_dir).as_path())
+}
+
+// --- Backup / Exportação de Saves ---
+
+fn write_dir_to_zip<W: std::io::Write + std::io::Seek>(
+    base_dir: &std::path::Path,
+    current_dir: &std::path::Path,
+    dest_zip: &std::path::Path,
+    zip: &mut zip::ZipWriter<W>,
+    options: zip::write::SimpleFileOptions,
+) -> Result<usize, String> {
+    let mut count = 0usize;
+    let entries = std::fs::read_dir(current_dir).map_err(|e| e.to_string())?;
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        if path == dest_zip {
+            continue;
+        }
+        let file_type = entry.file_type().map_err(|e| e.to_string())?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        if file_type.is_dir() {
+            count += write_dir_to_zip(base_dir, &path, dest_zip, zip, options)?;
+        } else if file_type.is_file() {
+            let rel = path
+                .strip_prefix(base_dir)
+                .map_err(|e| e.to_string())?
+                .to_string_lossy()
+                .replace('\\', "/");
+            zip.start_file(rel, options).map_err(|e| e.to_string())?;
+            let mut f = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+            std::io::copy(&mut f, zip).map_err(|e| e.to_string())?;
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+/// Compacta todos os arquivos da pasta `save_dir` em um arquivo ZIP em `dest_zip_path`.
+/// Retorna o número de arquivos exportados em caso de sucesso.
+pub fn export_saves_zip(save_dir: String, dest_zip_path: String) -> Result<usize, String> {
+    let src = PathBuf::from(&save_dir);
+    if !src.is_dir() {
+        return Err(format!("Pasta de saves não encontrada: '{save_dir}'"));
+    }
+    let dest = PathBuf::from(&dest_zip_path);
+    if let Some(parent) = dest.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+    }
+
+    let file = std::fs::File::create(&dest).map_err(|e| e.to_string())?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+
+    let count = write_dir_to_zip(&src, &src, &dest, &mut zip, options)?;
+    zip.finish().map_err(|e| e.to_string())?;
+    Ok(count)
 }
 
 // --- Biblioteca e Capas ---
@@ -225,4 +291,44 @@ pub fn ra_preview_game(system: String, rom_path: String) -> Result<String, Strin
         retroachievements::unload_game();
     }
     Ok(json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn export_saves_zip_archives_nested_files() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("ue_bridge_zip_{nanos}"));
+        let saves = root.join("saves");
+        let sub = saves.join("gba");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(saves.join("game1.srm"), b"sram_data").unwrap();
+        fs::write(sub.join("game2.sav"), b"sav_data").unwrap();
+
+        let dest_zip = root.join("backup.zip");
+        let count = export_saves_zip(
+            saves.to_string_lossy().into_owned(),
+            dest_zip.to_string_lossy().into_owned(),
+        )
+        .unwrap();
+        assert_eq!(count, 2);
+
+        let f = fs::File::open(&dest_zip).unwrap();
+        let mut archive = zip::ZipArchive::new(f).unwrap();
+        assert_eq!(archive.len(), 2);
+        let mut names: Vec<String> = (0..archive.len())
+            .map(|i| archive.by_index(i).unwrap().name().to_string())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["game1.srm", "gba/game2.sav"]);
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

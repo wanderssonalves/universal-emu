@@ -47,9 +47,15 @@ public struct SwitchPadInput {
     public short Rx;
     public short Ry;
     public byte Connected;
+    public byte HasMotion;
     public byte R0;
     public byte R1;
-    public byte R2;
+    public float Ax;
+    public float Ay;
+    public float Az;
+    public float Gx;
+    public float Gy;
+    public float Gz;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -65,6 +71,7 @@ sealed class SwitchConfig {
     public int resolutionHeight { get; set; } = 720;
     public bool enableVsync { get; set; } = true;
     public string graphicsBackend { get; set; } = "vulkan";
+    public List<string> autoloadDirs { get; set; } = new();
 }
 
 sealed class Ui : IHostUIHandler {
@@ -122,13 +129,20 @@ public static unsafe class Entry {
     static Switch device;
     static OpenGLRenderer renderer;
     static VulkanRenderer vkRenderer;
+    static IRenderer activeRenderer;
+    static Thread vkRenderThread;
+    static CancellationTokenSource gpuCts;
+    static readonly object vkFrameLock = new();
+    static readonly AutoResetEvent vkFrameEvent = new(false);
     static bool useVulkan;
     static nint vkHwnd;
-    static nint vkPixelBuf;
-    static int vkPixelCap;
+    static nint vkBackBuf;
+    static int vkBackCap;
+    static nint vkFrontBuf;
+    static int vkFrontCap;
     static int vkFrameW;
     static int vkFrameH;
-    static bool vkFrameReady;
+    static volatile bool vkFrameReady;
     static string root;
     static volatile bool stopped;
     static int width = 1280;
@@ -143,6 +157,9 @@ public static unsafe class Entry {
         ControllerKeys.Zl, ControllerKeys.Zr, ControllerKeys.LStick, ControllerKeys.RStick
     ];
     static readonly List<GamepadInput> pads = new(4);
+    static readonly List<SixAxisInput> motionPads = new(4);
+    static readonly float[] identityOrientation = [1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f];
+    static delegate* unmanaged[Cdecl]<uint, int, ushort, byte> rumbleCb;
 
     public static void Stop() => stopped = true;
 
@@ -201,13 +218,21 @@ public static unsafe class Entry {
         activePadMask = -1;
         var old = device;
         var oldHwnd = vkHwnd;
+        var oldRenderThread = vkRenderThread;
+        var oldCts = gpuCts;
         device = null;
         renderer = null;
         if (vkRenderer != null) vkRenderer.OffscreenPresent = null;
         vkRenderer = null;
+        activeRenderer = null;
+        vkRenderThread = null;
+        gpuCts = null;
         vkHwnd = 0;
         useVulkan = false;
+        vkFrameReady = false;
+        vkFrameEvent.Set();
         try {
+            try { oldCts?.Cancel(); } catch {}
             if (old != null) {
                 try { old.Gpu.GPFifo.Interrupt(); } catch {}
                 var disposeTask = Task.Run(() => {
@@ -216,6 +241,8 @@ public static unsafe class Entry {
                 });
                 disposeTask.Wait(TimeSpan.FromSeconds(3));
             }
+            if (oldRenderThread is { IsAlive: true }) oldRenderThread.Join(1000);
+            try { oldCts?.Dispose(); } catch {}
         } finally {
             if (oldHwnd != 0) { try { DestroyWindow(oldHwnd); } catch {} }
             lock (queue) queue.Clear();
@@ -238,6 +265,7 @@ public static unsafe class Entry {
         }
 
         var cfg = LoadConfig(root);
+        Ryujinx.HLE.Loaders.Processes.Extensions.PartitionFileSystemExtensions.AutoloadDirs = cfg.autoloadDirs ?? [];
         dockedMode = cfg.dockedMode;
         width = Math.Clamp(cfg.resolutionWidth, 640, 3840);
         height = Math.Clamp(cfg.resolutionHeight, 360, 2160);
@@ -251,7 +279,6 @@ public static unsafe class Entry {
         GraphicsConfig.ResScale = 1f;
 
         useVulkan = !string.Equals(cfg.graphicsBackend, "opengl", StringComparison.OrdinalIgnoreCase);
-        IRenderer activeRenderer;
         if (useVulkan) {
             vkHwnd = CreateWindowExW(0, "STATIC", "UE_VK", 0, 0, 0, width, height, 0, 0, GetModuleHandleW(null), 0);
             vkRenderer = VulkanRenderer.Create(
@@ -270,7 +297,7 @@ public static unsafe class Entry {
                 },
                 () => ["VK_KHR_surface", "VK_KHR_win32_surface"]);
             vkRenderer.OffscreenPresent = OnVkFrame;
-            activeRenderer = vkRenderer;
+            activeRenderer = ((IRenderer)vkRenderer).TryMakeThreaded(BackendThreading.On);
         } else {
             renderer = new OpenGLRenderer();
             activeRenderer = renderer;
@@ -328,24 +355,54 @@ public static unsafe class Entry {
 
     static void OnVkFrame(byte[] data, int w, int h) {
         if (data == null || data.Length == 0) return;
-        if (vkPixelBuf == 0 || vkPixelCap < data.Length) {
-            if (vkPixelBuf != 0) Marshal.FreeHGlobal(vkPixelBuf);
-            vkPixelBuf = Marshal.AllocHGlobal(data.Length);
-            vkPixelCap = data.Length;
+        lock (vkFrameLock) {
+            if (vkBackBuf == 0 || vkBackCap < data.Length) {
+                if (vkBackBuf != 0) Marshal.FreeHGlobal(vkBackBuf);
+                vkBackBuf = Marshal.AllocHGlobal(data.Length);
+                vkBackCap = data.Length;
+            }
+            Marshal.Copy(data, 0, vkBackBuf, data.Length);
+            vkFrameW = w;
+            vkFrameH = h;
+            vkFrameReady = true;
         }
-        Marshal.Copy(data, 0, vkPixelBuf, data.Length);
-        vkFrameW = w;
-        vkFrameH = h;
-        vkFrameReady = true;
+        vkFrameEvent.Set();
     }
 
     static void Attach(nint proc) {
         if (useVulkan) {
-            vkRenderer.Initialize(default);
-            vkRenderer.Window.SetSize(width, height);
-            device.Gpu.SetGpuThread();
-            device.Gpu.InitializeShaderCache(CancellationToken.None);
+            gpuCts = new CancellationTokenSource();
+            vkFrameReady = false;
+            vkFrameEvent.Reset();
             RefreshConnectedControllers(1);
+            var dev = device;
+            var ren = activeRenderer;
+            var cts = gpuCts;
+            vkRenderThread = new Thread(() => {
+                try {
+                    ren.Initialize(default);
+                    ren.Window.SetSize(width, height);
+                    ren.RunLoop(() => {
+                        dev.Gpu.SetGpuThread();
+                        dev.Gpu.InitializeShaderCache(cts.Token);
+                        while (!stopped) {
+                            if (dev.WaitFifo()) dev.ProcessFrame();
+                            while (dev.ConsumeFrameAvailable()) {
+                                dev.PresentFrame(() => {});
+                            }
+                        }
+                        if (ren is Ryujinx.Graphics.GAL.Multithreading.ThreadedRenderer threaded) {
+                            threaded.FlushThreadedCommands();
+                        }
+                    });
+                } catch (Exception ex) {
+                    if (!stopped) try { Console.Error.WriteLine(ex); } catch {}
+                }
+            }) {
+                Name = "UE.VkRenderThread",
+                IsBackground = true
+            };
+            vkRenderThread.Start();
             return;
         }
         var bindings = new Bindings(proc);
@@ -363,12 +420,11 @@ public static unsafe class Entry {
         DrainAudio(audio);
         if (!useVulkan) {
             renderer.OutputFramebuffer = checked((int)target);
-        } else {
-            vkFrameReady = false;
         }
 
         int connectedMask = 1;
         pads.Clear();
+        motionPads.Clear();
         for (int p = 0; p < 4; p++) {
             if (p != 0 && rawPads[p].Connected == 0) continue;
             if (p != 0) connectedMask |= 1 << p;
@@ -377,8 +433,9 @@ public static unsafe class Entry {
             for (int i = 0; i < 16; i++) {
                 if ((b & (1 << i)) != 0) mask |= keys[i];
             }
+            var pid = (p == 0 && !dockedMode) ? PlayerIndex.Handheld : (PlayerIndex)p;
             pads.Add(new GamepadInput {
-                PlayerId = (p == 0 && !dockedMode) ? PlayerIndex.Handheld : (PlayerIndex)p,
+                PlayerId = pid,
                 Buttons = mask,
                 LStick = new AnalogStickState {
                     X = Math.Clamp((int)rawPads[p].Lx, -32767, 32767),
@@ -389,30 +446,70 @@ public static unsafe class Entry {
                     Y = Math.Clamp(-(int)rawPads[p].Ry, -32767, 32767),
                 },
             });
+            if (rawPads[p].HasMotion != 0) {
+                motionPads.Add(new SixAxisInput {
+                    PlayerId = pid,
+                    Accelerometer = new System.Numerics.Vector3(rawPads[p].Ax, rawPads[p].Ay, rawPads[p].Az),
+                    Gyroscope = new System.Numerics.Vector3(rawPads[p].Gx, rawPads[p].Gy, rawPads[p].Gz),
+                    Rotation = System.Numerics.Vector3.Zero,
+                    Orientation = identityOrientation,
+                });
+            }
         }
 
         RefreshConnectedControllers(connectedMask);
         Ryujinx.Horizon.Horizon.CurrentProcessBackup = HidService.HidProcess;
         HidService.HidImpl.Npads.Update(pads);
+        if (motionPads.Count > 0) {
+            HidService.HidImpl.Npads.UpdateSixAxis(motionPads);
+        }
+        if (rumbleCb != null) {
+            for (int p = 0; p < 4; p++) {
+                if (p != 0 && rawPads[p].Connected == 0) continue;
+                var pid = (p == 0 && !dockedMode) ? PlayerIndex.Handheld : (PlayerIndex)p;
+                var rq = HidService.HidImpl.Npads.GetRumbleQueue(pid);
+                bool hasVib = false;
+                (Ryujinx.Horizon.Sdk.Hid.Types.Vibration.VibrationValue, Ryujinx.Horizon.Sdk.Hid.Types.Vibration.VibrationValue) latest = default;
+                while (rq.TryDequeue(out var vib)) {
+                    latest = vib;
+                    hasVib = true;
+                }
+                if (hasVib) {
+                    ushort strong = (ushort)Math.Clamp((int)(Math.Max(latest.Item1.AmplitudeLow, latest.Item2.AmplitudeLow) * 65535f), 0, 65535);
+                    ushort weak = (ushort)Math.Clamp((int)(Math.Max(latest.Item1.AmplitudeHigh, latest.Item2.AmplitudeHigh) * 65535f), 0, 65535);
+                    rumbleCb((uint)p, 0, strong);
+                    rumbleCb((uint)p, 1, weak);
+                }
+            }
+        }
 
         int ready = 0;
-        long end = Environment.TickCount64 + 16;
-        do {
-            if (device.WaitFifo()) device.ProcessFrame();
-            if (device.ConsumeFrameAvailable()) {
-                device.PresentFrame(() => {});
-                if (!useVulkan || vkFrameReady) {
+        if (useVulkan) {
+            if (!vkFrameReady) vkFrameEvent.WaitOne(16);
+            lock (vkFrameLock) {
+                if (vkFrameReady && vkBackBuf != 0) {
+                    (vkFrontBuf, vkBackBuf) = (vkBackBuf, vkFrontBuf);
+                    (vkFrontCap, vkBackCap) = (vkBackCap, vkFrontCap);
+                    vkFrameReady = false;
+                    ready = 1;
+                    if (target != 0) {
+                        VkFrameOut* vkOut = (VkFrameOut*)target;
+                        vkOut->Pixels = vkFrontBuf;
+                        vkOut->Width = vkFrameW;
+                        vkOut->Height = vkFrameH;
+                    }
+                }
+            }
+        } else {
+            long end = Environment.TickCount64 + 16;
+            do {
+                if (device.WaitFifo()) device.ProcessFrame();
+                if (device.ConsumeFrameAvailable()) {
+                    device.PresentFrame(() => {});
                     ready = 1;
                     break;
                 }
-            }
-        } while (!stopped && Environment.TickCount64 < end);
-
-        if (useVulkan && ready == 1 && target != 0) {
-            VkFrameOut* vkOut = (VkFrameOut*)target;
-            vkOut->Pixels = vkPixelBuf;
-            vkOut->Width = vkFrameW;
-            vkOut->Height = vkFrameH;
+            } while (!stopped && Environment.TickCount64 < end);
         }
 
         DrainAudio(audio);
@@ -441,6 +538,7 @@ public static unsafe class Entry {
                     return 1;
                 }
                 case 5: return useVulkan ? 1 : 0;
+                case 6: rumbleCb = (delegate* unmanaged[Cdecl]<uint, int, ushort, byte>)a; return 1;
                 default: return -1;
             }
         } catch (Exception ex) {

@@ -6,7 +6,6 @@ import '../../core/theme/console_branding.dart';
 import '../../core/theme/tokens.dart';
 import '../player/player_screen.dart';
 import 'game_detail_screen.dart';
-import 'game_detail_sheet.dart';
 import 'widgets/game_card.dart';
 
 class GameItem {

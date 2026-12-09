@@ -51,7 +51,7 @@ pub fn libretro_repo_name(system: &str) -> &str {
         "PS2" | "PlayStation 2" => "Sony_-_PlayStation_2",
         "PSP" | "PlayStation Portable" | "PlayStation Portable (PSP)" => "Sony_-_PlayStation_Portable",
         "PS3" | "PlayStation 3" => "Sony_-_PlayStation_3",
-        "PlayStation Vita" => "Sony_-_PlayStation_Vita",
+        "PS Vita" | "PlayStation Vita" => "Sony_-_PlayStation_Vita",
         "Atari 2600" => "Atari_-_2600",
         "Atari 7800" => "Atari_-_7800",
         "Atari Lynx" => "Atari_-_Lynx",

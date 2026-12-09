@@ -13,6 +13,7 @@ Dispatch dispatch{};
 FirmwareOp firmware_op{};
 std::string content, systemDir;
 retro_hw_get_proc_address_t proc{};
+retro_set_rumble_state_t rumble_cb{};
 bool live{}, restart{};
 
 bool bind_runtime() {
@@ -123,6 +124,10 @@ void switch_get_dimensions(unsigned* width, unsigned* height) {
         *width = dims[0];
         *height = dims[1];
     }
+}
+void switch_set_rumble_callback(retro_set_rumble_state_t cb) {
+    rumble_cb = cb;
+    if (dispatch) dispatch(6, reinterpret_cast<intptr_t>(rumble_cb), 0, 0);
 }
 void switch_reset() { restart=live; }
 void switch_close() {

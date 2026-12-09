@@ -68,6 +68,30 @@ pub fn known_bios_specs() -> Vec<BiosSpec> {
             required: false,
             description: "Game Boy Advance BIOS (opcional)".to_string(),
         },
+        BiosSpec {
+            filename: "PS3UPDAT.PUP".to_string(),
+            system: "PlayStation 3".to_string(),
+            core_id: "ue_ps3".to_string(),
+            md5: String::new(),
+            required: true,
+            description: "Firmware oficial do PlayStation 3 (necessário para RPCS3)".to_string(),
+        },
+        BiosSpec {
+            filename: "PSP2UPDAT.PUP".to_string(),
+            system: "PlayStation Vita".to_string(),
+            core_id: "ue_vita".to_string(),
+            md5: String::new(),
+            required: true,
+            description: "Firmware oficial do PlayStation Vita (necessário para Vita3K)".to_string(),
+        },
+        BiosSpec {
+            filename: "keys.txt".to_string(),
+            system: "Wii U".to_string(),
+            core_id: "ue_wiiu".to_string(),
+            md5: String::new(),
+            required: false,
+            description: "Chaves Wii U (opcional para .wua/.rpx; necessária para .wud/.wux no Cemu)".to_string(),
+        },
     ]
 }
 
@@ -110,6 +134,7 @@ pub fn validate_bios_file(
 }
 
 /// Valida um arquivo de BIOS importado pelo usuário comparando com `known_bios_specs()`.
+/// Para firmwares/chaves sem hash fixo (`md5` vazio), valida existência e conteúdo não vazio.
 pub fn validate_known_bios(path: &Path) -> Result<BiosValidationResult, BiosError> {
     let filename = path
         .file_name()
@@ -121,5 +146,263 @@ pub fn validate_known_bios(path: &Path) -> Result<BiosValidationResult, BiosErro
         .find(|s| s.filename.eq_ignore_ascii_case(filename))
         .ok_or_else(|| BiosError::UnknownBios(filename.to_string()))?;
 
+    if spec.md5.is_empty() {
+        let actual_md5 = compute_file_md5(path)?;
+        let non_empty = std::fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false);
+        return Ok(BiosValidationResult {
+            filename: filename.to_string(),
+            expected_md5: String::new(),
+            actual_md5,
+            valid: non_empty,
+        });
+    }
+
     validate_bios_file(path, &spec.md5)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CoreFirmwareDiagnostic {
+    pub core_id: String,
+    pub backend_name: String,
+    pub system: String,
+    pub ready: bool,
+    pub required: bool,
+    pub expected_files: Vec<String>,
+    pub found_files: Vec<String>,
+    pub missing_files: Vec<String>,
+    pub message: String,
+}
+
+fn non_empty_file(path: &Path) -> bool {
+    path.is_file() && std::fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false)
+}
+
+fn non_empty_dir(path: &Path) -> bool {
+    path.is_dir()
+        && std::fs::read_dir(path)
+            .map(|mut d| d.next().is_some())
+            .unwrap_or(false)
+}
+
+/// Diagnostica se os arquivos de BIOS/firmware esperados por um core estão presentes em `system_dir`.
+pub fn diagnose_core_firmware(core_id: &str, system_dir: &Path) -> CoreFirmwareDiagnostic {
+    let sys_display = system_dir.display();
+    match core_id {
+        "ue_ps3" | "rpcs3" => {
+            let candidates = [
+                ("PS3UPDAT.PUP", system_dir.join("PS3UPDAT.PUP"), false),
+                ("rpcs3/dev_flash", system_dir.join("rpcs3").join("dev_flash"), true),
+                ("dev_flash", system_dir.join("dev_flash"), true),
+            ];
+            let found: Vec<String> = candidates
+                .iter()
+                .filter(|(_, p, is_dir)| if *is_dir { non_empty_dir(p) } else { non_empty_file(p) })
+                .map(|(label, _, _)| (*label).to_string())
+                .collect();
+            let ready = !found.is_empty();
+            let missing = if ready {
+                Vec::new()
+            } else {
+                vec!["PS3UPDAT.PUP".to_string()]
+            };
+            let message = if ready {
+                format!("Firmware PS3 detectada ({}) para RPCS3.", found.join(", "))
+            } else {
+                format!(
+                    "Firmware PS3 ausente: coloque PS3UPDAT.PUP (ou rpcs3/dev_flash) em '{sys_display}' para executar jogos no RPCS3."
+                )
+            };
+            CoreFirmwareDiagnostic {
+                core_id: core_id.to_string(),
+                backend_name: "rpcs3".to_string(),
+                system: "PlayStation 3".to_string(),
+                ready,
+                required: true,
+                expected_files: vec!["PS3UPDAT.PUP".to_string(), "rpcs3/dev_flash".to_string()],
+                found_files: found,
+                missing_files: missing,
+                message,
+            }
+        }
+        "ue_vita" | "vita3k" => {
+            let candidates = [
+                ("PSP2UPDAT.PUP", system_dir.join("PSP2UPDAT.PUP"), false),
+                ("PSVUPDAT.PUP", system_dir.join("PSVUPDAT.PUP"), false),
+                ("vita3k/os0", system_dir.join("vita3k").join("os0"), true),
+            ];
+            let found: Vec<String> = candidates
+                .iter()
+                .filter(|(_, p, is_dir)| if *is_dir { non_empty_dir(p) } else { non_empty_file(p) })
+                .map(|(label, _, _)| (*label).to_string())
+                .collect();
+            let ready = !found.is_empty();
+            let missing = if ready {
+                Vec::new()
+            } else {
+                vec!["PSP2UPDAT.PUP".to_string()]
+            };
+            let message = if ready {
+                format!("Firmware PS Vita detectada ({}) para Vita3K.", found.join(", "))
+            } else {
+                format!(
+                    "Firmware PS Vita ausente: coloque PSP2UPDAT.PUP em '{sys_display}' para executar jogos no Vita3K."
+                )
+            };
+            CoreFirmwareDiagnostic {
+                core_id: core_id.to_string(),
+                backend_name: "vita3k".to_string(),
+                system: "PlayStation Vita".to_string(),
+                ready,
+                required: true,
+                expected_files: vec!["PSP2UPDAT.PUP".to_string(), "PSVUPDAT.PUP".to_string()],
+                found_files: found,
+                missing_files: missing,
+                message,
+            }
+        }
+        "ue_wiiu" | "cemu" => {
+            let candidates = [
+                ("keys.txt", system_dir.join("keys.txt")),
+                ("cemu/keys.txt", system_dir.join("cemu").join("keys.txt")),
+            ];
+            let found: Vec<String> = candidates
+                .iter()
+                .filter(|(_, p)| non_empty_file(p))
+                .map(|(label, _)| (*label).to_string())
+                .collect();
+            let missing = if found.is_empty() {
+                vec!["keys.txt".to_string()]
+            } else {
+                Vec::new()
+            };
+            let message = if found.is_empty() {
+                format!(
+                    "Wii U (Cemu) pronto para .wua/.rpx; para imagens criptografadas (.wud/.wux), adicione keys.txt em '{sys_display}'."
+                )
+            } else {
+                format!("Chaves Wii U detectadas ({}) para Cemu.", found.join(", "))
+            };
+            CoreFirmwareDiagnostic {
+                core_id: core_id.to_string(),
+                backend_name: "cemu".to_string(),
+                system: "Wii U".to_string(),
+                ready: true,
+                required: false,
+                expected_files: vec!["keys.txt".to_string()],
+                found_files: found,
+                missing_files: missing,
+                message,
+            }
+        }
+        "swanstation" => {
+            let candidates = ["scph5500.bin", "scph5501.bin", "scph5502.bin"];
+            let found: Vec<String> = candidates
+                .iter()
+                .filter(|f| non_empty_file(&system_dir.join(f)))
+                .map(|f| (*f).to_string())
+                .collect();
+            let ready = !found.is_empty();
+            let missing: Vec<String> = if ready {
+                Vec::new()
+            } else {
+                candidates.iter().map(|s| (*s).to_string()).collect()
+            };
+            let message = if ready {
+                format!("BIOS PS1 detectada ({}).", found.join(", "))
+            } else {
+                format!(
+                    "BIOS PS1 ausente: coloque scph5500.bin, scph5501.bin ou scph5502.bin em '{sys_display}'."
+                )
+            };
+            CoreFirmwareDiagnostic {
+                core_id: core_id.to_string(),
+                backend_name: "swanstation".to_string(),
+                system: "PlayStation".to_string(),
+                ready,
+                required: true,
+                expected_files: candidates.iter().map(|s| (*s).to_string()).collect(),
+                found_files: found,
+                missing_files: missing,
+                message,
+            }
+        }
+        _ => CoreFirmwareDiagnostic {
+            core_id: core_id.to_string(),
+            backend_name: core_id.to_string(),
+            system: String::new(),
+            ready: true,
+            required: false,
+            expected_files: Vec::new(),
+            found_files: Vec::new(),
+            missing_files: Vec::new(),
+            message: format!("Nenhuma BIOS obrigatória registrada para '{core_id}'."),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("ue_bios_test_{name}_{nanos}"));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn ps3_vita_wiiu_diagnostics_report_missing_and_present_correctly() {
+        let dir = temp_dir("fw_diag");
+
+        let ps3_missing = diagnose_core_firmware("ue_ps3", &dir);
+        assert!(!ps3_missing.ready);
+        assert!(ps3_missing.required);
+        assert_eq!(ps3_missing.backend_name, "rpcs3");
+        assert!(ps3_missing.message.contains("PS3UPDAT.PUP"));
+
+        fs::write(dir.join("PS3UPDAT.PUP"), b"dummy_pup").unwrap();
+        let ps3_ok = diagnose_core_firmware("ue_ps3", &dir);
+        assert!(ps3_ok.ready);
+        assert!(ps3_ok.missing_files.is_empty());
+
+        let vita_missing = diagnose_core_firmware("ue_vita", &dir);
+        assert!(!vita_missing.ready);
+        assert_eq!(vita_missing.backend_name, "vita3k");
+        assert!(vita_missing.message.contains("PSP2UPDAT.PUP"));
+
+        fs::write(dir.join("PSP2UPDAT.PUP"), b"dummy_vita").unwrap();
+        let vita_ok = diagnose_core_firmware("ue_vita", &dir);
+        assert!(vita_ok.ready);
+
+        let wiiu_no_keys = diagnose_core_firmware("ue_wiiu", &dir);
+        assert!(wiiu_no_keys.ready);
+        assert!(!wiiu_no_keys.required);
+        assert_eq!(wiiu_no_keys.backend_name, "cemu");
+        assert_eq!(wiiu_no_keys.missing_files, vec!["keys.txt".to_string()]);
+
+        fs::write(dir.join("keys.txt"), b"0000").unwrap();
+        let wiiu_keys = diagnose_core_firmware("ue_wiiu", &dir);
+        assert!(wiiu_keys.ready);
+        assert!(wiiu_keys.missing_files.is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validate_known_bios_accepts_variable_hash_firmware() {
+        let dir = temp_dir("known_var");
+        let pup = dir.join("PS3UPDAT.PUP");
+        fs::write(&pup, b"ps3_fw_bytes").unwrap();
+        let res = validate_known_bios(&pup).unwrap();
+        assert!(res.valid);
+        assert!(res.expected_md5.is_empty());
+        assert!(!res.actual_md5.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

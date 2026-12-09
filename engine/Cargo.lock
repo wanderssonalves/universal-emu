@@ -121,6 +121,7 @@ dependencies = [
  "libretro_host",
  "retroachievements",
  "serde_json",
+ "zip",
 ]
 
 [[package]]
@@ -1339,7 +1340,6 @@ dependencies = [
  "log",
  "reqwest",
  "serde",
- "serde_json",
 ]
 
 [[package]]

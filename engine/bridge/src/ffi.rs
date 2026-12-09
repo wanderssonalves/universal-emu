@@ -431,3 +431,38 @@ pub unsafe extern "C" fn emu_switch_install_firmware(
         }
     }
 }
+
+/// Diagnostica requisitos de BIOS/firmware para um core (ex: `ue_ps3`, `ue_vita`, `ue_wiiu`)
+/// e grava o JSON `CoreFirmwareDiagnostic` em `out_buf`.
+#[no_mangle]
+pub unsafe extern "C" fn emu_diagnose_core_firmware(
+    core_id: *const c_char,
+    system_dir: *const c_char,
+    out_buf: *mut u8,
+    out_cap: usize,
+) -> i32 {
+    let (Some(id), Some(sys)) = (cstr_to_string(core_id), cstr_to_string(system_dir)) else {
+        return -1;
+    };
+    let diag = crate::diagnose_core_firmware(id, sys);
+    match serde_json::to_string(&diag) {
+        Ok(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
+        Err(_) => -2,
+    }
+}
+
+/// Compacta todos os saves de `save_dir` em um arquivo ZIP em `dest_zip_path`.
+/// Retorna a quantidade de arquivos exportados (>= 0), `-1` para ponteiros inválidos, ou `-2` em erro de I/O.
+#[no_mangle]
+pub unsafe extern "C" fn emu_export_saves_zip(
+    save_dir: *const c_char,
+    dest_zip_path: *const c_char,
+) -> i32 {
+    let (Some(src), Some(dst)) = (cstr_to_string(save_dir), cstr_to_string(dest_zip_path)) else {
+        return -1;
+    };
+    match crate::export_saves_zip(src, dst) {
+        Ok(count) => count as i32,
+        Err(_) => -2,
+    }
+}

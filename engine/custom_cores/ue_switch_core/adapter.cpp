@@ -9,7 +9,9 @@ retro_audio_sample_t sample{};
 retro_input_poll_t poll{};
 retro_input_state_t input{};
 retro_hw_render_callback hw{};
-bool loaded{}, attached{}, vk_mode{};
+retro_rumble_interface rumble{};
+retro_sensor_interface sensor{};
+bool loaded{}, attached{}, vk_mode{}, has_rumble{}, has_sensor{};
 unsigned video_width = 1280;
 unsigned video_height = 720;
 
@@ -56,6 +58,15 @@ bool retro_load_game(const retro_game_info* game) {
         !env(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &saves) || !saves || !*saves) return false;
     loaded = switch_open(game->path, system, saves);
     if (!loaded) return false;
+    has_rumble = env(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &rumble) && rumble.set_rumble_state != nullptr;
+    switch_set_rumble_callback(has_rumble ? rumble.set_rumble_state : nullptr);
+    has_sensor = env(RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE, &sensor) &&
+                 sensor.set_sensor_state != nullptr &&
+                 sensor.get_sensor_input != nullptr;
+    if (has_sensor) {
+        sensor.set_sensor_state(0, RETRO_SENSOR_ACCELEROMETER_ENABLE, 60);
+        sensor.set_sensor_state(0, RETRO_SENSOR_GYROSCOPE_ENABLE, 60);
+    }
     switch_get_dimensions(&video_width, &video_height);
     vk_mode = switch_is_vulkan();
     if (vk_mode) {
@@ -105,6 +116,15 @@ void retro_run() {
         pads[p].rx = rx;
         pads[p].ry = ry;
         pads[p].connected = (p == 0 || mask != 0 || lx != 0 || ly != 0 || rx != 0 || ry != 0) ? 1 : 0;
+        if (has_sensor && p == 0) {
+            pads[p].has_motion = 1;
+            pads[p].accel[0] = sensor.get_sensor_input(0, RETRO_SENSOR_ACCELEROMETER_X);
+            pads[p].accel[1] = sensor.get_sensor_input(0, RETRO_SENSOR_ACCELEROMETER_Y);
+            pads[p].accel[2] = sensor.get_sensor_input(0, RETRO_SENSOR_ACCELEROMETER_Z);
+            pads[p].gyro[0] = sensor.get_sensor_input(0, RETRO_SENSOR_GYROSCOPE_X);
+            pads[p].gyro[1] = sensor.get_sensor_input(0, RETRO_SENSOR_GYROSCOPE_Y);
+            pads[p].gyro[2] = sensor.get_sensor_input(0, RETRO_SENSOR_GYROSCOPE_Z);
+        }
     }
     if (vk_mode) {
         const void* pixels = nullptr;
@@ -121,6 +141,13 @@ void retro_run() {
 }
 void retro_reset() { if (loaded) switch_reset(); }
 void retro_unload_game() {
+    if (has_sensor) {
+        sensor.set_sensor_state(0, RETRO_SENSOR_ACCELEROMETER_DISABLE, 0);
+        sensor.set_sensor_state(0, RETRO_SENSOR_GYROSCOPE_DISABLE, 0);
+        has_sensor = false;
+    }
+    has_rumble = false;
+    switch_set_rumble_callback(nullptr);
     detach();
     if (loaded) switch_close();
     loaded = false;

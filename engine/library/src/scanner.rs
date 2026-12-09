@@ -22,6 +22,12 @@ pub struct ScannedGame {
 fn is_ignored_bios_or_aux(file_name_lower: &str) -> bool {
     file_name_lower.starts_with("scph")
         || file_name_lower.contains("bios")
+        || file_name_lower.starts_with("ps3updat")
+        || file_name_lower.starts_with("psp2updat")
+        || file_name_lower.starts_with("psvupdat")
+        || file_name_lower == "keys.txt"
+        || file_name_lower == "prod.keys"
+        || file_name_lower == "title.keys"
         || file_name_lower.ends_with(".srm")
         || file_name_lower.ends_with(".sav")
         || file_name_lower.ends_with(".state")

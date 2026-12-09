@@ -52,6 +52,8 @@ pub fn switch_firmware_op(
         let ver = CStr::from_ptr(out.as_ptr() as *const c_char)
             .to_string_lossy()
             .into_owned();
+        // Mantém ue_switch_libretro.dll residente no processo após inicializar o runtime .NET (hostfxr).
+        std::mem::forget(lib);
         Ok(ver)
     }
 }

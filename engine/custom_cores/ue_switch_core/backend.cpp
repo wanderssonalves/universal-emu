@@ -20,7 +20,7 @@ bool bind_runtime() {
     HMODULE self{};
     wchar_t name[32768];
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            GET_MODULE_HANDLE_EX_FLAG_PIN,
             reinterpret_cast<LPCWSTR>(&dispatch), &self)) return false;
     auto n = GetModuleFileNameW(self, name, 32768);
     if (!n || n >= 32768) return false;

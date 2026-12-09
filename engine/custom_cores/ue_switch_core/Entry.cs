@@ -162,9 +162,15 @@ public static unsafe class Entry {
         var old = device;
         device = null;
         renderer = null;
-        try { old?.Dispose(); }
-        finally {
-            old?.DisposeGpu();
+        try {
+            if (old != null) {
+                var disposeTask = Task.Run(() => {
+                    try { old.Dispose(); }
+                    finally { old.DisposeGpu(); }
+                });
+                disposeTask.Wait(TimeSpan.FromSeconds(3));
+            }
+        } finally {
             lock (queue) queue.Clear();
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -196,7 +202,7 @@ public static unsafe class Entry {
             new DeviceConfig(
                 MemoryConfiguration.MemoryConfiguration4GiB,
                 MemoryManagerMode.SoftwarePageTable,
-                false, false, 0, false,
+                true, false, 0, false,
                 IntegrityCheckLevel.ErrorOnInvalid,
                 false, MultiplayerMode.Disabled, "", "UTC", 0,
                 Language.AmericanEnglish, RegionCode.USA,

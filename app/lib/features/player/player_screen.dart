@@ -743,6 +743,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       style: AppTypography.bodyMuted,
                     ),
                     const SizedBox(height: Spacing.md),
+                    if (_emulationStarted) ...[
+                      const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          color: AppColors.accent,
+                        ),
+                      ),
+                      const SizedBox(height: Spacing.sm),
+                    ],
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: Spacing.md,
@@ -754,8 +765,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         border: Border.all(color: AppColors.border),
                       ),
                       child: Text(
-                        _statusMessage ??
-                            'Pressione ESC ou clique para abrir o menu rápido',
+                        _emulationStarted
+                            ? 'Carregando jogo e compilando shaders...'
+                            : (_statusMessage ??
+                                'Pressione ESC ou clique para abrir o menu rápido'),
                         textAlign: TextAlign.center,
                         style: AppTypography.caption
                             .copyWith(color: AppColors.textMuted),

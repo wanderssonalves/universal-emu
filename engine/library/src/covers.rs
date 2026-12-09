@@ -185,7 +185,70 @@ impl CoverCache {
             }
         }
 
+        // Camada 3: Nintendo Switch via catálogo público Nintendo Europe (pois libretro-thumbnails não possui Switch)
+        if system.eq_ignore_ascii_case("Nintendo Switch") {
+            if let Some(path) = self.fetch_switch_nintendo_cover(&client, system, base, crc32) {
+                return Ok(path);
+            }
+        }
+
         Err(CoverError::NotFound(title.to_string()))
+    }
+
+    fn fetch_switch_nintendo_cover(
+        &self,
+        client: &reqwest::blocking::Client,
+        system: &str,
+        base_title: &str,
+        crc32: &str,
+    ) -> Option<PathBuf> {
+        let query = percent_encode_segment(base_title);
+        let search_url = format!(
+            "https://searching.nintendo-europe.com/en/select?q={query}&fq=type:GAME&rows=6&wt=json"
+        );
+        let resp = client.get(&search_url).send().ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let json: serde_json::Value = serde_json::from_str(&resp.text().ok()?).ok()?;
+        let docs = json.get("response")?.get("docs")?.as_array()?;
+
+        let mut best_url: Option<String> = None;
+        for doc in docs {
+            let is_switch = doc
+                .get("system_names_txt")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .any(|s| s.as_str().unwrap_or("").contains("Switch"))
+                })
+                .unwrap_or(false);
+            let img = doc
+                .get("image_url")
+                .or_else(|| doc.get("image_url_sq_s"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty());
+            if let Some(u) = img {
+                if is_switch || u.contains("nintendo_switch") {
+                    best_url = Some(u.to_string());
+                    break;
+                }
+                if best_url.is_none() {
+                    best_url = Some(u.to_string());
+                }
+            }
+        }
+
+        let img_url = best_url?;
+        let img_resp = client.get(&img_url).send().ok()?;
+        if !img_resp.status().is_success() {
+            return None;
+        }
+        let bytes = img_resp.bytes().ok()?;
+        if bytes.is_empty() {
+            return None;
+        }
+        self.save_cover(system, crc32, &bytes).ok()
     }
 
     fn save_cover(&self, system: &str, crc32: &str, bytes: &[u8]) -> Result<PathBuf, CoverError> {

@@ -320,7 +320,7 @@ class _EmulatorCardState extends State<EmulatorCard> {
             if (widget.installed) ...[
               FocusableButton(
                 onPressed: widget.busy ? null : widget.onInstallOrUpdate,
-                backgroundColor: const Color(0xFF1F2737),
+                backgroundColor: AppColors.cardSurfaceHover,
                 borderColor: AppColors.border,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 9),

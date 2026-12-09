@@ -724,7 +724,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               FocusableButton(
                 onPressed: () => NativeBridge.instance
                     .openFolderInExplorer(NativeBridge.instance.savesDir),
-                backgroundColor: const Color(0xFF1F2737),
+                backgroundColor: AppColors.cardSurfaceHover,
                 borderColor: AppColors.border,
                 child: const Text('Abrir Pasta de Saves'),
               ),
@@ -771,7 +771,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 FocusableButton(
                   onPressed: () => _pickStandaloneExe(coreId, label),
-                  backgroundColor: const Color(0xFF1F2737),
+                  backgroundColor: AppColors.cardSurfaceHover,
                   borderColor: AppColors.border,
                   child: const Text('Selecionar .exe'),
                 ),

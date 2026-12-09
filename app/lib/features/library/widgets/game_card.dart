@@ -107,7 +107,6 @@ class _SystemTabPillState extends State<_SystemTabPill> {
 
   @override
   Widget build(BuildContext context) {
-    final active = widget.selected || _focused;
     return FocusableActionDetector(
       onShowHoverHighlight: (v) => setState(() => _hovered = v),
       onShowFocusHighlight: (v) => setState(() => _focused = v),
@@ -128,35 +127,25 @@ class _SystemTabPillState extends State<_SystemTabPill> {
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(10),
-              gradient: widget.selected
-                  ? const LinearGradient(
-                      colors: [AppColors.bluePrimary, AppColors.blueAccent],
-                    )
-                  : null,
               color: widget.selected
-                  ? null
+                  ? AppColors.accent
                   : ((_hovered || _focused)
                       ? AppColors.cardSurfaceHover
                       : AppColors.cardSurface),
               border: Border.all(
-                color: active ? AppColors.blueAccent : AppColors.border,
+                color: _focused
+                    ? AppColors.accent
+                    : (widget.selected ? AppColors.accent : AppColors.border),
                 width: _focused ? 2 : 1,
               ),
-              boxShadow: active
-                  ? [
-                      BoxShadow(
-                        color: AppColors.bluePrimary.withValues(alpha: 0.45),
-                        blurRadius: 14,
-                      ),
-                    ]
-                  : null,
+              boxShadow: _focused ? AppTheme.focusRing() : null,
             ),
             child: Text(
               widget.label,
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
-                color: widget.selected ? Colors.white : AppColors.textSecondary,
+                color: widget.selected ? AppColors.onAccent : AppColors.textSecondary,
               ),
             ),
           ),

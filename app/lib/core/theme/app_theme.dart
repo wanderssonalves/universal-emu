@@ -1,86 +1,221 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
+import 'tokens.dart';
+
+/// Aliases de cor mantidos para compatibilidade com o cÃ³digo existente.
+///
+/// Os nomes antigos (`bluePrimary`, `greenAction`, ...) continuam vÃ¡lidos, mas
+/// todos apontam para a paleta semÃ¢ntica em `tokens.dart`. CÃ³digo novo deve
+/// preferir os nomes semÃ¢nticos (`accent`, `success`, `danger`, ...).
 class AppColors {
-  static const Color bgPrimary = Color(0xFF0B0E14);
-  static const Color bgSecondary = Color(0xFF121620);
-  static const Color sidebarBg = Color(0xFF0E131D);
-  static const Color cardSurface = Color(0xFF151D2A);
-  static const Color cardSurfaceHover = Color(0xFF1B2536);
-  static const Color border = Color(0xFF29364A);
-  static const Color borderSubtle = Color(0xFF1C2536);
+  // ----- Nomes legados (compatibilidade) -----
+  static const Color bgPrimary = AppPalette.bg;
+  static const Color bgSecondary = AppPalette.surfaceAlt;
+  static const Color sidebarBg = AppPalette.sidebar;
+  static const Color cardSurface = AppPalette.surface;
+  static const Color cardSurfaceHover = AppPalette.surfaceAlt;
+  static const Color border = AppPalette.border;
+  static const Color borderSubtle = AppPalette.borderSubtle;
 
-  static const Color bluePrimary = Color(0xFF008CFF);
-  static const Color blueAccent = Color(0xFF00C8FF);
-  static const Color greenAction = Color(0xFF16D900);
-  static const Color redDanger = Color(0xFFEF4444);
-  static const Color yellowAlert = Color(0xFFFACC15);
+  static const Color bluePrimary = AppPalette.accent;
+  static const Color blueAccent = AppPalette.accentBright;
+  static const Color greenAction = AppPalette.success;
+  static const Color redDanger = AppPalette.danger;
+  static const Color yellowAlert = AppPalette.warning;
 
-  static const Color textPrimary = Color(0xFFF5F7FA);
-  static const Color textSecondary = Color(0xFF94A3B8);
+  static const Color textPrimary = AppPalette.text;
+  static const Color textSecondary = AppPalette.textMuted;
+
+  // ----- Nomes semÃ¢nticos (preferir nos novos widgets) -----
+  static const Color bg = AppPalette.bg;
+  static const Color surface = AppPalette.surface;
+  static const Color surfaceAlt = AppPalette.surfaceAlt;
+  static const Color sidebar = AppPalette.sidebar;
+  static const Color text = AppPalette.text;
+  static const Color textMuted = AppPalette.textMuted;
+  static const Color textDisabled = AppPalette.textDisabled;
+  static const Color accent = AppPalette.accent;
+  static const Color accentBright = AppPalette.accentBright;
+  static const Color accentSoft = AppPalette.accentSoft;
+  static const Color onAccent = AppPalette.onAccent;
+  static const Color success = AppPalette.success;
+  static const Color danger = AppPalette.danger;
+  static const Color warning = AppPalette.warning;
+  static const Color info = AppPalette.info;
+  static const Color scrim = AppPalette.scrim;
+  static const Color scrimStrong = AppPalette.scrimStrong;
 }
 
 class AppTheme {
-  static const Color background = AppColors.bgPrimary;
-  static const Color surface = AppColors.cardSurface;
-  static const Color surfaceElevated = AppColors.bgSecondary;
-  static const Color border = AppColors.border;
-  static const Color accent = AppColors.bluePrimary;
-  static const Color playGreen = AppColors.greenAction;
+  static const Color background = AppPalette.bg;
+  static const Color surface = AppPalette.surface;
+  static const Color surfaceElevated = AppPalette.surfaceAlt;
+  static const Color sidebar = AppPalette.sidebar;
+  static const Color border = AppPalette.border;
+  static const Color accent = AppPalette.accent;
+  static const Color playGreen = AppPalette.success;
 
+  /// DecoraÃ§Ã£o de card discreta (substitui o antigo "neon" com glow).
+  ///
+  /// O nome foi mantido para nÃ£o quebrar as ~30 chamadas existentes, mas o
+  /// resultado agora Ã©: superfÃ­cie sÃ³lida, borda de 1px, sombra preta sutil e,
+  /// quando focado, anel de 2px com o acento Ãºnico (sem brilho colorido).
   static BoxDecoration neonCardDecoration({
     bool focused = false,
-    double radius = 12,
+    double radius = Radii.md,
     Color? backgroundColor,
   }) {
     return BoxDecoration(
-      color: backgroundColor ?? AppColors.cardSurface,
+      color: backgroundColor ?? AppPalette.surface,
       borderRadius: BorderRadius.circular(radius),
       border: Border.all(
-        color: focused ? AppColors.blueAccent : AppColors.border,
+        color: focused ? AppPalette.accent : AppPalette.border,
         width: focused ? 2 : 1,
       ),
       boxShadow: focused
-          ? [
-              BoxShadow(
-                color: AppColors.bluePrimary.withValues(alpha: 0.45),
-                blurRadius: 18,
-                spreadRadius: 1,
-              ),
-            ]
-          : null,
+          ? Elevation.focusRingWithDepth(AppPalette.accent)
+          : Elevation.level1,
     );
   }
 
+  /// Nome semÃ¢ntico para cÃ³digo novo.
+  static BoxDecoration cardDecoration({
+    bool focused = false,
+    double radius = Radii.md,
+    Color? backgroundColor,
+  }) =>
+      neonCardDecoration(
+        focused: focused,
+        radius: radius,
+        backgroundColor: backgroundColor,
+      );
+
+  /// Anel de foco reutilizÃ¡vel para botÃµes e alvos interativos.
+  static List<BoxShadow> focusRing({Color color = AppPalette.accent}) =>
+      Elevation.focusRingWithDepth(color);
+
   static ThemeData dark() {
+    const scheme = ColorScheme.dark(
+      primary: AppPalette.accent,
+      onPrimary: AppPalette.onAccent,
+      primaryContainer: AppPalette.accentSoft,
+      onPrimaryContainer: AppPalette.accentBright,
+      secondary: AppPalette.accentBright,
+      onSecondary: AppPalette.onAccent,
+      surface: AppPalette.surface,
+      onSurface: AppPalette.text,
+      surfaceContainerHighest: AppPalette.surfaceAlt,
+      onSurfaceVariant: AppPalette.textMuted,
+      outline: AppPalette.border,
+      outlineVariant: AppPalette.borderSubtle,
+      error: AppPalette.danger,
+      onError: AppPalette.bg,
+    );
+
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      fontFamily: 'Segoe UI',
-      scaffoldBackgroundColor: AppColors.bgPrimary,
-      colorScheme: const ColorScheme.dark(
-        primary: AppColors.bluePrimary,
-        secondary: AppColors.blueAccent,
-        surface: AppColors.cardSurface,
-        error: AppColors.redDanger,
-      ),
-      textTheme: const TextTheme(
-        bodyLarge: TextStyle(color: AppColors.textPrimary),
-        bodyMedium: TextStyle(color: AppColors.textPrimary),
-        bodySmall: TextStyle(color: AppColors.textSecondary),
-      ),
+      fontFamily: AppTypography.bodyFamily,
+      scaffoldBackgroundColor: AppPalette.bg,
+      canvasColor: AppPalette.bg,
+      colorScheme: scheme,
+      extensions: const <ThemeExtension<dynamic>>[AppTokens.dark],
+      textTheme: AppTypography.textTheme,
+      primaryTextTheme: AppTypography.textTheme,
+      iconTheme: const IconThemeData(color: AppPalette.textMuted, size: 20),
+      dividerColor: AppPalette.borderSubtle,
+      focusColor: AppPalette.accent.withValues(alpha: 0.16),
+      hoverColor: AppPalette.text.withValues(alpha: 0.04),
+      highlightColor: AppPalette.text.withValues(alpha: 0.06),
+      splashColor: AppPalette.text.withValues(alpha: 0.04),
       cardTheme: CardThemeData(
-        color: AppColors.cardSurface,
+        color: AppPalette.surface,
         elevation: 0,
+        margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: AppColors.border),
+          borderRadius: BorderRadius.circular(Radii.md),
+          side: const BorderSide(color: AppPalette.border),
         ),
       ),
-      dividerColor: AppColors.borderSubtle,
       appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.bgPrimary,
+        backgroundColor: AppPalette.bg,
+        foregroundColor: AppPalette.text,
         elevation: 0,
+        scrolledUnderElevation: 0,
         centerTitle: false,
+        titleTextStyle: AppTypography.h3,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: AppPalette.accent,
+          foregroundColor: AppPalette.onAccent,
+          textStyle: const TextStyle(
+            fontFamily: AppTypography.bodyFamily,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Radii.sm),
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: Spacing.lg,
+            vertical: Spacing.md,
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppPalette.text,
+          side: const BorderSide(color: AppPalette.border),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Radii.sm),
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: Spacing.lg,
+            vertical: Spacing.md,
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: AppPalette.accent,
+          textStyle: const TextStyle(
+            fontFamily: AppTypography.bodyFamily,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: AppPalette.accent,
+        linearTrackColor: AppPalette.border,
+        circularTrackColor: AppPalette.border,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: AppPalette.surfaceAlt,
+        contentTextStyle: const TextStyle(
+          fontFamily: AppTypography.bodyFamily,
+          fontSize: 13,
+          color: AppPalette.text,
+        ),
+        actionTextColor: AppPalette.accent,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Radii.sm),
+          side: const BorderSide(color: AppPalette.border),
+        ),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: AppPalette.surfaceAlt,
+          borderRadius: BorderRadius.circular(Radii.xs),
+          border: Border.all(color: AppPalette.border),
+        ),
+        textStyle: const TextStyle(
+          fontFamily: AppTypography.bodyFamily,
+          fontSize: 12,
+          color: AppPalette.text,
+        ),
       ),
     );
   }

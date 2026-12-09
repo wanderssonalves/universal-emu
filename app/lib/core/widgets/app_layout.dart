@@ -83,26 +83,19 @@ class _AppLayoutState extends State<AppLayout> {
 
   @override
   Widget build(BuildContext context) {
-    final glowColor = widget.ambientColor ?? AppColors.bluePrimary;
-
     return Scaffold(
-      backgroundColor: AppColors.bgPrimary,
+      backgroundColor: AppColors.bg,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Fundo dinâmico estilo Steam Big Picture
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 500),
+          // Fundo neutro e quente (Console Archive). O antigo glow radial
+          // colorido foi removido; a cor do console aparece só em detalhes.
+          const DecoratedBox(
             decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(-0.3, -0.75),
-                radius: 1.45,
-                colors: [
-                  glowColor.withValues(alpha: 0.22),
-                  const Color(0xFF0E131D),
-                  AppColors.bgPrimary,
-                ],
-                stops: const [0.0, 0.45, 1.0],
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [AppColors.surface, AppColors.bg],
               ),
             ),
           ),
@@ -207,9 +200,9 @@ class _BigPictureHeader extends StatelessWidget {
       height: 68,
       padding: const EdgeInsets.symmetric(horizontal: 22),
       decoration: BoxDecoration(
-        color: const Color(0xCC0A0E16),
+        color: AppColors.scrim,
         border: Border(
-          bottom: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+          bottom: BorderSide(color: AppColors.border),
         ),
       ),
       child: Row(
@@ -438,7 +431,7 @@ class _BigPictureHeader extends StatelessWidget {
                         decoration: const BoxDecoration(
                           shape: BoxShape.circle,
                           gradient: LinearGradient(
-                            colors: [Color(0xFF7C3AED), AppColors.bluePrimary],
+                            colors: [AppColors.accentBright, AppColors.accent],
                           ),
                         ),
                         child: const Icon(Icons.person, size: 17, color: Colors.white),
@@ -611,9 +604,9 @@ class _BigPictureQuickMenu extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.fromLTRB(20, 26, 20, 22),
             decoration: BoxDecoration(
-              color: const Color(0xF20D131F),
+              color: AppColors.scrimStrong,
               border: Border(
-                right: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+                right: BorderSide(color: AppColors.border),
               ),
               boxShadow: const [
                 BoxShadow(color: Colors.black87, blurRadius: 32),
@@ -958,9 +951,9 @@ class ControllerFooter extends StatelessWidget {
       height: 38,
       padding: const EdgeInsets.symmetric(horizontal: 22),
       decoration: BoxDecoration(
-        color: const Color(0xD9080B10),
+        color: AppColors.scrim,
         border: Border(
-          top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+          top: BorderSide(color: AppColors.border),
         ),
       ),
       child: SingleChildScrollView(

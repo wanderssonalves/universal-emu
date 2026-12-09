@@ -100,7 +100,6 @@ class _FocusableButtonState extends State<FocusableButton> {
   @override
   Widget build(BuildContext context) {
     final active = _hovered || _focused;
-    final glow = widget.glowColor ?? widget.backgroundColor;
 
     return FocusableActionDetector(
       onShowHoverHighlight: (v) => setState(() => _hovered = v),
@@ -129,19 +128,11 @@ class _FocusableButtonState extends State<FocusableButton> {
               borderRadius: BorderRadius.circular(widget.borderRadius),
               border: Border.all(
                 color: _focused
-                    ? AppColors.blueAccent
-                    : (widget.borderColor ?? Colors.white.withValues(alpha: 0.14)),
+                    ? AppColors.accent
+                    : (widget.borderColor ?? AppColors.border),
                 width: _focused ? 2 : 1,
               ),
-              boxShadow: active || widget.glowColor != null
-                  ? [
-                      BoxShadow(
-                        color: glow.withValues(alpha: active ? 0.48 : 0.28),
-                        blurRadius: active ? 16 : 10,
-                        offset: const Offset(0, 2),
-                      ),
-                    ]
-                  : null,
+              boxShadow: _focused ? AppTheme.focusRing() : null,
             ),
             child: DefaultTextStyle(
               style: const TextStyle(

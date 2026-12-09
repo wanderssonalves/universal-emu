@@ -33,7 +33,7 @@ class GameItem {
     this.genre = 'Clássico',
     this.playSeconds = 0,
     this.discs = const <String>['Disco 1'],
-    this.accent = const Color(0xFF008CFF),
+    this.accent = AppColors.accent,
     this.favorite = false,
   });
 

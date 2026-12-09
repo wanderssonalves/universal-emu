@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="$(RyujinxSrc)/Ryujinx.HLE/Ryujinx.HLE.csproj" />
     <ProjectReference Include="$(RyujinxSrc)/Ryujinx.Graphics.OpenGL/Ryujinx.Graphics.OpenGL.csproj" />
+    <ProjectReference Include="$(RyujinxSrc)/Ryujinx.Graphics.Vulkan/Ryujinx.Graphics.Vulkan.csproj" />
     <Compile Include="$(RyujinxSrc)/Ryujinx/Headless/HeadlessHostUiTheme.cs" />
     <Compile Include="$(RyujinxSrc)/Ryujinx/Headless/HeadlessDynamicTextInputHandler.cs" />
   </ItemGroup>

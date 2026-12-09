@@ -14,9 +14,12 @@ struct SwitchPadInput {
 };
 
 bool switch_open(const char* path, const char* system, const char* saves);
+bool switch_is_vulkan();
 bool switch_attach_gl(retro_hw_get_proc_address_t resolve);
+bool switch_attach_vk();
 void switch_detach_gl();
 int switch_frame(uintptr_t fbo, const SwitchPadInput* pads, retro_audio_sample_batch_t audio);
+int switch_frame_vk(const void** out_pixels, unsigned* out_w, unsigned* out_h, const SwitchPadInput* pads, retro_audio_sample_batch_t audio);
 void switch_get_dimensions(unsigned* width, unsigned* height);
 void switch_reset();
 void switch_close();

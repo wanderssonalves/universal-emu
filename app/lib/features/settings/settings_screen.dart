@@ -130,6 +130,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   int _switchResWidth = 1280;
   int _switchResHeight = 720;
   bool _switchVsync = true;
+  String _switchGraphicsBackend = 'vulkan';
   String? _switchFwVersion;
   bool _installingSwitchFw = false;
   bool _hasProdKeys = false;
@@ -357,6 +358,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _switchResWidth = (m['resolutionWidth'] as int?) ?? 1280;
               _switchResHeight = (m['resolutionHeight'] as int?) ?? 720;
               _switchVsync = (m['enableVsync'] as bool?) ?? true;
+              _switchGraphicsBackend =
+                  (m['graphicsBackend'] as String?) ?? 'vulkan';
             });
           }
         } catch (_) {}
@@ -391,6 +394,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'resolutionWidth': _switchResWidth,
         'resolutionHeight': _switchResHeight,
         'enableVsync': _switchVsync,
+        'graphicsBackend': _switchGraphicsBackend,
       }));
     } catch (_) {}
   }
@@ -1396,6 +1400,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onChanged: (v) async {
             if (v == null) return;
             setState(() => _switchDocked = v);
+            await _saveSwitchConfig();
+          },
+        ),
+        const SizedBox(height: Spacing.sm),
+        _EdenDropdownRow<String>(
+          label: 'Backend Gráfico (Switch):',
+          value: _switchGraphicsBackend,
+          items: const [
+            DropdownMenuItem(value: 'vulkan', child: Text('Vulkan (Recomendado)')),
+            DropdownMenuItem(value: 'opengl', child: Text('OpenGL 4.5')),
+          ],
+          onChanged: (v) async {
+            if (v == null) return;
+            setState(() => _switchGraphicsBackend = v);
             await _saveSwitchConfig();
           },
         ),

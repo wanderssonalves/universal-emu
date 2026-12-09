@@ -1,4 +1,5 @@
 #include "backend.h"
+#include <cstdio>
 
 namespace {
 retro_environment_t env{};
@@ -8,7 +9,7 @@ retro_audio_sample_t sample{};
 retro_input_poll_t poll{};
 retro_input_state_t input{};
 retro_hw_render_callback hw{};
-bool loaded{}, attached{};
+bool loaded{}, attached{}, vk_mode{};
 unsigned video_width = 1280;
 unsigned video_height = 720;
 
@@ -53,6 +54,20 @@ bool retro_load_game(const retro_game_info* game) {
     const char *system = nullptr, *saves = nullptr;
     if (!env(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system) || !system || !*system ||
         !env(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &saves) || !saves || !*saves) return false;
+    loaded = switch_open(game->path, system, saves);
+    if (!loaded) return false;
+    switch_get_dimensions(&video_width, &video_height);
+    vk_mode = switch_is_vulkan();
+    if (vk_mode) {
+        unsigned fmt = RETRO_PIXEL_FORMAT_XRGB8888;
+        if (!env(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &fmt)) {
+            switch_close();
+            loaded = false;
+            return false;
+        }
+        attached = false;
+        return true;
+    }
     hw = {};
     hw.context_type = RETRO_HW_CONTEXT_OPENGL_CORE;
     hw.version_major = 4;
@@ -61,12 +76,18 @@ bool retro_load_game(const retro_game_info* game) {
     hw.context_reset = attach;
     hw.context_destroy = detach;
     if (!env(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw) ||
-        !hw.get_proc_address || !hw.get_current_framebuffer) return false;
-    loaded = switch_open(game->path, system, saves);
-    if (loaded) switch_get_dimensions(&video_width, &video_height);
-    return loaded;
+        !hw.get_proc_address || !hw.get_current_framebuffer) {
+        switch_close();
+        loaded = false;
+        return false;
+    }
+    return true;
 }
 void retro_run() {
+    if (vk_mode && !attached) {
+        if (loaded) attached = switch_attach_vk();
+        if (!attached) { env(RETRO_ENVIRONMENT_SHUTDOWN, nullptr); return; }
+    }
     if (!attached) return;
     poll();
     SwitchPadInput pads[4]{};
@@ -84,6 +105,15 @@ void retro_run() {
         pads[p].rx = rx;
         pads[p].ry = ry;
         pads[p].connected = (p == 0 || mask != 0 || lx != 0 || ly != 0 || rx != 0 || ry != 0) ? 1 : 0;
+    }
+    if (vk_mode) {
+        const void* pixels = nullptr;
+        unsigned w = video_width, h = video_height;
+        const int ready = switch_frame_vk(&pixels, &w, &h, pads, audio);
+        if (ready < 0) { detach(); env(RETRO_ENVIRONMENT_SHUTDOWN, nullptr); return; }
+        if (ready && pixels) video(pixels, w, h, static_cast<size_t>(w) * 4);
+        else video(nullptr, video_width, video_height, 0);
+        return;
     }
     const int ready = switch_frame(hw.get_current_framebuffer(), pads, audio);
     if (ready < 0) { detach(); env(RETRO_ENVIRONMENT_SHUTDOWN, nullptr); return; }

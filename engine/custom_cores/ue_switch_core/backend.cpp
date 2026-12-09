@@ -68,6 +68,9 @@ bool switch_open(const char* path,const char* system,const char*) {
         return open_saved();
     } catch (...) { return false; }
 }
+bool switch_is_vulkan() {
+    return dispatch && dispatch(5, 0, 0, 0) == 1;
+}
 void switch_detach_gl() {
     if (live) dispatch(3,0,0,0);
     live=false;
@@ -76,6 +79,10 @@ bool switch_attach_gl(retro_hw_get_proc_address_t resolve) {
     proc=resolve;
     if (!proc || (!live && !open_saved())) return false;
     return dispatch(1,reinterpret_cast<intptr_t>(proc),0,0)==1;
+}
+bool switch_attach_vk() {
+    if (!live && !open_saved()) return false;
+    return dispatch(1,0,0,0)==1;
 }
 int switch_frame(uintptr_t fbo,const SwitchPadInput* pads,retro_audio_sample_batch_t audio) {
     if (restart) {
@@ -86,6 +93,24 @@ int switch_frame(uintptr_t fbo,const SwitchPadInput* pads,retro_audio_sample_bat
     if (!live) return -1;
     int rc=dispatch(2,fbo,reinterpret_cast<intptr_t>(pads),reinterpret_cast<intptr_t>(audio));
     if (rc<0) switch_detach_gl();
+    return rc;
+}
+int switch_frame_vk(const void** out_pixels, unsigned* out_w, unsigned* out_h, const SwitchPadInput* pads, retro_audio_sample_batch_t audio) {
+    struct VkFrameOut { intptr_t pixels; int32_t width; int32_t height; };
+    if (restart) {
+        restart=false;
+        switch_detach_gl();
+        if (!switch_attach_vk()) return -1;
+    }
+    if (!live) return -1;
+    VkFrameOut out{};
+    int rc=dispatch(2,reinterpret_cast<intptr_t>(&out),reinterpret_cast<intptr_t>(pads),reinterpret_cast<intptr_t>(audio));
+    if (rc<0) { switch_detach_gl(); return rc; }
+    if (rc==1 && out_pixels && out_w && out_h) {
+        *out_pixels = reinterpret_cast<const void*>(out.pixels);
+        *out_w = static_cast<unsigned>(out.width);
+        *out_h = static_cast<unsigned>(out.height);
+    }
     return rc;
 }
 void switch_get_dimensions(unsigned* width, unsigned* height) {

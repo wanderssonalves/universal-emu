@@ -9,7 +9,12 @@ using Ryujinx.Common.Configuration.Hid.Controller;
 using Ryujinx.Common.Configuration.Multiplayer;
 using Ryujinx.Common.Logging;
 using Ryujinx.Cpu;
+using Ryujinx.Graphics.Gpu;
+using Ryujinx.Graphics.GAL;
 using Ryujinx.Graphics.OpenGL;
+using Ryujinx.Graphics.Vulkan;
+using Silk.NET.Vulkan;
+using Silk.NET.Vulkan.Extensions.KHR;
 using Ryujinx.Headless;
 using Ryujinx.HLE;
 using Ryujinx.HLE.HOS;
@@ -47,11 +52,19 @@ public struct SwitchPadInput {
     public byte R2;
 }
 
+[StructLayout(LayoutKind.Sequential)]
+public struct VkFrameOut {
+    public nint Pixels;
+    public int Width;
+    public int Height;
+}
+
 sealed class SwitchConfig {
     public bool dockedMode { get; set; } = true;
     public int resolutionWidth { get; set; } = 1280;
     public int resolutionHeight { get; set; } = 720;
     public bool enableVsync { get; set; } = true;
+    public string graphicsBackend { get; set; } = "vulkan";
 }
 
 sealed class Ui : IHostUIHandler {
@@ -98,9 +111,24 @@ sealed class SharedGl : IOpenGLContext {
 }
 
 public static unsafe class Entry {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern nint CreateWindowExW(uint exStyle, string className, string windowName, uint style, int x, int y, int w, int h, nint parent, nint menu, nint instance, nint param);
+    [DllImport("user32.dll")]
+    static extern bool DestroyWindow(nint hwnd);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern nint GetModuleHandleW(string moduleName);
+
     static VirtualFileSystem fs;
     static Switch device;
     static OpenGLRenderer renderer;
+    static VulkanRenderer vkRenderer;
+    static bool useVulkan;
+    static nint vkHwnd;
+    static nint vkPixelBuf;
+    static int vkPixelCap;
+    static int vkFrameW;
+    static int vkFrameH;
+    static bool vkFrameReady;
     static string root;
     static volatile bool stopped;
     static int width = 1280;
@@ -160,10 +188,16 @@ public static unsafe class Entry {
         stopped = true;
         activePadMask = -1;
         var old = device;
+        var oldHwnd = vkHwnd;
         device = null;
         renderer = null;
+        if (vkRenderer != null) vkRenderer.OffscreenPresent = null;
+        vkRenderer = null;
+        vkHwnd = 0;
+        useVulkan = false;
         try {
             if (old != null) {
+                try { old.Gpu.GPFifo.Interrupt(); } catch {}
                 var disposeTask = Task.Run(() => {
                     try { old.Dispose(); }
                     finally { old.DisposeGpu(); }
@@ -171,6 +205,7 @@ public static unsafe class Entry {
                 disposeTask.Wait(TimeSpan.FromSeconds(3));
             }
         } finally {
+            if (oldHwnd != 0) { try { DestroyWindow(oldHwnd); } catch {} }
             lock (queue) queue.Clear();
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -197,23 +232,53 @@ public static unsafe class Entry {
         stopped = false;
         activePadMask = -1;
 
-        renderer = new OpenGLRenderer();
+        GraphicsConfig.EnableShaderCache = true;
+        GraphicsConfig.EnableMacroHLE = true;
+        GraphicsConfig.FastGpuTime = true;
+        GraphicsConfig.Fast2DCopy = true;
+        GraphicsConfig.ResScale = 1f;
+
+        useVulkan = !string.Equals(cfg.graphicsBackend, "opengl", StringComparison.OrdinalIgnoreCase);
+        IRenderer activeRenderer;
+        if (useVulkan) {
+            vkHwnd = CreateWindowExW(0, "STATIC", "UE_VK", 0, 0, 0, width, height, 0, 0, GetModuleHandleW(null), 0);
+            vkRenderer = VulkanRenderer.Create(
+                "",
+                (instance, vk) => {
+                    if (vk.TryGetInstanceExtension<KhrWin32Surface>(instance, out var win32)) {
+                        var ci = new Win32SurfaceCreateInfoKHR {
+                            SType = StructureType.Win32SurfaceCreateInfoKhr,
+                            Hwnd = vkHwnd,
+                            Hinstance = GetModuleHandleW(null)
+                        };
+                        win32.CreateWin32Surface(instance, &ci, null, out var surf);
+                        return surf;
+                    }
+                    return default;
+                },
+                () => ["VK_KHR_surface", "VK_KHR_win32_surface"]);
+            vkRenderer.OffscreenPresent = OnVkFrame;
+            activeRenderer = vkRenderer;
+        } else {
+            renderer = new OpenGLRenderer();
+            activeRenderer = renderer;
+        }
         device = new Switch(
             new DeviceConfig(
                 MemoryConfiguration.MemoryConfiguration4GiB,
-                MemoryManagerMode.SoftwarePageTable,
+                MemoryManagerMode.HostMappedUnsafe,
                 true, false, 0, false,
-                IntegrityCheckLevel.ErrorOnInvalid,
+                IntegrityCheckLevel.None,
                 false, MultiplayerMode.Disabled, "", "UTC", 0,
                 Language.AmericanEnglish, RegionCode.USA,
-                false, 0, new DirtyHacks(Array.Empty<ulong>())),
+                cfg.dockedMode, 0, new DirtyHacks(Array.Empty<ulong>())),
             new HorizonConfig(
                 true, false, "", "",
                 cfg.dockedMode,
                 AspectRatio.Fixed16x9,
                 cfg.enableVsync ? VSyncMode.Switch : VSyncMode.Unbounded,
                 60, TickSource.RealityTickScalar, 1f),
-            fs, renderer, new Ui(),
+            fs, activeRenderer, new Ui(),
             new DummyHardwareDeviceDriver { Output = Audio },
             _ => Stop());
 
@@ -249,7 +314,28 @@ public static unsafe class Entry {
         HidService.HidImpl.RefreshInputConfig(configs);
     }
 
+    static void OnVkFrame(byte[] data, int w, int h) {
+        if (data == null || data.Length == 0) return;
+        if (vkPixelBuf == 0 || vkPixelCap < data.Length) {
+            if (vkPixelBuf != 0) Marshal.FreeHGlobal(vkPixelBuf);
+            vkPixelBuf = Marshal.AllocHGlobal(data.Length);
+            vkPixelCap = data.Length;
+        }
+        Marshal.Copy(data, 0, vkPixelBuf, data.Length);
+        vkFrameW = w;
+        vkFrameH = h;
+        vkFrameReady = true;
+    }
+
     static void Attach(nint proc) {
+        if (useVulkan) {
+            vkRenderer.Initialize(default);
+            vkRenderer.Window.SetSize(width, height);
+            device.Gpu.SetGpuThread();
+            device.Gpu.InitializeShaderCache(CancellationToken.None);
+            RefreshConnectedControllers(1);
+            return;
+        }
         var bindings = new Bindings(proc);
         GL.LoadBindings(bindings);
         renderer.InitializeBackgroundContext(new SharedGl(bindings));
@@ -262,7 +348,11 @@ public static unsafe class Entry {
 
     static int Frame(nint target, SwitchPadInput* rawPads, delegate* unmanaged[Cdecl]<byte*, nuint, nuint> audio) {
         if (stopped || device == null) return -1;
-        renderer.OutputFramebuffer = checked((int)target);
+        if (!useVulkan) {
+            renderer.OutputFramebuffer = checked((int)target);
+        } else {
+            vkFrameReady = false;
+        }
 
         int connectedMask = 1;
         pads.Clear();
@@ -298,10 +388,19 @@ public static unsafe class Entry {
             if (device.WaitFifo()) device.ProcessFrame();
             if (device.ConsumeFrameAvailable()) {
                 device.PresentFrame(() => {});
-                ready = 1;
-                break;
+                if (!useVulkan || vkFrameReady) {
+                    ready = 1;
+                    break;
+                }
             }
         } while (!stopped && Environment.TickCount64 < end);
+
+        if (useVulkan && ready == 1 && target != 0) {
+            VkFrameOut* vkOut = (VkFrameOut*)target;
+            vkOut->Pixels = vkPixelBuf;
+            vkOut->Width = vkFrameW;
+            vkOut->Height = vkFrameH;
+        }
 
         for (int i = 0; i < 32; i++) {
             byte[] data;
@@ -336,6 +435,7 @@ public static unsafe class Entry {
                     if (dims != null) { dims[0] = width; dims[1] = height; }
                     return 1;
                 }
+                case 5: return useVulkan ? 1 : 0;
                 default: return -1;
             }
         } catch (Exception ex) {

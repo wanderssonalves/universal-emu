@@ -151,6 +151,13 @@ impl CoverCache {
             .timeout(std::time::Duration::from_secs(10))
             .build()?;
 
+        // Nintendo Switch: consultar catálogo público Nintendo Europe primeiro (libretro-thumbnails não possui Switch)
+        if system.eq_ignore_ascii_case("Nintendo Switch") {
+            if let Some(path) = self.fetch_switch_nintendo_cover(&client, system, base, crc32) {
+                return Ok(path);
+            }
+        }
+
         for cand in candidates {
             let url = build_cover_url(system, &cand);
             let Ok(response) = client.get(&url).send() else {
@@ -182,13 +189,6 @@ impl CoverCache {
                         }
                     }
                 }
-            }
-        }
-
-        // Camada 3: Nintendo Switch via catálogo público Nintendo Europe (pois libretro-thumbnails não possui Switch)
-        if system.eq_ignore_ascii_case("Nintendo Switch") {
-            if let Some(path) = self.fetch_switch_nintendo_cover(&client, system, base, crc32) {
-                return Ok(path);
             }
         }
 

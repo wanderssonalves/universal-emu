@@ -93,11 +93,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
         // Carrossel horizontal: 1º card largo (wide) + capas 2:3 limpas + "Veja mais"
         SizedBox(
-          height: 278,
+          height: 338,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: list.take(10).length + 1,
-            separatorBuilder: (_, __) => const SizedBox(width: 14),
+            separatorBuilder: (_, __) => const SizedBox(width: 16),
             itemBuilder: (context, index) {
               final recent = list.take(10).toList();
               if (index == recent.length) {
@@ -116,15 +116,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     widget.onSelectedGameChanged?.call(game);
                   }
                 },
-                onActivate: () {
-                  if (_focusedGameId == game.id || isLead) {
-                    widget.onPlayGame(game);
-                  } else {
-                    setState(() => _focusedGameId = game.id);
-                    widget.onSelectedGameChanged?.call(game);
-                  }
-                },
-                onSecondary: () => widget.onOpenDetails(game),
+                onActivate: () => widget.onOpenDetails(game),
+                onSecondary: () => widget.onPlayGame(game),
               );
             },
           ),
@@ -184,18 +177,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildHighlightsRow(List<GameItem> list) {
     return SizedBox(
-      height: 186,
+      height: 214,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: list.take(8).length,
-        separatorBuilder: (_, __) => const SizedBox(width: 14),
+        separatorBuilder: (_, __) => const SizedBox(width: 16),
         itemBuilder: (_, i) {
           final g = list[i];
           return _WideHighlightCard(
             game: g,
             tag: g.shortSystem,
             subtitle: g.playTime,
-            onTap: () => widget.onPlayGame(g),
+            onTap: () => widget.onOpenDetails(g),
           );
         },
       ),
@@ -216,18 +209,18 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
     return SizedBox(
-      height: 186,
+      height: 214,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: favs.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 14),
+        separatorBuilder: (_, __) => const SizedBox(width: 16),
         itemBuilder: (_, i) {
           final g = favs[i];
           return _WideHighlightCard(
             game: g,
             tag: 'FAVORITO',
             subtitle: g.playTime,
-            onTap: () => widget.onPlayGame(g),
+            onTap: () => widget.onOpenDetails(g),
           );
         },
       ),
@@ -339,7 +332,7 @@ class _HomeCarouselTileState extends State<_HomeCarouselTile> {
     final hasCover = !kIsWeb &&
         widget.game.coverPath != null &&
         File(widget.game.coverPath!).existsSync();
-    final cardWidth = widget.wide ? 356.0 : 156.0;
+    final cardWidth = widget.wide ? 460.0 : 196.0;
 
     return FocusableActionDetector(
       onShowHoverHighlight: (v) {
@@ -376,7 +369,7 @@ class _HomeCarouselTileState extends State<_HomeCarouselTile> {
                     duration: Motion.fast,
                     curve: Motion.standard,
                     width: cardWidth,
-                    height: 214,
+                    height: 276,
                     decoration: BoxDecoration(
                       color: AppColors.surfaceAlt,
                       borderRadius: Radii.smAll,
@@ -511,8 +504,8 @@ class _SeeMoreCardState extends State<_SeeMoreCard> {
             alignment: Alignment.topCenter,
             child: AnimatedContainer(
               duration: Motion.fast,
-              width: 156,
-              height: 214,
+              width: 196,
+              height: 276,
               padding: const EdgeInsets.all(Spacing.md),
               decoration: BoxDecoration(
                 color: active ? AppColors.surfaceAlt : AppColors.surface,
@@ -642,7 +635,7 @@ class _WideHighlightCardState extends State<_WideHighlightCard> {
         child: GestureDetector(
           onTap: widget.onTap,
           child: SizedBox(
-            width: 248,
+            width: 300,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -656,8 +649,8 @@ class _WideHighlightCardState extends State<_WideHighlightCard> {
                 const SizedBox(height: 4),
                 AnimatedContainer(
                   duration: Motion.fast,
-                  height: 130,
-                  width: 248,
+                  height: 158,
+                  width: 300,
                   decoration: BoxDecoration(
                     color: AppColors.surfaceAlt,
                     borderRadius: Radii.smAll,

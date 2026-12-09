@@ -445,15 +445,13 @@ class GameGrid extends StatelessWidget {
     }
 
     final width = MediaQuery.sizeOf(context).width;
-    final columns = width >= 1360
-        ? 6
-        : width >= 1100
-            ? 5
-            : width >= 840
-                ? 4
-                : width >= 580
-                    ? 3
-                    : 2;
+    final columns = width >= 1440
+        ? 5
+        : width >= 1060
+            ? 4
+            : width >= 740
+                ? 3
+                : 2;
 
     return GridView.builder(
       shrinkWrap: true,

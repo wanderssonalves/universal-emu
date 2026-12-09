@@ -5,6 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
 import '../../core/theme/tokens.dart';
 import '../player/player_screen.dart';
+import 'game_detail_screen.dart';
 import 'game_detail_sheet.dart';
 import 'widgets/game_card.dart';
 
@@ -260,36 +261,34 @@ class LibraryScreen extends StatefulWidget {
     required Set<String> readyCoreIds,
     required Future<bool> Function(String coreId, String system) onEnsureCoreReady,
     void Function(String gameId, int elapsedSeconds)? onSessionFinished,
+    VoidCallback? onToggleFavorite,
+    VoidCallback? onPickCustomCover,
+    VoidCallback? onRemoveGame,
   }) {
-    final brand = ConsoleBranding.of(game.coreId);
     final coreReady = readyCoreIds.contains(game.coreId);
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.lg)),
-        side: BorderSide(color: AppColors.border),
-      ),
-      builder: (_) => GameDetailSheet(
-        title: game.title,
-        system: '${brand.deviceCode} • ${brand.deviceName}',
-        rawSystem: game.system,
-        coreId: game.coreId,
-        coreName: coreReady
-            ? '${game.coreName} (pronto)'
-            : '${game.coreName} (automático ao jogar)',
-        romPath: game.romPath,
-        discs: game.discs,
-        onPlay: (discIdx, slot) => launchGame(
-          context,
-          game: game,
-          standaloneExes: standaloneExes,
-          readyCoreIds: readyCoreIds,
-          onEnsureCoreReady: onEnsureCoreReady,
-          onSessionFinished: onSessionFinished,
-          selectedDiscIndex: discIdx,
-          selectedSaveSlot: slot,
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        transitionDuration: Motion.medium,
+        reverseTransitionDuration: Motion.fast,
+        pageBuilder: (_, animation, __) => FadeTransition(
+          opacity: animation,
+          child: GameDetailScreen(
+            game: game,
+            coreReady: coreReady,
+            onPlay: (discIdx, slot) => launchGame(
+              context,
+              game: game,
+              standaloneExes: standaloneExes,
+              readyCoreIds: readyCoreIds,
+              onEnsureCoreReady: onEnsureCoreReady,
+              onSessionFinished: onSessionFinished,
+              selectedDiscIndex: discIdx,
+              selectedSaveSlot: slot,
+            ),
+            onToggleFavorite: onToggleFavorite,
+            onPickCustomCover: onPickCustomCover,
+            onRemoveGame: onRemoveGame,
+          ),
         ),
       ),
     );
@@ -351,6 +350,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
       readyCoreIds: widget.readyCoreIds,
       onEnsureCoreReady: widget.onEnsureCoreReady,
       onSessionFinished: widget.onSessionFinished,
+      onToggleFavorite: () => widget.onToggleFavorite?.call(game.id),
+      onPickCustomCover: () => widget.onPickCustomCover?.call(game.id),
+      onRemoveGame: () => widget.onRemoveGame?.call(game.id),
     );
   }
 
@@ -507,6 +509,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             onSelect: (g) {
               setState(() => _selectedGameId = g.id);
               widget.onSelectedGameChanged?.call(g);
+              _openDetails(g);
             },
             onLaunch: (g) => _launchGame(g, 0, null),
             onDetails: _openGameMenu,

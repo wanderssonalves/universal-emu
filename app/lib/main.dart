@@ -671,6 +671,9 @@ class _HomeShellState extends State<HomeShell> {
                   readyCoreIds: _readyCoreIds,
                   onEnsureCoreReady: _ensureCoreReady,
                   onSessionFinished: _onSessionFinished,
+                  onToggleFavorite: () => _toggleFavorite(g.id),
+                  onPickCustomCover: () => _pickCustomCover(g.id),
+                  onRemoveGame: () => _removeGame(g.id),
                 ),
                 onOpenLibrary: () =>
                     setState(() => _section = AppSection.library),

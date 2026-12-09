@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/bridge/native_bridge.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/tokens.dart';
 
 /// Tela de configuração de controle inspirada fielmente no layout 3-colunas do Ryujinx:
 /// Player/Profile/Input Device/Controller Type no topo, ombros/sticks/D-Pad/botões nas laterais,
@@ -162,11 +163,15 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
             }
           },
           child: AlertDialog(
-            backgroundColor: AppColors.bgSecondary,
-            title: Text('Mapear "$key"'),
-            content: const Text(
+            backgroundColor: AppColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: Radii.mdAll,
+              side: const BorderSide(color: AppColors.border),
+            ),
+            title: Text('Mapear "$key"', style: AppTypography.title),
+            content: Text(
               'Pressione qualquer botão no controle OU tecla no teclado...',
-              style: TextStyle(color: AppColors.textSecondary),
+              style: AppTypography.bodyMuted.copyWith(fontSize: 13),
             ),
             actions: [
               TextButton(
@@ -236,17 +241,17 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
       children: [
         // Top header bar (Player, Profile, Input Device, Controller Type)
         Container(
-          padding: const EdgeInsets.all(14),
-          decoration: AppTheme.neonCardDecoration(radius: 10),
+          padding: const EdgeInsets.all(Spacing.md),
+          decoration: AppTheme.cardDecoration(radius: Radii.md),
           child: Column(
             children: [
               Row(
                 children: [
-                  const SizedBox(
+                  SizedBox(
                     width: 82,
                     child: Text('Jogador',
-                        style: TextStyle(
-                            fontSize: 12, color: AppColors.textSecondary)),
+                        style: AppTypography.caption
+                            .copyWith(color: AppColors.textMuted)),
                   ),
                   Expanded(
                     child: _dropdown(
@@ -260,12 +265,12 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
                       onChanged: (v) => setState(() => _player = v),
                     ),
                   ),
-                  const SizedBox(width: 16),
-                  const SizedBox(
+                  const SizedBox(width: Spacing.lg),
+                  SizedBox(
                     width: 64,
                     child: Text('Perfil',
-                        style: TextStyle(
-                            fontSize: 12, color: AppColors.textSecondary)),
+                        style: AppTypography.caption
+                            .copyWith(color: AppColors.textMuted)),
                   ),
                   Expanded(
                     child: _dropdown(
@@ -274,18 +279,18 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
                       onChanged: (v) => setState(() => _profile = v),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: Spacing.sm),
                   _squareIconBtn(Icons.save_outlined, 'Salvar perfil', _applyAndSave),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: Spacing.sm),
               Row(
                 children: [
-                  const SizedBox(
+                  SizedBox(
                     width: 82,
                     child: Text('Dispositivo',
-                        style: TextStyle(
-                            fontSize: 12, color: AppColors.textSecondary)),
+                        style: AppTypography.caption
+                            .copyWith(color: AppColors.textMuted)),
                   ),
                   Expanded(
                     child: _dropdown(
@@ -299,14 +304,14 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
                       onChanged: (v) => setState(() => _inputDevice = v),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: Spacing.sm),
                   _squareIconBtn(Icons.refresh_rounded, 'Atualizar dispositivos', () {}),
-                  const SizedBox(width: 16),
-                  const SizedBox(
+                  const SizedBox(width: Spacing.lg),
+                  SizedBox(
                     width: 64,
                     child: Text('Tipo',
-                        style: TextStyle(
-                            fontSize: 12, color: AppColors.textSecondary)),
+                        style: AppTypography.caption
+                            .copyWith(color: AppColors.textMuted)),
                   ),
                   Expanded(
                     child: _dropdown(
@@ -353,29 +358,34 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
 
         // Bottom Bar (Reset Settings + Checkbox | Aplicar / Salvar)
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: AppTheme.neonCardDecoration(radius: 10),
+          padding: const EdgeInsets.symmetric(
+            horizontal: Spacing.md,
+            vertical: Spacing.sm,
+          ),
+          decoration: AppTheme.cardDecoration(radius: Radii.md),
           child: Row(
             children: [
               OutlinedButton(
                 onPressed: _confirmReset ? _resetAll : null,
                 child: const Text('Resetar Ajustes'),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: Spacing.sm),
               Checkbox(
                 value: _confirmReset,
-                activeColor: AppColors.bluePrimary,
+                activeColor: AppColors.accent,
+                checkColor: AppColors.onAccent,
                 onChanged: (v) => setState(() => _confirmReset = v ?? false),
               ),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Quero resetar minhas configurações.',
-                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
                 ),
               ),
               FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.bluePrimary,
+                  backgroundColor: AppColors.accent,
+                  foregroundColor: AppColors.onAccent,
                 ),
                 onPressed: _applyAndSave,
                 child: const Text('Aplicar & Salvar'),
@@ -563,20 +573,20 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
   Widget _sectionCard({String? title, required Widget child}) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: AppTheme.neonCardDecoration(radius: 10),
+      padding: const EdgeInsets.all(Spacing.md),
+      decoration: AppTheme.cardDecoration(radius: Radii.md),
       child: Column(
         children: [
           if (title != null) ...[
             Text(
               title,
-              style: const TextStyle(
+              style: AppTypography.caption.copyWith(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
+                color: AppColors.text,
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: Spacing.sm),
           ],
           child,
         ],
@@ -595,7 +605,7 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            style: AppTypography.caption.copyWith(color: AppColors.textMuted),
           ),
         ),
         Expanded(
@@ -604,14 +614,15 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Spacing.sm,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
-                  color: active
-                      ? AppColors.bluePrimary.withValues(alpha: 0.25)
-                      : AppColors.bgSecondary,
-                  borderRadius: BorderRadius.circular(6),
+                  color: active ? AppColors.accentSoft : AppColors.surfaceAlt,
+                  borderRadius: Radii.xsAll,
                   border: Border.all(
-                    color: active ? AppColors.blueAccent : AppColors.border,
+                    color: active ? AppColors.accent : AppColors.border,
                   ),
                 ),
                 alignment: Alignment.center,
@@ -619,10 +630,10 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
                   active ? '...' : value,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: AppTypography.mono.copyWith(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
+                    color: active ? AppColors.accent : AppColors.text,
                   ),
                 ),
               ),
@@ -643,7 +654,8 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
             height: 24,
             child: Checkbox(
               value: val,
-              activeColor: AppColors.bluePrimary,
+              activeColor: AppColors.accent,
+              checkColor: AppColors.onAccent,
               onChanged: (v) => onChanged(v ?? false),
             ),
           ),
@@ -653,7 +665,7 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+              style: AppTypography.caption.copyWith(color: AppColors.textMuted),
             ),
           ),
         ],
@@ -672,8 +684,7 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
       children: [
         if (label.isNotEmpty)
           Text(label,
-              style:
-                  const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+              style: AppTypography.caption.copyWith(color: AppColors.textMuted)),
         Row(
           children: [
             Expanded(
@@ -687,19 +698,19 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
                   value: value.clamp(min, max),
                   min: min,
                   max: max,
-                  activeColor: AppColors.bluePrimary,
+                  activeColor: AppColors.accent,
+                  inactiveColor: AppColors.border,
                   onChanged: onChanged,
                 ),
               ),
             ),
             SizedBox(
-              width: 34,
+              width: 36,
               child: Text(
                 value.toStringAsFixed(2).replaceAll('.', ','),
-                style: const TextStyle(
+                style: AppTypography.mono.copyWith(
                   fontSize: 11,
-                  fontFamily: 'Consolas',
-                  color: AppColors.textSecondary,
+                  color: AppColors.textMuted,
                 ),
               ),
             ),
@@ -717,7 +728,7 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
       height: 78,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: AppColors.bgSecondary,
+        color: AppColors.surfaceAlt,
         border: Border.all(color: AppColors.border, width: 1.4),
       ),
       child: Stack(
@@ -729,7 +740,7 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(
-                color: AppColors.blueAccent.withValues(alpha: 0.45),
+                color: AppColors.accent.withValues(alpha: 0.45),
               ),
             ),
           ),
@@ -739,7 +750,7 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
               width: 7,
               height: 7,
               decoration: const BoxDecoration(
-                color: Color(0xFFF59E0B),
+                color: AppColors.accent,
                 shape: BoxShape.circle,
               ),
             ),
@@ -761,26 +772,29 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
               height: 24,
               child: Checkbox(
                 value: val,
-                activeColor: AppColors.bluePrimary,
+                activeColor: AppColors.accent,
+                checkColor: AppColors.onAccent,
                 onChanged: (v) => onChanged(v ?? false),
               ),
             ),
             const SizedBox(width: 6),
             Text(label,
-                style: const TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w600)),
+                style: AppTypography.caption.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.text,
+                )),
           ],
         ),
         const SizedBox(height: 6),
         Container(
           padding: const EdgeInsets.all(5),
           decoration: BoxDecoration(
-            color: AppColors.bgSecondary,
-            borderRadius: BorderRadius.circular(6),
+            color: AppColors.surfaceAlt,
+            borderRadius: Radii.xsAll,
             border: Border.all(color: AppColors.border),
           ),
           child: const Icon(Icons.settings,
-              size: 14, color: AppColors.textSecondary),
+              size: 14, color: AppColors.textMuted),
         ),
       ],
     );
@@ -795,16 +809,19 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
       height: 34,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: AppColors.bgSecondary,
-        borderRadius: BorderRadius.circular(6),
+        color: AppColors.surfaceAlt,
+        borderRadius: Radii.xsAll,
         border: Border.all(color: AppColors.border),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: value,
           isExpanded: true,
-          dropdownColor: AppColors.bgSecondary,
-          style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary),
+          dropdownColor: AppColors.surfaceAlt,
+          style: AppTypography.caption.copyWith(
+            fontSize: 12.5,
+            color: AppColors.text,
+          ),
           items: items
               .map((e) => DropdownMenuItem(value: e, child: Text(e)))
               .toList(),
@@ -821,16 +838,16 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
       message: tooltip,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: Radii.xsAll,
         child: Container(
           width: 34,
           height: 34,
           decoration: BoxDecoration(
-            color: AppColors.bgSecondary,
-            borderRadius: BorderRadius.circular(6),
+            color: AppColors.surfaceAlt,
+            borderRadius: Radii.xsAll,
             border: Border.all(color: AppColors.border),
           ),
-          child: Icon(icon, size: 17, color: AppColors.textSecondary),
+          child: Icon(icon, size: 17, color: AppColors.textMuted),
         ),
       ),
     );
@@ -853,14 +870,14 @@ class _ProControllerPainter extends CustomPainter {
     final h = size.height * 0.78;
 
     // Shoulders L / R
-    final shoulderPaint = Paint()..color = const Color(0xFF28303E);
+    final shoulderPaint = Paint()..color = AppColors.surfaceAlt;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(
             center: Offset(cx - w * 0.28, cy - h * 0.42),
             width: w * 0.28,
             height: h * 0.14),
-        const Radius.circular(14),
+        const Radius.circular(Radii.md),
       ),
       shoulderPaint,
     );
@@ -870,13 +887,13 @@ class _ProControllerPainter extends CustomPainter {
             center: Offset(cx + w * 0.28, cy - h * 0.42),
             width: w * 0.28,
             height: h * 0.14),
-        const Radius.circular(14),
+        const Radius.circular(Radii.md),
       ),
       shoulderPaint,
     );
 
     // Grips
-    final gripPaint = Paint()..color = const Color(0xFF1A202C);
+    final gripPaint = Paint()..color = AppColors.surface;
     final leftGrip = Path()
       ..moveTo(cx - w * 0.44, cy - h * 0.18)
       ..quadraticBezierTo(cx - w * 0.54, cy + h * 0.28, cx - w * 0.44, cy + h * 0.46)
@@ -901,12 +918,19 @@ class _ProControllerPainter extends CustomPainter {
       ..quadraticBezierTo(cx - w * 0.30, cy + h * 0.24, cx - w * 0.42, cy + h * 0.14)
       ..quadraticBezierTo(cx - w * 0.48, cy - h * 0.26, cx - w * 0.36, cy - h * 0.38)
       ..close();
-    canvas.drawPath(body, Paint()..color = const Color(0xFF0E121A));
+    canvas.drawPath(body, Paint()..color = AppColors.bg);
+    canvas.drawPath(
+      body,
+      Paint()
+        ..color = AppColors.border
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
 
     // Left stick & Right stick (Pro Controller asymmetric layout)
-    final stickFill = Paint()..color = const Color(0xFF333B4A);
+    final stickFill = Paint()..color = AppColors.surfaceAlt;
     final stickRing = Paint()
-      ..color = Colors.white54
+      ..color = AppColors.border
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
 
@@ -919,7 +943,7 @@ class _ProControllerPainter extends CustomPainter {
 
     // D-Pad
     final dpad = Offset(cx - w * 0.14, cy + h * 0.05);
-    final dpadPaint = Paint()..color = const Color(0xFF3B4354);
+    final dpadPaint = Paint()..color = AppColors.surfaceAlt;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(center: dpad, width: h * 0.24, height: h * 0.08),
@@ -936,7 +960,7 @@ class _ProControllerPainter extends CustomPainter {
     );
 
     // Center small buttons (-, +, Capture, Home)
-    final smallPaint = Paint()..color = const Color(0xFF454E60);
+    final smallPaint = Paint()..color = AppColors.border;
     canvas.drawCircle(Offset(cx - w * 0.12, cy - h * 0.24), h * 0.032, smallPaint);
     canvas.drawCircle(Offset(cx + w * 0.12, cy - h * 0.24), h * 0.032, smallPaint);
     canvas.drawRect(
@@ -948,14 +972,14 @@ class _ProControllerPainter extends CustomPainter {
     );
     canvas.drawCircle(Offset(cx + w * 0.08, cy - h * 0.12), h * 0.038, smallPaint);
 
-    // ABXY buttons (acendem em azul neon ao vivo quando pressionados no controle!)
+    // ABXY buttons (acendem em Ember ao vivo quando pressionados no controle)
     final btnR = h * 0.058;
     final abxy = Offset(cx + w * 0.28, cy - h * 0.14);
     final d = h * 0.11;
     Paint btnPaint(String name, int bit) => Paint()
       ..color = (highlightedButton == name || _pressed(bit))
-          ? AppColors.blueAccent
-          : const Color(0xFF3B4354);
+          ? AppColors.accent
+          : AppColors.surfaceAlt;
 
     canvas.drawCircle(abxy.translate(0, -d), btnR, btnPaint('X', 9));
     canvas.drawCircle(abxy.translate(d, 0), btnR, btnPaint('A', 8));

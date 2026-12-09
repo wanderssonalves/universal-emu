@@ -11,6 +11,7 @@ import '../../core/bridge/native_bridge.dart';
 import '../../core/profile/player_profile.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
+import '../../core/theme/tokens.dart';
 
 /// Bitmasks oficiais do libretro Joypad (`RETRO_DEVICE_ID_JOYPAD_*`).
 class JoypadBits {
@@ -374,17 +375,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
             .whereType<Map<String, dynamic>>()
             .toList();
         return AlertDialog(
-          backgroundColor: AppTheme.surfaceElevated,
+          backgroundColor: AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: Radii.mdAll,
+            side: const BorderSide(color: AppColors.border),
+          ),
           title: Row(
             children: [
-              const Icon(Icons.emoji_events, color: Color(0xFFF59E0B)),
-              const SizedBox(width: 8),
+              const Icon(Icons.emoji_events, color: AppColors.accent),
+              const SizedBox(width: Spacing.sm),
               Expanded(
                 child: Text(
                   summary != null
                       ? '${summary['title']} (${summary['unlockedAchievements']}/${summary['totalAchievements']})'
                       : 'Conquistas RetroAchievements',
-                  style: const TextStyle(fontSize: 16),
+                  style: AppTypography.title.copyWith(color: AppColors.text),
                 ),
               ),
             ],
@@ -399,12 +404,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           ? 'Nenhuma conquista encontrada para esta ROM no RetroAchievements.'
                           : 'Conecte sua conta RetroAchievements em Ajustes.',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white70),
+                      style: AppTypography.bodyMuted,
                     ),
                   )
                 : ListView.separated(
                     itemCount: achs.length,
-                    separatorBuilder: (_, __) => const Divider(height: 10, color: Colors.white10),
+                    separatorBuilder: (_, __) => const Divider(
+                      height: 10,
+                      color: AppColors.borderSubtle,
+                    ),
                     itemBuilder: (_, i) {
                       final a = achs[i];
                       final unlocked = (a['unlocked'] as bool?) ?? false;
@@ -413,36 +421,40 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         children: [
                           Icon(
                             unlocked ? Icons.emoji_events : Icons.lock_outline,
-                            color: unlocked ? const Color(0xFFF59E0B) : Colors.white38,
+                            color: unlocked
+                                ? AppColors.accent
+                                : AppColors.textDisabled,
                             size: 22,
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: Spacing.sm),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
                                   (a['title'] as String?) ?? '',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: unlocked ? Colors.white : Colors.white60,
+                                  style: AppTypography.title.copyWith(
+                                    fontSize: 13.5,
+                                    color: unlocked
+                                        ? AppColors.text
+                                        : AppColors.textMuted,
                                   ),
                                 ),
                                 Text(
                                   (a['description'] as String?) ?? '',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.white54,
-                                  ),
+                                  style: AppTypography.caption
+                                      .copyWith(color: AppColors.textMuted),
                                 ),
                               ],
                             ),
                           ),
                           Text(
                             '$pts pts',
-                            style: TextStyle(
+                            style: AppTypography.mono.copyWith(
                               fontWeight: FontWeight.w700,
-                              color: unlocked ? const Color(0xFF10B981) : Colors.white38,
+                              color: unlocked
+                                  ? AppColors.success
+                                  : AppColors.textDisabled,
                             ),
                           ),
                         ],
@@ -551,24 +563,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final hasThumb = !kIsWeb && File(thumbPath).existsSync();
 
     return Container(
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.all(Spacing.sm),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(10),
+        color: AppColors.surfaceAlt,
+        borderRadius: Radii.smAll,
         border: Border.all(
           color: hasThumb
-              ? brand.primary.withValues(alpha: 0.45)
-              : Colors.white12,
+              ? AppColors.accent.withValues(alpha: 0.55)
+              : AppColors.border,
         ),
       ),
       child: Row(
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: Radii.xsAll,
             child: Container(
               width: 64,
               height: 48,
-              color: Colors.black54,
+              color: AppColors.bg,
               alignment: Alignment.center,
               child: hasThumb
                   ? Image.file(
@@ -580,26 +592,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       errorBuilder: (_, __, ___) => const Icon(
                         Icons.photo_camera_outlined,
                         size: 20,
-                        color: Colors.white38,
+                        color: AppColors.textDisabled,
                       ),
                     )
                   : const Icon(
                       Icons.photo_camera_outlined,
                       size: 20,
-                      color: Colors.white38,
+                      color: AppColors.textDisabled,
                     ),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: Spacing.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Slot $slot',
-                  style: const TextStyle(
+                  style: AppTypography.mono.copyWith(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
+                    color: AppColors.text,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -664,47 +677,30 @@ class _PlayerScreenState extends State<PlayerScreen> {
       autofocus: true,
       onKeyEvent: _handleKeyEvent,
       child: Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: AppColors.bg,
         body: Stack(
           fit: StackFit.expand,
           children: [
-            Container(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment.center,
-                  radius: 1.1,
-                  colors: [
-                    brand.primary.withValues(alpha: 0.14),
-                    Colors.black,
-                  ],
-                ),
-              ),
-            ),
+            Container(color: AppColors.bg),
             GestureDetector(
               onTap: () => setState(() => _showMenu = !_showMenu),
               child: Center(
                 child: Padding(
-                  padding: EdgeInsets.all(isMobile ? 8 : 24),
+                  padding: EdgeInsets.all(isMobile ? Spacing.sm : Spacing.xl),
                   child: AspectRatio(
                     aspectRatio: _aspectValue,
                     child: Container(
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0A0B0E),
-                        borderRadius: BorderRadius.circular(_showBezel ? 14 : 0),
+                        color: Colors.black,
+                        borderRadius:
+                            BorderRadius.circular(_showBezel ? Radii.md : 0),
                         border: _showBezel
                             ? Border.all(
                                 color: brand.primary.withValues(alpha: 0.55),
                                 width: 2,
                               )
                             : null,
-                        boxShadow: _showBezel
-                            ? [
-                                BoxShadow(
-                                  color: brand.primary.withValues(alpha: 0.22),
-                                  blurRadius: 28,
-                                ),
-                              ]
-                            : null,
+                        boxShadow: _showBezel ? Elevation.level3 : null,
                       ),
                       clipBehavior: Clip.antiAlias,
                       child: Stack(
@@ -719,44 +715,42 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           else
                             Center(
                               child: Padding(
-                                padding: const EdgeInsets.all(24),
+                                padding: const EdgeInsets.all(Spacing.xl),
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     ConsoleLogo(brand: brand, size: 72, showCode: true),
-                                    const SizedBox(height: 14),
+                                    const SizedBox(height: Spacing.md),
                                     Text(
                                       brand.deviceName,
-                                      style: const TextStyle(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w800,
+                                      style: AppTypography.h3.copyWith(
+                                        color: AppColors.text,
+                                        fontWeight: FontWeight.w700,
                                       ),
                                     ),
                                     const SizedBox(height: 6),
                                     Text(
                                       widget.gameTitle,
                                       textAlign: TextAlign.center,
-                                      style: const TextStyle(color: Colors.white70),
+                                      style: AppTypography.bodyMuted,
                                     ),
-                                    const SizedBox(height: 14),
+                                    const SizedBox(height: Spacing.md),
                                     Container(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 8,
+                                        horizontal: Spacing.md,
+                                        vertical: Spacing.sm,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: Colors.white.withValues(alpha: 0.06),
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(color: Colors.white12),
+                                        color: AppColors.surface,
+                                        borderRadius: Radii.smAll,
+                                        border: Border.all(color: AppColors.border),
                                       ),
                                       child: Text(
                                         _statusMessage ??
                                             'Pressione ESC ou clique para abrir o menu rápido',
                                         textAlign: TextAlign.center,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.white60,
-                                        ),
+                                        style: AppTypography.caption
+                                            .copyWith(color: AppColors.textMuted),
                                       ),
                                     ),
                                   ],
@@ -781,28 +775,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
             // Badge discreto do aparelho no canto superior esquerdo
             Positioned(
-              top: 12,
-              left: 16,
+              top: Spacing.md,
+              left: Spacing.lg,
               child: SafeArea(
                 child: GestureDetector(
                   onTap: () => setState(() => _showMenu = !_showMenu),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: Spacing.sm,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.65),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: brand.primary.withValues(alpha: 0.45)),
+                      color: AppColors.scrim,
+                      borderRadius: Radii.smAll,
+                      border: Border.all(
+                        color: AppColors.border,
+                      ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        ConsoleLogo(brand: brand, size: 22),
-                        const SizedBox(width: 8),
+                        ConsoleLogo(brand: brand, size: 20),
+                        const SizedBox(width: Spacing.sm),
                         Text(
                           '${brand.deviceCode} • ${brand.deviceName}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                          style: AppTypography.mono.copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.text,
                           ),
                         ),
                       ],
@@ -816,19 +816,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
             if (_raBanner != null)
               Positioned(
-                top: 16,
-                right: 20,
+                top: Spacing.lg,
+                right: Spacing.lg,
                 child: SafeArea(
                   child: Container(
                     constraints: const BoxConstraints(maxWidth: 340),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: Spacing.md,
+                      vertical: Spacing.md,
+                    ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF121826),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFF59E0B), width: 1.5),
-                      boxShadow: const [
-                        BoxShadow(color: Colors.black87, blurRadius: 20),
-                      ],
+                      color: AppColors.surface,
+                      borderRadius: Radii.mdAll,
+                      border: Border.all(color: AppColors.accent, width: 1.5),
+                      boxShadow: Elevation.level3,
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -837,16 +838,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           width: 38,
                           height: 38,
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF59E0B).withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(10),
+                            color: AppColors.accentSoft,
+                            borderRadius: Radii.smAll,
                           ),
                           child: const Icon(
                             Icons.emoji_events,
-                            color: Color(0xFFF59E0B),
+                            color: AppColors.accent,
                             size: 22,
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: Spacing.md),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -854,36 +855,35 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             children: [
                               Row(
                                 children: [
-                                  const Text(
+                                  Text(
                                     'CONQUISTA DESBLOQUEADA!',
-                                    style: TextStyle(
+                                    style: AppTypography.label.copyWith(
                                       fontSize: 10,
-                                      fontWeight: FontWeight.w800,
-                                      color: Color(0xFFF59E0B),
-                                      letterSpacing: 0.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.accent,
+                                      letterSpacing: 0.8,
                                     ),
                                   ),
                                   const Spacer(),
                                   if ((_raBanner!['xp'] as int? ?? 0) > 0)
                                     Text(
                                       '+${_raBanner!['xp']} XP',
-                                      style: const TextStyle(
+                                      style: AppTypography.mono.copyWith(
                                         fontSize: 11,
-                                        fontWeight: FontWeight.w800,
-                                        color: Color(0xFF10B981),
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.success,
                                       ),
                                     ),
                                 ],
                               ),
-                              const SizedBox(height: 2),
+                              const SizedBox(height: Spacing.xxs),
                               Text(
                                 (_raBanner!['title'] as String?) ?? '',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
+                                style: AppTypography.title.copyWith(
                                   fontSize: 13.5,
-                                  color: Colors.white,
+                                  color: AppColors.text,
                                 ),
                               ),
                               if (((_raBanner!['description'] as String?) ?? '').isNotEmpty)
@@ -891,10 +891,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                   _raBanner!['description'] as String,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    color: Colors.white70,
-                                  ),
+                                  style: AppTypography.caption
+                                      .copyWith(color: AppColors.textMuted),
                                 ),
                             ],
                           ),
@@ -907,26 +905,30 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
             if (_toastMessage != null)
               Positioned(
-                bottom: 24,
-                right: 24,
+                bottom: Spacing.xl,
+                right: Spacing.xl,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Spacing.lg,
+                    vertical: Spacing.sm,
+                  ),
                   decoration: BoxDecoration(
-                    color: AppTheme.surfaceElevated,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: brand.primary),
-                    boxShadow: const [
-                      BoxShadow(color: Colors.black54, blurRadius: 16),
-                    ],
+                    color: AppColors.surfaceAlt,
+                    borderRadius: Radii.mdAll,
+                    border: Border.all(color: AppColors.accent),
+                    boxShadow: Elevation.level2,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       ConsoleLogo(brand: brand, size: 20),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: Spacing.sm),
                       Text(
                         _toastMessage!,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                        style: AppTypography.caption.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.text,
+                        ),
                       ),
                     ],
                   ),
@@ -940,188 +942,234 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 right: 0,
                 width: isMobile ? MediaQuery.sizeOf(context).width * 0.84 : 340,
                 child: Material(
-                  color: AppTheme.surface.withValues(alpha: 0.96),
+                  color: AppColors.surface.withValues(alpha: 0.97),
                   elevation: 16,
-                  child: SafeArea(
-                    child: ListView(
-                      padding: const EdgeInsets.all(18),
-                      children: [
-                        Row(
-                          children: [
-                            ConsoleLogo(brand: brand, size: 42),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '${brand.deviceCode} • ${brand.deviceName}',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                      color: brand.primary,
-                                    ),
-                                  ),
-                                  Text(
-                                    widget.gameTitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.close),
-                              onPressed: () => setState(() => _showMenu = false),
-                            ),
-                          ],
-                        ),
-                        const Divider(height: 24),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: FilledButton.icon(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: brand.primary,
-                                ),
-                                onPressed: () {
-                                  setState(() {
-                                    _paused = !_paused;
-                                    if (!_paused) _showMenu = false;
-                                  });
-                                  if (_paused) {
-                                    NativeBridge.instance.pause();
-                                    _showToast('Jogo pausado');
-                                  } else {
-                                    NativeBridge.instance.resume();
-                                  }
-                                },
-                                icon: Icon(_paused ? Icons.play_arrow : Icons.pause),
-                                label: Text(_paused ? 'Retomar' : 'Pausar'),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                NativeBridge.instance.reset();
-                                _showToast('Console reiniciado');
-                              },
-                              icon: const Icon(Icons.refresh, size: 18),
-                              label: const Text('Reset'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: _openAchievementsModal,
-                            icon: const Icon(Icons.emoji_events, size: 18, color: Color(0xFFF59E0B)),
-                            label: const Text('Conquistas RetroAchievements'),
-                          ),
-                        ),
-                        const SizedBox(height: 18),
-                        const Text('Save States (Slots 1–4)',
-                            style: TextStyle(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 10),
-                        for (int slot = 1; slot <= 4; slot++) ...[
-                          _buildSaveSlotCard(slot, brand),
-                          if (slot < 4) const SizedBox(height: 8),
-                        ],
-                        const SizedBox(height: 18),
-                        const Text('Proporção da Tela',
-                            style: TextStyle(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 8),
-                        SegmentedButton<AspectMode>(
-                          segments: const [
-                            ButtonSegment(value: AspectMode.original, label: Text('4:3')),
-                            ButtonSegment(value: AspectMode.widescreen, label: Text('16:9')),
-                            ButtonSegment(value: AspectMode.pixelPerfect, label: Text('Pixel')),
-                          ],
-                          selected: {_aspect},
-                          onSelectionChanged: (s) => setState(() => _aspect = s.first),
-                        ),
-                        const SizedBox(height: 16),
-                        const Text('Filtro Visual',
-                            style: TextStyle(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 8),
-                        SegmentedButton<FilterMode>(
-                          segments: const [
-                            ButtonSegment(value: FilterMode.crisp, label: Text('Nítido')),
-                            ButtonSegment(value: FilterMode.crtScanlines, label: Text('CRT')),
-                            ButtonSegment(value: FilterMode.lcdGrid, label: Text('LCD')),
-                          ],
-                          selected: {_filter},
-                          onSelectionChanged: (s) => setState(() => _filter = s.first),
-                        ),
-                        const SizedBox(height: 16),
-                        Text('Volume (${(_volume * 100).round()}%)',
-                            style: const TextStyle(fontWeight: FontWeight.w700)),
-                        Slider(
-                          value: _volume,
-                          activeColor: brand.primary,
-                          onChanged: (v) {
-                            setState(() => _volume = v);
-                            NativeBridge.instance.setVolume(v);
-                          },
-                        ),
-                        const Text('Velocidade',
-                            style: TextStyle(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 8),
-                        SegmentedButton<double>(
-                          segments: const [
-                            ButtonSegment(value: 1.0, label: Text('1x')),
-                            ButtonSegment(value: 2.0, label: Text('2x')),
-                            ButtonSegment(value: 4.0, label: Text('4x')),
-                          ],
-                          selected: {_speed},
-                          onSelectionChanged: (s) {
-                            setState(() => _speed = s.first);
-                            NativeBridge.instance.setFastForward(_speed);
-                            _showToast('Velocidade ${_speed.toInt()}x');
-                          },
-                        ),
-                        if (widget.discs.length > 1) ...[
-                          const SizedBox(height: 16),
-                          const Text('Trocar Disco',
-                              style: TextStyle(fontWeight: FontWeight.w700)),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      border: Border(
+                        left: BorderSide(color: AppColors.border),
+                      ),
+                    ),
+                    child: SafeArea(
+                      child: ListView(
+                        padding: const EdgeInsets.all(Spacing.lg),
+                        children: [
+                          Row(
                             children: [
-                              for (int i = 0; i < widget.discs.length; i++)
-                                ChoiceChip(
-                                  label: Text(widget.discs[i]),
-                                  selected: _activeDisc == i,
-                                  onSelected: (_) {
-                                    setState(() => _activeDisc = i);
-                                    NativeBridge.instance.swapDisc(i);
-                                    _showToast('${widget.discs[i]} inserido');
-                                  },
+                              ConsoleLogo(brand: brand, size: 42),
+                              const SizedBox(width: Spacing.md),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${brand.deviceCode} • ${brand.deviceName}',
+                                      style: AppTypography.label.copyWith(
+                                        color: brand.primary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      widget.gameTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.title.copyWith(
+                                        fontSize: 15,
+                                        color: AppColors.text,
+                                      ),
+                                    ),
+                                  ],
                                 ),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.close,
+                                    color: AppColors.textMuted),
+                                onPressed: () =>
+                                    setState(() => _showMenu = false),
+                              ),
                             ],
                           ),
-                        ],
-                        const SizedBox(height: 24),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.redAccent,
+                          const Divider(
+                            height: Spacing.xl,
+                            color: AppColors.borderSubtle,
                           ),
-                          onPressed: () {
-                            _autoSaveQuickResume();
-                            final secs = DateTime.now()
-                                .difference(_sessionStartedAt)
-                                .inSeconds;
-                            Navigator.of(context).pop(secs);
-                          },
-                          icon: const Icon(Icons.exit_to_app),
-                          label: const Text('Sair para Biblioteca'),
-                        ),
-                      ],
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: AppColors.accent,
+                                    foregroundColor: AppColors.onAccent,
+                                  ),
+                                  onPressed: () {
+                                    setState(() {
+                                      _paused = !_paused;
+                                      if (!_paused) _showMenu = false;
+                                    });
+                                    if (_paused) {
+                                      NativeBridge.instance.pause();
+                                      _showToast('Jogo pausado');
+                                    } else {
+                                      NativeBridge.instance.resume();
+                                    }
+                                  },
+                                  icon: Icon(
+                                      _paused ? Icons.play_arrow : Icons.pause),
+                                  label: Text(_paused ? 'Retomar' : 'Pausar'),
+                                ),
+                              ),
+                              const SizedBox(width: Spacing.sm),
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  NativeBridge.instance.reset();
+                                  _showToast('Console reiniciado');
+                                },
+                                icon: const Icon(Icons.refresh, size: 18),
+                                label: const Text('Reset'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: Spacing.sm),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: _openAchievementsModal,
+                              icon: const Icon(Icons.emoji_events,
+                                  size: 18, color: AppColors.accent),
+                              label: const Text('Conquistas RetroAchievements'),
+                            ),
+                          ),
+                          const SizedBox(height: Spacing.lg),
+                          Text('Save States (Slots 1–4)',
+                              style: AppTypography.title.copyWith(
+                                fontSize: 13.5,
+                                color: AppColors.text,
+                              )),
+                          const SizedBox(height: Spacing.sm),
+                          for (int slot = 1; slot <= 4; slot++) ...[
+                            _buildSaveSlotCard(slot, brand),
+                            if (slot < 4) const SizedBox(height: Spacing.sm),
+                          ],
+                          const SizedBox(height: Spacing.lg),
+                          Text('Proporção da Tela',
+                              style: AppTypography.title.copyWith(
+                                fontSize: 13.5,
+                                color: AppColors.text,
+                              )),
+                          const SizedBox(height: Spacing.sm),
+                          SegmentedButton<AspectMode>(
+                            segments: const [
+                              ButtonSegment(
+                                  value: AspectMode.original, label: Text('4:3')),
+                              ButtonSegment(
+                                  value: AspectMode.widescreen,
+                                  label: Text('16:9')),
+                              ButtonSegment(
+                                  value: AspectMode.pixelPerfect,
+                                  label: Text('Pixel')),
+                            ],
+                            selected: {_aspect},
+                            onSelectionChanged: (s) =>
+                                setState(() => _aspect = s.first),
+                          ),
+                          const SizedBox(height: Spacing.lg),
+                          Text('Filtro Visual',
+                              style: AppTypography.title.copyWith(
+                                fontSize: 13.5,
+                                color: AppColors.text,
+                              )),
+                          const SizedBox(height: Spacing.sm),
+                          SegmentedButton<FilterMode>(
+                            segments: const [
+                              ButtonSegment(
+                                  value: FilterMode.crisp,
+                                  label: Text('Nítido')),
+                              ButtonSegment(
+                                  value: FilterMode.crtScanlines,
+                                  label: Text('CRT')),
+                              ButtonSegment(
+                                  value: FilterMode.lcdGrid, label: Text('LCD')),
+                            ],
+                            selected: {_filter},
+                            onSelectionChanged: (s) =>
+                                setState(() => _filter = s.first),
+                          ),
+                          const SizedBox(height: Spacing.lg),
+                          Text('Volume (${(_volume * 100).round()}%)',
+                              style: AppTypography.title.copyWith(
+                                fontSize: 13.5,
+                                color: AppColors.text,
+                              )),
+                          Slider(
+                            value: _volume,
+                            activeColor: AppColors.accent,
+                            inactiveColor: AppColors.border,
+                            onChanged: (v) {
+                              setState(() => _volume = v);
+                              NativeBridge.instance.setVolume(v);
+                            },
+                          ),
+                          Text('Velocidade',
+                              style: AppTypography.title.copyWith(
+                                fontSize: 13.5,
+                                color: AppColors.text,
+                              )),
+                          const SizedBox(height: Spacing.sm),
+                          SegmentedButton<double>(
+                            segments: const [
+                              ButtonSegment(value: 1.0, label: Text('1x')),
+                              ButtonSegment(value: 2.0, label: Text('2x')),
+                              ButtonSegment(value: 4.0, label: Text('4x')),
+                            ],
+                            selected: {_speed},
+                            onSelectionChanged: (s) {
+                              setState(() => _speed = s.first);
+                              NativeBridge.instance.setFastForward(_speed);
+                              _showToast('Velocidade ${_speed.toInt()}x');
+                            },
+                          ),
+                          if (widget.discs.length > 1) ...[
+                            const SizedBox(height: Spacing.lg),
+                            Text('Trocar Disco',
+                                style: AppTypography.title.copyWith(
+                                  fontSize: 13.5,
+                                  color: AppColors.text,
+                                )),
+                            const SizedBox(height: Spacing.sm),
+                            Wrap(
+                              spacing: Spacing.sm,
+                              children: [
+                                for (int i = 0; i < widget.discs.length; i++)
+                                  ChoiceChip(
+                                    label: Text(widget.discs[i]),
+                                    selected: _activeDisc == i,
+                                    onSelected: (_) {
+                                      setState(() => _activeDisc = i);
+                                      NativeBridge.instance.swapDisc(i);
+                                      _showToast('${widget.discs[i]} inserido');
+                                    },
+                                  ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: Spacing.xl),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.danger,
+                              side: const BorderSide(color: AppColors.danger),
+                            ),
+                            onPressed: () {
+                              _autoSaveQuickResume();
+                              final secs = DateTime.now()
+                                  .difference(_sessionStartedAt)
+                                  .inSeconds;
+                              Navigator.of(context).pop(secs);
+                            },
+                            icon: const Icon(Icons.exit_to_app),
+                            label: const Text('Sair para Biblioteca'),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1260,11 +1308,17 @@ class _TouchControlsOverlay extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         decoration: BoxDecoration(
-          color: brand.primary.withValues(alpha: 0.22),
-          borderRadius: BorderRadius.circular(16),
+          color: AppColors.scrim,
+          borderRadius: Radii.lgAll,
           border: Border.all(color: brand.primary.withValues(alpha: 0.6)),
         ),
-        child: Text(label, style: const TextStyle(fontSize: 11, color: Colors.white)),
+        child: Text(
+          label,
+          style: AppTypography.mono.copyWith(
+            fontSize: 11,
+            color: AppColors.text,
+          ),
+        ),
       ),
     );
   }
@@ -1278,12 +1332,18 @@ class _TouchControlsOverlay extends StatelessWidget {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: brand.primary.withValues(alpha: 0.22),
+          color: AppColors.scrim,
           shape: BoxShape.circle,
           border: Border.all(color: brand.primary.withValues(alpha: 0.6)),
         ),
         alignment: Alignment.center,
-        child: Text(label, style: const TextStyle(fontSize: 13, color: Colors.white)),
+        child: Text(
+          label,
+          style: AppTypography.title.copyWith(
+            fontSize: 13,
+            color: AppColors.text,
+          ),
+        ),
       ),
     );
   }

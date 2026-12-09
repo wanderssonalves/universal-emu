@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/tokens.dart';
 
 /// Ilustração vetorial de alta qualidade de um gamepad com linhas de chamada
 /// conectando cada botão à sua função atual.
@@ -12,32 +13,28 @@ class GamepadDiagram extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: AppTheme.neonCardDecoration(radius: 12),
+      padding: const EdgeInsets.all(Spacing.lg),
+      decoration: AppTheme.cardDecoration(radius: Radii.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Row(
             children: [
               Icon(Icons.sports_esports_rounded,
-                  size: 18, color: AppColors.blueAccent),
-              SizedBox(width: 8),
+                  size: 18, color: AppColors.accent),
+              SizedBox(width: Spacing.sm),
               Text(
                 'Controles & Gamepad',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
-                ),
+                style: AppTypography.title,
               ),
             ],
           ),
-          const SizedBox(height: 2),
-          const Text(
+          const SizedBox(height: Spacing.xxs),
+          Text(
             'Mapeamento padrão (pode ser editado na aba "Controles").',
-            style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            style: AppTypography.caption.copyWith(color: AppColors.textMuted),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Spacing.md),
           SizedBox(
             height: 186,
             width: double.infinity,
@@ -79,13 +76,13 @@ class GamepadDiagram extends StatelessWidget {
                       _calloutLabel('RT', bindings['RT'] ?? 'Ação Principal'),
                       _calloutLabel('RB', bindings['RB'] ?? 'Menu Rápido'),
                       _calloutLabel('Y', bindings['Y'] ?? 'Opções / Extra',
-                          badgeColor: AppColors.yellowAlert),
+                          badgeColor: AppColors.warning),
                       _calloutLabel('B', bindings['B'] ?? 'Voltar / Cancelar',
-                          badgeColor: AppColors.redDanger),
+                          badgeColor: AppColors.danger),
                       _calloutLabel('A', bindings['A'] ?? 'Confirmar / Jogar',
-                          badgeColor: AppColors.greenAction),
+                          badgeColor: AppColors.success),
                       _calloutLabel('X', bindings['X'] ?? 'Abrir Menu',
-                          badgeColor: AppColors.bluePrimary),
+                          badgeColor: AppColors.accent),
                     ],
                   ),
                 ),
@@ -103,21 +100,25 @@ class GamepadDiagram extends StatelessWidget {
     bool alignRight = false,
     Color? badgeColor,
   }) {
+    final color = badgeColor ?? AppColors.accent;
     final badge = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: Spacing.xxs),
       decoration: BoxDecoration(
-        color: (badgeColor ?? AppColors.bluePrimary).withValues(alpha: 0.2),
-        borderRadius: BorderRadius.circular(5),
+        color: badgeColor != null
+            ? color.withValues(alpha: 0.16)
+            : AppColors.accentSoft,
+        borderRadius: Radii.xsAll,
         border: Border.all(
-          color: (badgeColor ?? AppColors.border).withValues(alpha: 0.8),
+          color: color.withValues(alpha: 0.65),
         ),
       ),
       child: Text(
         key,
-        style: TextStyle(
-          fontSize: 9.5,
-          fontWeight: FontWeight.w800,
-          color: badgeColor ?? AppColors.textPrimary,
+        style: AppTypography.label.copyWith(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.6,
+          color: badgeColor ?? AppColors.text,
         ),
       ),
     );
@@ -127,7 +128,7 @@ class GamepadDiagram extends StatelessWidget {
         desc,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+        style: AppTypography.caption.copyWith(color: AppColors.textMuted),
       ),
     );
 
@@ -150,7 +151,7 @@ class _GamepadPainter extends CustomPainter {
 
     // Callout connector lines
     final linePaint = Paint()
-      ..color = AppColors.blueAccent.withValues(alpha: 0.35)
+      ..color = AppColors.border
       ..strokeWidth = 1.1;
 
     canvas.drawLine(Offset(6, cy - h * 0.38), Offset(cx - w * 0.30, cy - h * 0.38), linePaint);
@@ -167,19 +168,19 @@ class _GamepadPainter extends CustomPainter {
 
     // Bumpers
     final bumperPaint = Paint()
-      ..color = const Color(0xFF1F2A3E)
+      ..color = AppColors.surfaceAlt
       ..style = PaintingStyle.fill;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(center: Offset(cx - w * 0.28, cy - h * 0.36), width: w * 0.26, height: h * 0.12),
-        const Radius.circular(8),
+        const Radius.circular(Radii.sm),
       ),
       bumperPaint,
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(center: Offset(cx + w * 0.28, cy - h * 0.36), width: w * 0.26, height: h * 0.12),
-        const Radius.circular(8),
+        const Radius.circular(Radii.sm),
       ),
       bumperPaint,
     );
@@ -200,33 +201,33 @@ class _GamepadPainter extends CustomPainter {
       ..shader = const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Color(0xFF263248), Color(0xFF131926)],
+        colors: [AppColors.surfaceAlt, AppColors.bg],
       ).createShader(Rect.fromCenter(center: Offset(cx, cy), width: w, height: h));
 
     final bodyStroke = Paint()
-      ..color = AppColors.blueAccent.withValues(alpha: 0.45)
+      ..color = AppColors.border
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6;
 
     canvas.drawPath(body, bodyFill);
     canvas.drawPath(body, bodyStroke);
 
-    // Guide glow button
+    // Guide center button
     canvas.drawCircle(
       Offset(cx, cy - h * 0.16),
       h * 0.08,
-      Paint()..color = AppColors.blueAccent.withValues(alpha: 0.25),
+      Paint()..color = AppColors.accentSoft,
     );
     canvas.drawCircle(
       Offset(cx, cy - h * 0.16),
       h * 0.055,
-      Paint()..color = AppColors.blueAccent,
+      Paint()..color = AppColors.accent,
     );
 
     // Left stick & Right stick
-    final stickOuter = Paint()..color = const Color(0xFF0B0E14);
+    final stickOuter = Paint()..color = AppColors.bg;
     final stickInner = Paint()
-      ..color = const Color(0xFF2D3B55)
+      ..color = AppColors.border
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
 
@@ -237,7 +238,7 @@ class _GamepadPainter extends CustomPainter {
 
     // D-Pad
     final dpadCenter = Offset(cx - w * 0.15, cy + h * 0.13);
-    final dpadPaint = Paint()..color = const Color(0xFF0E131D);
+    final dpadPaint = Paint()..color = AppColors.bg;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(center: dpadCenter, width: h * 0.22, height: h * 0.075),
@@ -257,10 +258,10 @@ class _GamepadPainter extends CustomPainter {
     final btnR = h * 0.052;
     final abxyCenter = Offset(cx + w * 0.28, cy - h * 0.02);
     final offset = h * 0.095;
-    canvas.drawCircle(abxyCenter.translate(0, -offset), btnR, Paint()..color = AppColors.yellowAlert); // Y
-    canvas.drawCircle(abxyCenter.translate(offset, 0), btnR, Paint()..color = AppColors.redDanger); // B
-    canvas.drawCircle(abxyCenter.translate(0, offset), btnR, Paint()..color = AppColors.greenAction); // A
-    canvas.drawCircle(abxyCenter.translate(-offset, 0), btnR, Paint()..color = AppColors.bluePrimary); // X
+    canvas.drawCircle(abxyCenter.translate(0, -offset), btnR, Paint()..color = AppColors.warning); // Y
+    canvas.drawCircle(abxyCenter.translate(offset, 0), btnR, Paint()..color = AppColors.danger); // B
+    canvas.drawCircle(abxyCenter.translate(0, offset), btnR, Paint()..color = AppColors.success); // A
+    canvas.drawCircle(abxyCenter.translate(-offset, 0), btnR, Paint()..color = AppColors.accent); // X
   }
 
   @override

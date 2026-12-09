@@ -6,6 +6,7 @@ import '../../../core/bridge/native_bridge.dart';
 import '../../../core/profile/player_profile.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
+import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/status_badge.dart';
 import 'widgets/gamepad_diagram.dart';
 import 'widgets/ryujinx_controller_config.dart';
@@ -308,8 +309,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final updated = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppColors.bgSecondary,
-        title: Text('Remapear botão $key'),
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: Radii.mdAll,
+          side: const BorderSide(color: AppColors.border),
+        ),
+        title: Text('Remapear botão $key', style: AppTypography.title),
         content: TextField(
           controller: controller,
           autofocus: true,
@@ -353,28 +358,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        // Header + 3 SettingsTabs (Geral | Pastas & BIOS | Controles)
+        // Header + 4 SettingsTabs
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 18, 24, 14),
+          padding: const EdgeInsets.fromLTRB(
+            Spacing.xl,
+            Spacing.lg,
+            Spacing.xl,
+            Spacing.md,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Icon(Icons.settings_rounded,
-                      size: 22, color: AppColors.textPrimary),
-                  SizedBox(width: 10),
+                  const Icon(Icons.settings_rounded,
+                      size: 22, color: AppColors.accent),
+                  const SizedBox(width: Spacing.sm),
                   Text(
                     'Ajustes',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
+                    style: AppTypography.h3.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.text,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: Spacing.md),
               SettingsTabs(
                 selectedIndex: widget.selectedTab,
                 onSelect: widget.onTabChanged,
@@ -401,34 +410,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final leftCol = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           'Pastas de ROMs',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w800,
-            color: AppColors.textPrimary,
-          ),
+          style: AppTypography.title.copyWith(color: AppColors.text),
         ),
-        const SizedBox(height: 4),
-        const Text(
+        const SizedBox(height: Spacing.xs),
+        Text(
           'Define onde seus jogos (ROMs) estão armazenados.',
-          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          style: AppTypography.caption.copyWith(color: AppColors.textMuted),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: Spacing.md),
         if (_romFolders.isEmpty)
           Container(
-            padding: const EdgeInsets.all(16),
-            decoration: AppTheme.neonCardDecoration(),
-            child: const Row(
+            padding: const EdgeInsets.all(Spacing.lg),
+            decoration: AppTheme.cardDecoration(radius: Radii.md),
+            child: Row(
               children: [
-                Icon(Icons.folder_open_rounded,
-                    color: AppColors.yellowAlert, size: 28),
-                SizedBox(width: 12),
+                const Icon(Icons.folder_open_rounded,
+                    color: AppColors.warning, size: 28),
+                const SizedBox(width: Spacing.md),
                 Expanded(
                   child: Text(
                     'Nenhuma pasta configurada ainda.\nAdicione uma pasta abaixo para escanear seus jogos.',
-                    style:
-                        TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    style: AppTypography.caption
+                        .copyWith(color: AppColors.textMuted),
                   ),
                 ),
               ],
@@ -454,40 +459,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 await _saveSettings();
               },
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: Spacing.sm),
           ],
-        const SizedBox(height: 14),
+        const SizedBox(height: Spacing.md),
         SizedBox(
           width: double.infinity,
           child: FocusableButton(
             onPressed: _addAndScanFolder,
-            backgroundColor: AppColors.bluePrimary,
-            glowColor: AppColors.bluePrimary,
-            padding: const EdgeInsets.symmetric(vertical: 12),
+            backgroundColor: AppColors.accent,
+            borderColor: AppColors.accent,
+            foregroundColor: AppColors.onAccent,
+            borderRadius: Radii.sm,
+            padding: const EdgeInsets.symmetric(vertical: Spacing.md),
             child: const Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.add_rounded, size: 18, color: Colors.white),
-                SizedBox(width: 8),
-                Text('Adicionar Pasta de ROMs'),
+                Icon(Icons.add_rounded, size: 18, color: AppColors.onAccent),
+                SizedBox(width: Spacing.sm),
+                Text('Adicionar Pasta de ROMs',
+                    style: TextStyle(color: AppColors.onAccent)),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: Spacing.sm),
         SizedBox(
           width: double.infinity,
           child: FocusableButton(
             onPressed: _scaffoldEmuDeckFolders,
-            backgroundColor: const Color(0xFF1F2737),
-            borderColor: AppColors.blueAccent.withValues(alpha: 0.6),
-            padding: const EdgeInsets.symmetric(vertical: 12),
+            backgroundColor: AppColors.surfaceAlt,
+            borderColor: AppColors.border,
+            foregroundColor: AppColors.text,
+            borderRadius: Radii.sm,
+            padding: const EdgeInsets.symmetric(vertical: Spacing.md),
             child: const Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(Icons.create_new_folder_outlined,
-                    size: 18, color: AppColors.blueAccent),
-                SizedBox(width: 8),
+                    size: 18, color: AppColors.accent),
+                SizedBox(width: Spacing.sm),
                 Text('Criar Estrutura de Pastas (EmuDeck)'),
               ],
             ),
@@ -508,23 +518,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          padding: const EdgeInsets.all(16),
-          decoration: AppTheme.neonCardDecoration(radius: 12),
+          padding: const EdgeInsets.all(Spacing.lg),
+          decoration: AppTheme.cardDecoration(radius: Radii.md),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
                   const Icon(Icons.memory_rounded,
-                      size: 18, color: AppColors.blueAccent),
-                  const SizedBox(width: 8),
-                  const Expanded(
+                      size: 18, color: AppColors.accent),
+                  const SizedBox(width: Spacing.sm),
+                  Expanded(
                     child: Text(
                       'Arquivos de BIOS',
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w800,
-                      ),
+                      style: AppTypography.title.copyWith(color: AppColors.text),
                     ),
                   ),
                   StatusBadge(
@@ -536,30 +543,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   IconButton(
                     tooltip: 'Abrir pasta de BIOS',
                     icon: const Icon(Icons.folder_open_rounded,
-                        size: 18, color: AppColors.textSecondary),
+                        size: 18, color: AppColors.textMuted),
                     onPressed: () => NativeBridge.instance
                         .openFolderInExplorer(NativeBridge.instance.biosDir),
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
-              const Text(
+              const SizedBox(height: Spacing.xs),
+              Text(
                 'Gerencie e valide os arquivos de BIOS necessários.',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                style: AppTypography.caption.copyWith(color: AppColors.textMuted),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: Spacing.md),
               for (int i = 0; i < _biosEntries.length; i++) ...[
                 BiosCard(
                   entry: _biosEntries[i],
                   onImport: () => _importRealBios(i),
                   onRevalidate: _refreshBiosStatuses,
                 ),
-                if (i < _biosEntries.length - 1) const SizedBox(height: 10),
+                if (i < _biosEntries.length - 1)
+                  const SizedBox(height: Spacing.sm),
               ],
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: Spacing.lg),
         GamepadDiagram(bindings: _bindings),
       ],
     );
@@ -588,30 +596,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildGeneralTab() {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
+      padding: const EdgeInsets.fromLTRB(
+        Spacing.xl,
+        Spacing.xs,
+        Spacing.xl,
+        Spacing.xl,
+      ),
       children: [
-        const Text(
+        Text(
           'Quick Settings Globais (estilo EmuDeck)',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          style: AppTypography.title.copyWith(color: AppColors.text),
         ),
-        const SizedBox(height: 4),
-        const Text(
+        const SizedBox(height: Spacing.xs),
+        Text(
           'Aplica automaticamente em todos os emuladores integrados ao iniciar e sair dos jogos.',
-          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          style: AppTypography.caption.copyWith(color: AppColors.textMuted),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: Spacing.md),
         Container(
-          padding: const EdgeInsets.all(14),
-          decoration: AppTheme.neonCardDecoration(radius: 12),
+          padding: const EdgeInsets.all(Spacing.lg),
+          decoration: AppTheme.cardDecoration(radius: Radii.md),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Auto-Save / Auto-Load (Quick Resume)'),
-                subtitle: const Text(
+                subtitle: Text(
                   'Salva automaticamente ao sair do jogo e retoma do mesmo ponto ao abrir.',
-                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
                 ),
                 value: _autoSaveLoad,
                 onChanged: (v) async {
@@ -619,13 +632,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   await _saveSettings();
                 },
               ),
-              const Divider(height: 16, color: AppColors.borderSubtle),
+              const Divider(height: Spacing.lg, color: AppColors.borderSubtle),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Exibir Bezel / Moldura do Console'),
-                subtitle: const Text(
+                subtitle: Text(
                   'Mostra a moldura temática do console ao redor da tela do jogo.',
-                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
                 ),
                 value: _showBezel,
                 onChanged: (v) async {
@@ -633,15 +646,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   await _saveSettings();
                 },
               ),
-              const Divider(height: 16, color: AppColors.borderSubtle),
-              const Text(
+              const Divider(height: Spacing.lg, color: AppColors.borderSubtle),
+              Text(
                 'Proporção de Tela Global',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                style: AppTypography.caption.copyWith(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.text,
+                ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: Spacing.sm),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: Spacing.sm,
+                runSpacing: Spacing.sm,
                 children: [
                   for (final (value, label) in const [
                     ('original', 'Original (4:3)'),
@@ -651,6 +668,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ChoiceChip(
                       label: Text(label),
                       selected: _globalAspect == value,
+                      selectedColor: AppColors.accentSoft,
+                      side: BorderSide(
+                        color: _globalAspect == value
+                            ? AppColors.accent
+                            : AppColors.border,
+                      ),
                       onSelected: (_) async {
                         setState(() => _globalAspect = value);
                         await _saveSettings();
@@ -658,15 +681,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                 ],
               ),
-              const SizedBox(height: 14),
-              const Text(
+              const SizedBox(height: Spacing.md),
+              Text(
                 'Filtro Visual Global (Shaders)',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                style: AppTypography.caption.copyWith(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.text,
+                ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: Spacing.sm),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: Spacing.sm,
+                runSpacing: Spacing.sm,
                 children: [
                   for (final (value, label) in const [
                     ('crisp', 'Nítido (Crisp)'),
@@ -676,6 +703,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ChoiceChip(
                       label: Text(label),
                       selected: _globalFilter == value,
+                      selectedColor: AppColors.accentSoft,
+                      side: BorderSide(
+                        color: _globalFilter == value
+                            ? AppColors.accent
+                            : AppColors.border,
+                      ),
                       onSelected: (_) async {
                         setState(() => _globalFilter = value);
                         await _saveSettings();
@@ -686,108 +719,122 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: Spacing.lg),
         Container(
-          padding: const EdgeInsets.all(14),
-          decoration: AppTheme.neonCardDecoration(radius: 12),
+          padding: const EdgeInsets.all(Spacing.lg),
+          decoration: AppTheme.cardDecoration(radius: Radii.md),
           child: Row(
             children: [
               const Icon(Icons.archive_outlined,
-                  size: 26, color: AppColors.blueAccent),
-              const SizedBox(width: 12),
-              const Expanded(
+                  size: 26, color: AppColors.accent),
+              const SizedBox(width: Spacing.md),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'Backup Rápido de Saves & States',
-                      style: TextStyle(fontWeight: FontWeight.w700),
+                      style: AppTypography.title.copyWith(
+                        fontSize: 14,
+                        color: AppColors.text,
+                      ),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: Spacing.xxs),
                     Text(
                       'Compacta todos os saves em um .zip na pasta Downloads.',
-                      style: TextStyle(
-                          fontSize: 11.5, color: AppColors.textSecondary),
+                      style: AppTypography.caption
+                          .copyWith(color: AppColors.textMuted),
                     ),
                   ],
                 ),
               ),
               FocusableButton(
                 onPressed: _backingUpSaves ? null : _backupSavesZip,
-                backgroundColor: AppColors.bluePrimary,
-                glowColor: AppColors.bluePrimary,
-                child: Text(_backingUpSaves
-                    ? 'Compactando...'
-                    : 'Backup (.zip)'),
+                backgroundColor: AppColors.accent,
+                borderColor: AppColors.accent,
+                foregroundColor: AppColors.onAccent,
+                borderRadius: Radii.sm,
+                child: Text(
+                  _backingUpSaves ? 'Compactando...' : 'Backup (.zip)',
+                  style: const TextStyle(color: AppColors.onAccent),
+                ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: Spacing.sm),
               FocusableButton(
                 onPressed: () => NativeBridge.instance
                     .openFolderInExplorer(NativeBridge.instance.savesDir),
-                backgroundColor: AppColors.cardSurfaceHover,
+                backgroundColor: AppColors.surfaceAlt,
                 borderColor: AppColors.border,
+                foregroundColor: AppColors.text,
+                borderRadius: Radii.sm,
                 child: const Text('Abrir Pasta de Saves'),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 20),
-        const Text(
+        const SizedBox(height: Spacing.xl),
+        Text(
           'Modo Launcher (Consoles Modernos)',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          style: AppTypography.title.copyWith(color: AppColors.text),
         ),
-        const SizedBox(height: 4),
-        const Text(
+        const SizedBox(height: Spacing.xs),
+        Text(
           'Configure aqui o executável do Switch. Para PS3, coloque PS3UPDAT.PUP em bios/rpcs3/. Para Vita, coloque os arquivos .PUP em bios/vita3k/.',
-          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          style: AppTypography.caption.copyWith(color: AppColors.textMuted),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: Spacing.md),
         for (final (coreId, label) in _standaloneSystems) ...[
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: AppTheme.neonCardDecoration(),
+            padding: const EdgeInsets.symmetric(
+              horizontal: Spacing.lg,
+              vertical: Spacing.md,
+            ),
+            decoration: AppTheme.cardDecoration(radius: Radii.md),
             child: Row(
               children: [
                 ConsoleLogo(brand: ConsoleBranding.of(coreId), size: 38),
-                const SizedBox(width: 14),
+                const SizedBox(width: Spacing.md),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(label,
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 2),
+                          style: AppTypography.title.copyWith(
+                            fontSize: 14,
+                            color: AppColors.text,
+                          )),
+                      const SizedBox(height: Spacing.xxs),
                       Text(
                         _standaloneExes[coreId] ?? 'Não configurado',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.textSecondary,
-                        ),
+                        style: AppTypography.mono
+                            .copyWith(color: AppColors.textMuted),
                       ),
                     ],
                   ),
                 ),
                 FocusableButton(
                   onPressed: () => _pickStandaloneExe(coreId, label),
-                  backgroundColor: AppColors.cardSurfaceHover,
+                  backgroundColor: AppColors.surfaceAlt,
                   borderColor: AppColors.border,
+                  foregroundColor: AppColors.text,
+                  borderRadius: Radii.sm,
                   child: const Text('Selecionar .exe'),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: Spacing.sm),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: Spacing.lg),
         Container(
-          decoration: AppTheme.neonCardDecoration(),
+          decoration: AppTheme.cardDecoration(radius: Radii.md),
           child: SwitchListTile(
             title: const Text('Ocultar controles touch com gamepad físico'),
-            subtitle: const Text(
+            subtitle: Text(
               'Esconde os botões na tela quando um controle USB/Bluetooth estiver conectado.',
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              style: AppTypography.caption.copyWith(color: AppColors.textMuted),
             ),
             value: _hideTouchWithGamepad,
             onChanged: (v) async {
@@ -826,49 +873,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
           padding: const EdgeInsets.fromLTRB(24, 6, 24, 28),
           children: [
             Container(
-              padding: const EdgeInsets.all(18),
-              decoration: AppTheme.neonCardDecoration(),
+              padding: const EdgeInsets.all(Spacing.lg),
+              decoration: AppTheme.cardDecoration(radius: Radii.md),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.military_tech, color: AppColors.yellowAlert),
-                      const SizedBox(width: 8),
+                      const Icon(Icons.military_tech, color: AppColors.accent),
+                      const SizedBox(width: Spacing.sm),
                       Text(
                         'Perfil & Sistema de XP • Nível ${lp.level}',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                        ),
+                        style: AppTypography.title.copyWith(color: AppColors.text),
                       ),
                       const Spacer(),
                       Text(
                         '${lp.totalXp} XP total',
-                        style: const TextStyle(
+                        style: AppTypography.mono.copyWith(
                           fontWeight: FontWeight.w700,
-                          color: AppColors.blueAccent,
+                          color: AppColors.accent,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: Spacing.sm),
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: Radii.xsAll,
                     child: LinearProgressIndicator(
                       value: lp.fraction,
                       minHeight: 8,
-                      backgroundColor: Colors.white12,
-                      valueColor: const AlwaysStoppedAnimation<Color>(AppColors.blueAccent),
+                      backgroundColor: AppColors.border,
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                        AppColors.accent,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 6),
                   Text(
                     '${lp.xpIntoLevel} / ${lp.xpForNextLevel} XP para o Nível ${lp.level + 1} • Ganhe XP jogando (10 XP/min), completando marcos e desbloqueando conquistas.',
-                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    style: AppTypography.caption
+                        .copyWith(color: AppColors.textMuted),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: Spacing.md),
                   Row(
                     children: [
                       Expanded(
@@ -880,7 +926,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: Spacing.sm),
                       FilledButton(
                         onPressed: () async {
                           await profile.setDisplayName(_displayNameCtrl.text);
@@ -900,24 +946,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: Spacing.lg),
             Container(
-              padding: const EdgeInsets.all(18),
-              decoration: AppTheme.neonCardDecoration(),
+              padding: const EdgeInsets.all(Spacing.lg),
+              decoration: AppTheme.cardDecoration(radius: Radii.md),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.emoji_events, color: AppColors.yellowAlert),
-                      const SizedBox(width: 8),
-                      const Text(
+                      const Icon(Icons.emoji_events, color: AppColors.accent),
+                      const SizedBox(width: Spacing.sm),
+                      Text(
                         'RetroAchievements',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                        ),
+                        style: AppTypography.title.copyWith(color: AppColors.text),
                       ),
                       const Spacer(),
                       StatusBadge(
@@ -928,18 +970,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  const Text(
+                  const SizedBox(height: Spacing.sm),
+                  Text(
                     'Conecte sua conta gratuita de retroachievements.org para desbloquear conquistas em tempo real durante o jogo e ganhar XP bônus.',
-                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    style: AppTypography.caption
+                        .copyWith(color: AppColors.textMuted),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: Spacing.md),
                   if (profile.raConnected) ...[
                     Container(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(Spacing.md),
                       decoration: BoxDecoration(
-                        color: AppColors.bgSecondary,
-                        borderRadius: BorderRadius.circular(10),
+                        color: AppColors.surfaceAlt,
+                        borderRadius: Radii.smAll,
                         border: Border.all(color: AppColors.borderSubtle),
                       ),
                       child: Row(
@@ -950,19 +993,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               children: [
                                 Text(
                                   profile.raUsername ?? '',
-                                  style: const TextStyle(
+                                  style: AppTypography.title.copyWith(
                                     fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.textPrimary,
+                                    color: AppColors.text,
                                   ),
                                 ),
-                                const SizedBox(height: 2),
+                                const SizedBox(height: Spacing.xxs),
                                 Text(
                                   '${profile.raScore} pts (Hardcore) • ${profile.raScoreCasual} pts (Softcore)',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textSecondary,
-                                  ),
+                                  style: AppTypography.mono
+                                      .copyWith(color: AppColors.textMuted),
                                 ),
                               ],
                             ),
@@ -1035,20 +1075,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ],
                     ),
                     if (profile.raError != null) ...[
-                      const SizedBox(height: 8),
+                      const SizedBox(height: Spacing.sm),
                       Text(
                         profile.raError!,
-                        style: const TextStyle(fontSize: 12, color: Colors.redAccent),
+                        style: AppTypography.caption
+                            .copyWith(color: AppColors.danger),
                       ),
                     ],
                   ],
-                  const SizedBox(height: 10),
+                  const SizedBox(height: Spacing.sm),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Modo Hardcore (+50% XP por conquista)'),
-                    subtitle: const Text(
+                    subtitle: Text(
                       'Desbloqueia conquistas no ranking Hardcore oficial do RetroAchievements.',
-                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      style: AppTypography.caption
+                          .copyWith(color: AppColors.textMuted),
                     ),
                     value: profile.raHardcore,
                     onChanged: (v) => profile.setHardcore(v),
@@ -1091,33 +1133,19 @@ class SettingsTabs extends StatelessWidget {
               child: MouseRegion(
                 cursor: SystemMouseCursors.click,
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
+                  duration: Motion.medium,
+                  curve: Motion.standard,
                   padding: const EdgeInsets.symmetric(vertical: 11),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
-                    gradient: selectedIndex == i
-                        ? const LinearGradient(
-                            colors: [
-                              AppColors.bluePrimary,
-                              AppColors.blueAccent,
-                            ],
-                          )
-                        : null,
-                    color: selectedIndex == i ? null : AppColors.bgSecondary,
+                    borderRadius: Radii.smAll,
+                    color: selectedIndex == i
+                        ? AppColors.accentSoft
+                        : AppColors.surface,
                     border: Border.all(
                       color: selectedIndex == i
-                          ? AppColors.blueAccent
+                          ? AppColors.accent
                           : AppColors.border,
                     ),
-                    boxShadow: selectedIndex == i
-                        ? [
-                            BoxShadow(
-                              color:
-                                  AppColors.bluePrimary.withValues(alpha: 0.4),
-                              blurRadius: 14,
-                            ),
-                          ]
-                        : null,
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -1126,18 +1154,18 @@ class SettingsTabs extends StatelessWidget {
                         items[i].$1,
                         size: 18,
                         color: selectedIndex == i
-                            ? Colors.white
-                            : AppColors.textSecondary,
+                            ? AppColors.accent
+                            : AppColors.textMuted,
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: Spacing.sm),
                       Text(
                         items[i].$2,
-                        style: TextStyle(
+                        style: AppTypography.caption.copyWith(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w700,
                           color: selectedIndex == i
-                              ? Colors.white
-                              : AppColors.textSecondary,
+                              ? AppColors.text
+                              : AppColors.textMuted,
                         ),
                       ),
                     ],
@@ -1146,7 +1174,7 @@ class SettingsTabs extends StatelessWidget {
               ),
             ),
           ),
-          if (i < items.length - 1) const SizedBox(width: 10),
+          if (i < items.length - 1) const SizedBox(width: Spacing.sm),
         ],
       ],
     );
@@ -1170,13 +1198,16 @@ class RomFolderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: AppTheme.neonCardDecoration(radius: 11),
+      padding: const EdgeInsets.symmetric(
+        horizontal: Spacing.md,
+        vertical: Spacing.md,
+      ),
+      decoration: AppTheme.cardDecoration(radius: Radii.md),
       child: Row(
         children: [
           const Icon(Icons.folder_rounded,
-              color: AppColors.yellowAlert, size: 30),
-          const SizedBox(width: 12),
+              color: AppColors.accent, size: 28),
+          const SizedBox(width: Spacing.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1185,20 +1216,19 @@ class RomFolderCard extends StatelessWidget {
                   path,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: AppTypography.title.copyWith(
                     fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                    color: AppColors.text,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: Spacing.xxs),
                 Text(
                   gameCount != null
                       ? '$gameCount jogos encontrados'
                       : 'Diretório configurado',
-                  style: const TextStyle(
+                  style: AppTypography.mono.copyWith(
                     fontSize: 11.5,
-                    color: AppColors.textSecondary,
+                    color: AppColors.textMuted,
                   ),
                 ),
               ],
@@ -1207,13 +1237,13 @@ class RomFolderCard extends StatelessWidget {
           IconButton(
             tooltip: 'Reescanear',
             icon: const Icon(Icons.refresh_rounded,
-                size: 18, color: AppColors.textSecondary),
+                size: 18, color: AppColors.textMuted),
             onPressed: onRescan,
           ),
           IconButton(
             tooltip: 'Remover pasta',
             icon: const Icon(Icons.delete_outline_rounded,
-                size: 19, color: AppColors.redDanger),
+                size: 19, color: AppColors.danger),
             onPressed: onRemove,
           ),
         ],
@@ -1256,17 +1286,20 @@ class BiosCard extends StatelessWidget {
     };
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(
+        horizontal: Spacing.md,
+        vertical: Spacing.sm,
+      ),
       decoration: BoxDecoration(
-        color: AppColors.bgSecondary,
-        borderRadius: BorderRadius.circular(10),
+        color: AppColors.surfaceAlt,
+        borderRadius: Radii.smAll,
         border: Border.all(color: AppColors.borderSubtle),
       ),
       child: Row(
         children: [
           const Icon(Icons.description_outlined,
-              size: 22, color: AppColors.textSecondary),
-          const SizedBox(width: 10),
+              size: 22, color: AppColors.textMuted),
+          const SizedBox(width: Spacing.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1275,55 +1308,65 @@ class BiosCard extends StatelessWidget {
                   '${entry.fileName} - ${entry.system} (${entry.requiredFile ? "Obrigatório" : "Opcional"})',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: AppTypography.title.copyWith(
                     fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                    color: AppColors.text,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: Spacing.xxs),
                 Text(
                   'MD5: ${entry.expectedMd5.toUpperCase()}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: AppTypography.mono.copyWith(
                     fontSize: 10.5,
-                    fontFamily: 'Consolas',
-                    color: AppColors.textSecondary,
+                    color: AppColors.textMuted,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: Spacing.sm),
           StatusBadge(label: label, variant: variant, icon: icon),
-          const SizedBox(width: 10),
+          const SizedBox(width: Spacing.sm),
           if (entry.status == BiosValidationStatus.missing)
             FocusableButton(
               onPressed: onImport,
-              backgroundColor: AppColors.greenAction,
-              glowColor: AppColors.greenAction,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              backgroundColor: AppColors.success,
+              borderColor: AppColors.success,
+              foregroundColor: AppColors.onAccent,
+              borderRadius: Radii.sm,
+              padding: const EdgeInsets.symmetric(
+                horizontal: Spacing.md,
+                vertical: 7,
+              ),
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.download_rounded, size: 15, color: Colors.white),
+                  Icon(Icons.download_rounded,
+                      size: 15, color: AppColors.onAccent),
                   SizedBox(width: 5),
-                  Text('Importar', style: TextStyle(fontSize: 12)),
+                  Text('Importar',
+                      style: TextStyle(fontSize: 12, color: AppColors.onAccent)),
                 ],
               ),
             )
           else
             FocusableButton(
               onPressed: onRevalidate,
-              backgroundColor: const Color(0xFF1F2737),
+              backgroundColor: AppColors.surface,
               borderColor: AppColors.border,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              foregroundColor: AppColors.text,
+              borderRadius: Radii.sm,
+              padding: const EdgeInsets.symmetric(
+                horizontal: Spacing.md,
+                vertical: 7,
+              ),
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(Icons.refresh_rounded,
-                      size: 15, color: AppColors.textPrimary),
+                      size: 15, color: AppColors.text),
                   SizedBox(width: 5),
                   Text('Revalidar', style: TextStyle(fontSize: 12)),
                 ],

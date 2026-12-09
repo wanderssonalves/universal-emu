@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/bridge/native_bridge.dart';
 import '../../core/profile/player_profile.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/console_branding.dart';
+import '../../core/theme/tokens.dart';
 
 class SaveStateSlot {
   final int index;
@@ -19,6 +22,7 @@ class GameDetailSheet extends StatefulWidget {
   final String title;
   final String system;
   final String rawSystem;
+  final String? coreId;
   final String coreName;
   final String? romPath;
   final List<String> discs;
@@ -30,6 +34,7 @@ class GameDetailSheet extends StatefulWidget {
     required this.title,
     required this.system,
     this.rawSystem = '',
+    this.coreId,
     required this.coreName,
     this.romPath,
     required this.onPlay,
@@ -84,10 +89,17 @@ class _GameDetailSheetState extends State<GameDetailSheet> {
   @override
   Widget build(BuildContext context) {
     final hasMultipleDiscs = widget.discs.length > 1;
+    final brand =
+        widget.coreId != null ? ConsoleBranding.of(widget.coreId!) : null;
 
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        padding: const EdgeInsets.fromLTRB(
+          Spacing.xl,
+          Spacing.md,
+          Spacing.xl,
+          Spacing.xl,
+        ),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -97,10 +109,10 @@ class _GameDetailSheetState extends State<GameDetailSheet> {
                 child: Container(
                   width: 40,
                   height: 4,
-                  margin: const EdgeInsets.only(bottom: 16),
+                  margin: const EdgeInsets.only(bottom: Spacing.lg),
                   decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
+                    color: AppColors.border,
+                    borderRadius: Radii.pillAll,
                   ),
                 ),
               ),
@@ -108,34 +120,38 @@ class _GameDetailSheetState extends State<GameDetailSheet> {
                 children: [
                   Container(
                     width: 56,
-                    height: 72,
+                    height: 68,
                     decoration: BoxDecoration(
-                      color: Colors.white10,
-                      borderRadius: BorderRadius.circular(10),
+                      color: AppColors.surfaceAlt,
+                      borderRadius: Radii.smAll,
+                      border: Border.all(
+                        color: brand != null
+                            ? brand.primary.withValues(alpha: 0.65)
+                            : AppColors.border,
+                      ),
                     ),
                     alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.videogame_asset,
-                      size: 28,
-                      color: Colors.white54,
-                    ),
+                    child: brand != null
+                        ? ConsoleLogo(brand: brand, size: 36)
+                        : const Icon(
+                            Icons.videogame_asset_outlined,
+                            size: 26,
+                            color: AppColors.textMuted,
+                          ),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: Spacing.md + 2),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           widget.title,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w600),
+                          style: AppTypography.h3.copyWith(fontSize: 20),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: Spacing.xs),
                         Text(
                           '${widget.system} • Core ${widget.coreName}',
-                          style: const TextStyle(color: Colors.white60),
+                          style: AppTypography.mono.copyWith(fontSize: 11.5),
                         ),
                       ],
                     ),
@@ -143,68 +159,60 @@ class _GameDetailSheetState extends State<GameDetailSheet> {
                 ],
               ),
               if (hasMultipleDiscs) ...[
-                const SizedBox(height: 20),
+                const SizedBox(height: Spacing.xl),
                 Text(
                   'Selecionar disco',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+                  style: AppTypography.title.copyWith(fontSize: 14),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: Spacing.sm),
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                  spacing: Spacing.sm,
+                  runSpacing: Spacing.sm,
                   children: [
                     for (int i = 0; i < widget.discs.length; i++)
-                      ChoiceChip(
-                        label: Text(widget.discs[i]),
+                      _ArchiveChoiceChip(
+                        label: widget.discs[i],
                         selected: _selectedDiscIndex == i,
-                        onSelected: (_) =>
-                            setState(() => _selectedDiscIndex = i),
+                        onTap: () => setState(() => _selectedDiscIndex = i),
                       ),
                   ],
                 ),
               ],
-              const SizedBox(height: 20),
+              const SizedBox(height: Spacing.xl),
               Text(
                 'Slots de Save State',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                style: AppTypography.title.copyWith(fontSize: 14),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: Spacing.sm),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: Spacing.sm,
+                runSpacing: Spacing.sm,
                 children: [
-                  ChoiceChip(
-                    label: const Text('Início normal'),
+                  _ArchiveChoiceChip(
+                    label: 'Início normal',
                     selected: _selectedSaveSlot == null,
-                    onSelected: (_) =>
-                        setState(() => _selectedSaveSlot = null),
+                    onTap: () => setState(() => _selectedSaveSlot = null),
                   ),
                   for (final slot in widget.saveSlots)
-                    ChoiceChip(
-                      label: Text(
-                        slot.occupied
-                            ? 'Slot ${slot.index} (${slot.updatedAt ?? 'Salvo'})'
-                            : 'Slot ${slot.index} (Vazio)',
-                      ),
+                    _ArchiveChoiceChip(
+                      label: slot.occupied
+                          ? 'Slot ${slot.index} (${slot.updatedAt ?? 'Salvo'})'
+                          : 'Slot ${slot.index} (Vazio)',
                       selected: _selectedSaveSlot == slot.index,
-                      onSelected: slot.occupied
-                          ? (_) =>
-                              setState(() => _selectedSaveSlot = slot.index)
+                      enabled: slot.occupied,
+                      onTap: slot.occupied
+                          ? () => setState(() => _selectedSaveSlot = slot.index)
                           : null,
                     ),
                 ],
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: Spacing.xl),
               FilledButton.icon(
                 onPressed: () {
                   Navigator.of(context).pop();
                   widget.onPlay(_selectedDiscIndex, _selectedSaveSlot);
                 },
-                icon: const Icon(Icons.play_arrow),
+                icon: const Icon(Icons.play_arrow_rounded),
                 label: Text(
                   _selectedSaveSlot != null
                       ? 'Jogar (Carregar Slot $_selectedSaveSlot)'
@@ -212,92 +220,214 @@ class _GameDetailSheetState extends State<GameDetailSheet> {
                 ),
               ),
               if (widget.romPath != null) ...[
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    const Icon(Icons.emoji_events, size: 18, color: Color(0xFFF59E0B)),
-                    const SizedBox(width: 8),
-                    const Text(
-                      'Conquistas RetroAchievements',
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                    ),
-                    const Spacer(),
-                    if (_raSummary != null)
-                      Text(
-                        '${_raSummary!['unlockedAchievements']}/${_raSummary!['totalAchievements']} • ${_raSummary!['pointsUnlocked']}/${_raSummary!['pointsAvailable']} pts',
-                        style: const TextStyle(fontSize: 12, color: Colors.white70),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (!PlayerProfileStore.instance.raConnected)
-                  const Text(
-                    'Conecte sua conta RetroAchievements em Ajustes para ver e desbloquear conquistas.',
-                    style: TextStyle(fontSize: 12, color: Colors.white54),
-                  )
-                else if (_loadingRa)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                  )
-                else if (_raError != null)
-                  Text(
-                    _raError!,
-                    style: const TextStyle(fontSize: 12, color: Colors.white54),
-                  )
-                else if (_raSummary != null)
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 210),
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: ((_raSummary!['achievements'] as List<dynamic>?) ?? const []).length,
-                      separatorBuilder: (_, __) => const Divider(height: 8, color: Colors.white10),
-                      itemBuilder: (_, i) {
-                        final a = ((_raSummary!['achievements'] as List<dynamic>)[i])
-                            as Map<String, dynamic>;
-                        final unlocked = (a['unlocked'] as bool?) ?? false;
-                        return Row(
-                          children: [
-                            Icon(
-                              unlocked ? Icons.emoji_events : Icons.lock_outline,
-                              size: 18,
-                              color: unlocked ? const Color(0xFFF59E0B) : Colors.white38,
+                const SizedBox(height: Spacing.xl),
+                Container(
+                  padding: const EdgeInsets.all(Spacing.md + 2),
+                  decoration: AppTheme.cardDecoration(
+                    radius: Radii.md,
+                    backgroundColor: AppColors.surfaceAlt,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.emoji_events_outlined,
+                            size: 18,
+                            color: AppColors.accent,
+                          ),
+                          const SizedBox(width: Spacing.sm),
+                          Text(
+                            'Conquistas RetroAchievements',
+                            style: AppTypography.title.copyWith(fontSize: 14),
+                          ),
+                          const Spacer(),
+                          if (_raSummary != null)
+                            Text(
+                              '${_raSummary!['unlockedAchievements']}/${_raSummary!['totalAchievements']} • ${_raSummary!['pointsUnlocked']}/${_raSummary!['pointsAvailable']} pts',
+                              style: AppTypography.mono.copyWith(
+                                fontSize: 11.5,
+                                color: AppColors.accent,
+                              ),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                        ],
+                      ),
+                      const SizedBox(height: Spacing.sm),
+                      if (!PlayerProfileStore.instance.raConnected)
+                        const Text(
+                          'Conecte sua conta RetroAchievements em Ajustes para ver e desbloquear conquistas.',
+                          style: AppTypography.caption,
+                        )
+                      else if (_loadingRa)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: Spacing.md),
+                          child: Center(
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      else if (_raError != null)
+                        Text(
+                          _raError!,
+                          style: AppTypography.caption,
+                        )
+                      else if (_raSummary != null)
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 210),
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            itemCount:
+                                ((_raSummary!['achievements'] as List<dynamic>?) ??
+                                        const [])
+                                    .length,
+                            separatorBuilder: (_, __) => const Divider(
+                              height: Spacing.sm + 2,
+                              color: AppColors.borderSubtle,
+                            ),
+                            itemBuilder: (_, i) {
+                              final a = ((_raSummary!['achievements']
+                                  as List<dynamic>)[i]) as Map<String, dynamic>;
+                              final unlocked = (a['unlocked'] as bool?) ?? false;
+                              return Row(
                                 children: [
-                                  Text(
-                                    (a['title'] as String?) ?? '',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: unlocked ? Colors.white : Colors.white60,
+                                  Icon(
+                                    unlocked
+                                        ? Icons.emoji_events_rounded
+                                        : Icons.lock_outline_rounded,
+                                    size: 18,
+                                    color: unlocked
+                                        ? AppColors.accent
+                                        : AppColors.textDisabled,
+                                  ),
+                                  const SizedBox(width: Spacing.sm),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          (a['title'] as String?) ?? '',
+                                          style: AppTypography.body.copyWith(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: unlocked
+                                                ? AppColors.text
+                                                : AppColors.textMuted,
+                                          ),
+                                        ),
+                                        Text(
+                                          (a['description'] as String?) ?? '',
+                                          style: AppTypography.caption.copyWith(
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                   Text(
-                                    (a['description'] as String?) ?? '',
-                                    style: const TextStyle(fontSize: 11, color: Colors.white54),
+                                    '${a['points']} pts',
+                                    style: AppTypography.mono.copyWith(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: unlocked
+                                          ? AppColors.success
+                                          : AppColors.textDisabled,
+                                    ),
                                   ),
                                 ],
-                              ),
-                            ),
-                            Text(
-                              '${a['points']} pts',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: unlocked ? const Color(0xFF10B981) : Colors.white38,
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
+                              );
+                            },
+                          ),
+                        ),
+                    ],
                   ),
+                ),
               ],
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ArchiveChoiceChip extends StatefulWidget {
+  final String label;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback? onTap;
+
+  const _ArchiveChoiceChip({
+    required this.label,
+    required this.selected,
+    this.enabled = true,
+    this.onTap,
+  });
+
+  @override
+  State<_ArchiveChoiceChip> createState() => _ArchiveChoiceChipState();
+}
+
+class _ArchiveChoiceChipState extends State<_ArchiveChoiceChip> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return FocusableActionDetector(
+      enabled: widget.enabled,
+      onShowHoverHighlight: (v) => setState(() => _hovered = v),
+      onShowFocusHighlight: (v) => setState(() => _focused = v),
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap?.call();
+            return null;
+          },
+        ),
+      },
+      child: MouseRegion(
+        cursor: widget.enabled
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        child: GestureDetector(
+          onTap: widget.enabled ? widget.onTap : null,
+          child: AnimatedContainer(
+            duration: Motion.fast,
+            curve: Motion.standard,
+            padding: const EdgeInsets.symmetric(
+              horizontal: Spacing.md,
+              vertical: Spacing.sm,
+            ),
+            decoration: BoxDecoration(
+              color: !widget.enabled
+                  ? AppColors.surface
+                  : (widget.selected
+                      ? AppColors.accentSoft
+                      : (_hovered || _focused
+                          ? AppColors.surfaceAlt
+                          : AppColors.surface)),
+              borderRadius: Radii.smAll,
+              border: Border.all(
+                color: _focused
+                    ? AppColors.accent
+                    : (widget.selected
+                        ? AppColors.accent.withValues(alpha: 0.7)
+                        : AppColors.border),
+                width: _focused ? 2 : 1,
+              ),
+              boxShadow: _focused ? AppTheme.focusRing() : null,
+            ),
+            child: Text(
+              widget.label,
+              style: AppTypography.mono.copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: !widget.enabled
+                    ? AppColors.textDisabled
+                    : (widget.selected ? AppColors.accent : AppColors.text),
+              ),
+            ),
           ),
         ),
       ),

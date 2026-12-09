@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
+import '../../core/theme/tokens.dart';
 import '../../core/widgets/status_badge.dart';
 
 class CoreItem {
@@ -57,19 +58,19 @@ class _CoresScreenState extends State<CoresScreen> {
     }
   }
 
-  static (String title, Color gradientColor) _platformVisual(
+  static (String title, Color signalColor) _platformVisual(
       CoreItem core, ConsoleBrand brand) {
     switch (core.id) {
       case 'fceumm':
-        return ('8-Bit Retro (NES)', const Color(0xFFDC2626));
+        return ('8-Bit Retro (NES)', brand.primary);
       case 'snes9x':
-        return ('16-Bit Super (SNES)', const Color(0xFF7C3AED));
+        return ('16-Bit Super (SNES)', brand.primary);
       case 'mgba':
-        return ('Advance Handheld (GBA)', const Color(0xFF16A34A));
+        return ('Advance Handheld (GBA)', brand.primary);
       case 'mupen64plus_next':
-        return ('3D 64-Bit (N64)', const Color(0xFF2563EB));
+        return ('3D 64-Bit (N64)', brand.primary);
       case 'melonds':
-        return ('Dual Screen (NDS)', const Color(0xFFEA580C));
+        return ('Dual Screen (NDS)', brand.primary);
       default:
         return (brand.deviceName, brand.primary);
     }
@@ -88,7 +89,7 @@ class _CoresScreenState extends State<CoresScreen> {
     }).toList();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
+      padding: const EdgeInsets.fromLTRB(Spacing.xl, Spacing.lg, Spacing.xl, Spacing.xl),
       children: [
         // Header
         Row(
@@ -97,37 +98,36 @@ class _CoresScreenState extends State<CoresScreen> {
               width: 38,
               height: 38,
               decoration: BoxDecoration(
-                color: AppColors.bluePrimary.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(10),
+                color: AppColors.accentSoft,
+                borderRadius: Radii.smAll,
                 border: Border.all(
-                  color: AppColors.bluePrimary.withValues(alpha: 0.4),
+                  color: AppColors.accent.withValues(alpha: 0.45),
                 ),
               ),
               child: const Icon(
                 Icons.layers_rounded,
-                color: AppColors.blueAccent,
-                size: 21,
+                color: AppColors.accent,
+                size: 20,
               ),
             ),
-            const SizedBox(width: 12),
-            const Expanded(
+            const SizedBox(width: Spacing.md),
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'Central de Emulação e Motores',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
+                    style: AppTypography.h3.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.text,
                     ),
                   ),
-                  SizedBox(height: 2),
+                  const SizedBox(height: Spacing.xxs),
                   Text(
                     'Gerencie os sistemas, motores (núcleos) e componentes do emulador.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: AppColors.textSecondary,
+                    style: AppTypography.caption.copyWith(
+                      fontSize: 13,
+                      color: AppColors.textMuted,
                     ),
                   ),
                 ],
@@ -135,7 +135,7 @@ class _CoresScreenState extends State<CoresScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: Spacing.lg),
 
         // Horizontal platform cards
         for (final core in filtered) ...[
@@ -144,7 +144,7 @@ class _CoresScreenState extends State<CoresScreen> {
             brand: ConsoleBranding.of(core.id),
             displayTitle:
                 _platformVisual(core, ConsoleBranding.of(core.id)).$1,
-            gradientColor:
+            signalColor:
                 _platformVisual(core, ConsoleBranding.of(core.id)).$2,
             installed: widget.installedIds.contains(core.id),
             busy: _busyIds.contains(core.id),
@@ -152,7 +152,7 @@ class _CoresScreenState extends State<CoresScreen> {
                 _runBusy(core.id, () => widget.onInstallOrUpdate(core.id)),
             onRemove: () => _runBusy(core.id, () => widget.onRemove(core.id)),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: Spacing.md),
         ],
       ],
     );
@@ -163,7 +163,7 @@ class EmulatorCard extends StatefulWidget {
   final CoreItem core;
   final ConsoleBrand brand;
   final String displayTitle;
-  final Color gradientColor;
+  final Color signalColor;
   final bool installed;
   final bool busy;
   final VoidCallback onInstallOrUpdate;
@@ -174,7 +174,7 @@ class EmulatorCard extends StatefulWidget {
     required this.core,
     required this.brand,
     required this.displayTitle,
-    required this.gradientColor,
+    required this.signalColor,
     required this.installed,
     required this.busy,
     required this.onInstallOrUpdate,
@@ -196,39 +196,30 @@ class _EmulatorCardState extends State<EmulatorCard> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(13),
-          gradient: LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            stops: const [0.0, 0.32, 0.72, 1.0],
-            colors: [
-              widget.gradientColor.withValues(alpha: 0.72),
-              widget.gradientColor.withValues(alpha: 0.28),
-              AppColors.cardSurface,
-              AppColors.cardSurface,
-            ],
-          ),
-          border: Border.all(
-            color: _hovered
-                ? AppColors.blueAccent.withValues(alpha: 0.75)
-                : AppColors.border,
-          ),
-          boxShadow: _hovered
-              ? [
-                  BoxShadow(
-                    color: widget.gradientColor.withValues(alpha: 0.22),
-                    blurRadius: 16,
-                  ),
-                ]
-              : null,
+        duration: Motion.medium,
+        curve: Motion.standard,
+        padding: const EdgeInsets.symmetric(
+          horizontal: Spacing.lg,
+          vertical: Spacing.md,
+        ),
+        decoration: AppTheme.cardDecoration(
+          focused: _hovered,
+          radius: Radii.md,
+          backgroundColor: _hovered ? AppColors.surfaceAlt : AppColors.surface,
         ),
         child: Row(
           children: [
-            ConsoleLogo(brand: widget.brand, size: 48),
-            const SizedBox(width: 16),
+            Container(
+              width: 3,
+              height: 36,
+              decoration: BoxDecoration(
+                color: widget.signalColor,
+                borderRadius: Radii.xsAll,
+              ),
+            ),
+            const SizedBox(width: Spacing.md),
+            ConsoleLogo(brand: widget.brand, size: 44),
+            const SizedBox(width: Spacing.lg),
             Expanded(
               flex: 3,
               child: Column(
@@ -238,28 +229,38 @@ class _EmulatorCardState extends State<EmulatorCard> {
                     widget.displayTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
+                    style: AppTypography.title.copyWith(
+                      color: AppColors.text,
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    'Motor: ${widget.core.name} • ${widget.core.extensions.join(", ")}'
-                    '${widget.core.requiresBios ? " • Requer BIOS" : ""}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Colors.white70,
-                    ),
+                  const SizedBox(height: Spacing.xs),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '${widget.core.name} • ${widget.core.extensions.join(", ")}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.mono.copyWith(
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ),
+                      if (widget.core.requiresBios) ...[
+                        const SizedBox(width: Spacing.sm),
+                        const StatusBadge(
+                          label: 'BIOS',
+                          variant: BadgeVariant.warning,
+                          icon: Icons.memory_rounded,
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),
             ),
             if (isWide) ...[
-              const SizedBox(width: 16),
+              const SizedBox(width: Spacing.lg),
               Expanded(
                 flex: 2,
                 child: Row(
@@ -270,102 +271,96 @@ class _EmulatorCardState extends State<EmulatorCard> {
                         height: 14,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppColors.blueAccent,
+                          color: AppColors.accent,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      const Text(
+                      const SizedBox(width: Spacing.sm),
+                      Text(
                         'Processando...',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.blueAccent,
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.accent,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                     ] else if (widget.installed) ...[
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: const BoxDecoration(
-                          color: AppColors.greenAction,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Instalado (${widget.core.version})',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      StatusBadge(
+                        label: 'Instalado • ${widget.core.version}',
+                        variant: BadgeVariant.success,
+                        icon: Icons.check_circle_outline_rounded,
                       ),
                     ] else ...[
-                      const Icon(Icons.schedule_rounded,
-                          size: 15, color: AppColors.textSecondary),
-                      const SizedBox(width: 6),
-                      const Text(
-                        'Não instalado',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.textSecondary,
-                        ),
+                      const StatusBadge(
+                        label: 'Não instalado',
+                        variant: BadgeVariant.neutral,
+                        icon: Icons.schedule_rounded,
                       ),
                     ],
                   ],
                 ),
               ),
             ],
-            const SizedBox(width: 12),
+            const SizedBox(width: Spacing.md),
             if (widget.installed) ...[
               FocusableButton(
                 onPressed: widget.busy ? null : widget.onInstallOrUpdate,
-                backgroundColor: AppColors.cardSurfaceHover,
+                backgroundColor: AppColors.surfaceAlt,
                 borderColor: AppColors.border,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                foregroundColor: AppColors.text,
+                borderRadius: Radii.sm,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Spacing.md,
+                  vertical: Spacing.sm,
+                ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.refresh_rounded,
-                        size: 16, color: AppColors.textPrimary),
+                        size: 16, color: AppColors.text),
                     SizedBox(width: 6),
                     Text('Atualizar'),
                   ],
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: Spacing.sm),
               FocusableButton(
                 onPressed: widget.busy ? null : widget.onRemove,
-                backgroundColor: AppColors.redDanger.withValues(alpha: 0.18),
-                borderColor: AppColors.redDanger.withValues(alpha: 0.65),
-                glowColor: AppColors.redDanger,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                backgroundColor: AppColors.danger.withValues(alpha: 0.14),
+                borderColor: AppColors.danger.withValues(alpha: 0.55),
+                foregroundColor: AppColors.danger,
+                borderRadius: Radii.sm,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Spacing.md,
+                  vertical: Spacing.sm,
+                ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.delete_outline_rounded,
-                        size: 16, color: Color(0xFFFCA5A5)),
+                        size: 16, color: AppColors.danger),
                     SizedBox(width: 6),
-                    Text('Remover',
-                        style: TextStyle(color: Color(0xFFFCA5A5))),
+                    Text('Remover', style: TextStyle(color: AppColors.danger)),
                   ],
                 ),
               ),
             ] else
               FocusableButton(
                 onPressed: widget.busy ? null : widget.onInstallOrUpdate,
-                backgroundColor: AppColors.bluePrimary,
-                glowColor: AppColors.bluePrimary,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
+                backgroundColor: AppColors.accent,
+                borderColor: AppColors.accent,
+                foregroundColor: AppColors.onAccent,
+                borderRadius: Radii.sm,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Spacing.lg,
+                  vertical: Spacing.sm,
+                ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.download_rounded, size: 17, color: Colors.white),
+                    Icon(Icons.download_rounded,
+                        size: 17, color: AppColors.onAccent),
                     SizedBox(width: 6),
-                    Text('Instalar'),
+                    Text('Instalar',
+                        style: TextStyle(color: AppColors.onAccent)),
                   ],
                 ),
               ),

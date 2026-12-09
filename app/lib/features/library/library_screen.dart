@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/bridge/native_bridge.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
+import '../../core/theme/tokens.dart';
 import '../player/player_screen.dart';
 import 'game_detail_sheet.dart';
 import 'widgets/game_card.dart';
@@ -121,7 +122,8 @@ class GameItem {
       title: (m['title'] as String?) ?? 'Jogo',
       system: (m['system'] as String?) ?? brand.deviceName,
       coreId: coreId,
-      coreName: (m['coreName'] as String? ?? coreId).replaceFirst(' (Launcher)', ''),
+      coreName:
+          (m['coreName'] as String? ?? coreId).replaceFirst(' (Launcher)', ''),
       romPath: m['romPath'] as String?,
       coverPath: m['coverPath'] as String?,
       genre: (m['genre'] as String?) ?? brand.deviceCode,
@@ -148,6 +150,7 @@ class LibraryScreen extends StatefulWidget {
   final void Function(String gameId)? onRemoveGame;
   final Future<void> Function(String gameId)? onPickCustomCover;
   final ValueChanged<GameItem?>? onSelectedGameChanged;
+  final VoidCallback? onAddGame;
 
   const LibraryScreen({
     super.key,
@@ -165,6 +168,7 @@ class LibraryScreen extends StatefulWidget {
     this.onRemoveGame,
     this.onPickCustomCover,
     this.onSelectedGameChanged,
+    this.onAddGame,
   });
 
   @override
@@ -182,6 +186,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
       }
     }
     return set.toList();
+  }
+
+  void _handleAddGameCta() {
+    if (widget.onAddGame != null) {
+      widget.onAddGame!();
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Use "+ Adicionar Jogo" no topo ou escaneie uma pasta em Ajustes > Pastas & BIOS.',
+        ),
+      ),
+    );
   }
 
   Future<void> _launchGame(
@@ -268,10 +286,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.lg)),
+        side: BorderSide(color: AppColors.border),
+      ),
       builder: (_) => GameDetailSheet(
         title: game.title,
         system: '${brand.deviceCode} • ${brand.deviceName}',
         rawSystem: game.system,
+        coreId: game.coreId,
         coreName: coreReady
             ? '${game.coreName} (pronto)'
             : '${game.coreName} (automático ao jogar)',
@@ -286,13 +310,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final brand = ConsoleBranding.of(game.coreId);
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.bgSecondary,
+      backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.lg)),
+        side: BorderSide(color: AppColors.border),
       ),
       builder: (sheetCtx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          padding: const EdgeInsets.fromLTRB(
+            Spacing.lg,
+            Spacing.md,
+            Spacing.lg,
+            Spacing.lg,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -300,7 +330,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               Row(
                 children: [
                   ConsoleLogo(brand: brand, size: 32),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: Spacing.md),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -309,30 +339,25 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           game.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
-                          ),
+                          style: AppTypography.title.copyWith(fontSize: 15),
                         ),
                         Text(
                           brand.deviceName,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
-                          ),
+                          style: AppTypography.caption,
                         ),
                       ],
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: Spacing.md),
               const Divider(height: 1, color: AppColors.borderSubtle),
-              const SizedBox(height: 6),
+              const SizedBox(height: Spacing.xs),
               ListTile(
-                leading: const Icon(Icons.info_outline_rounded,
-                    color: AppColors.blueAccent),
+                leading: const Icon(
+                  Icons.info_outline_rounded,
+                  color: AppColors.accent,
+                ),
                 title: const Text('Detalhes & Saves'),
                 onTap: () {
                   Navigator.of(sheetCtx).pop();
@@ -342,7 +367,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ListTile(
                 leading: Icon(
                   game.favorite ? Icons.star_rounded : Icons.star_border_rounded,
-                  color: AppColors.yellowAlert,
+                  color: AppColors.warning,
                 ),
                 title: Text(game.favorite ? 'Desfavoritar' : 'Favoritar'),
                 onTap: () {
@@ -351,8 +376,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.image_outlined,
-                    color: AppColors.textPrimary),
+                leading: const Icon(
+                  Icons.image_outlined,
+                  color: AppColors.text,
+                ),
                 title: const Text('Alterar capa manualmente'),
                 onTap: () {
                   Navigator.of(sheetCtx).pop();
@@ -360,11 +387,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.delete_outline_rounded,
-                    color: AppColors.redDanger),
+                leading: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: AppColors.danger,
+                ),
                 title: const Text(
                   'Remover da biblioteca',
-                  style: TextStyle(color: AppColors.redDanger),
+                  style: TextStyle(color: AppColors.danger),
                 ),
                 onTap: () {
                   Navigator.of(sheetCtx).pop();
@@ -386,8 +415,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     final q = widget.searchQuery.trim().toLowerCase();
     final filtered = widget.games.where((g) {
-      final matchesCat = activeCategory == 'Todos' ||
-          g.shortSystem == activeCategory;
+      final matchesCat =
+          activeCategory == 'Todos' || g.shortSystem == activeCategory;
       final matchesQuery = q.isEmpty ||
           g.title.toLowerCase().contains(q) ||
           g.system.toLowerCase().contains(q) ||
@@ -404,11 +433,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final recentGames = widget.games.take(10).toList();
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
+      padding: const EdgeInsets.fromLTRB(
+        Spacing.xl,
+        Spacing.lg,
+        Spacing.xl,
+        Spacing.xl,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Steam Big Picture Full-Width Hero Showcase
           if (selectedGame != null) ...[
             HeroBanner(
               game: selectedGame,
@@ -418,34 +451,31 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   widget.onToggleFavorite?.call(selectedGame.id),
               showControllerHints: widget.controllerConnected,
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: Spacing.xl),
           ],
 
-          // Carrossel Horizontal estilo Steam Big Picture
           if (recentGames.isNotEmpty) ...[
-            const Row(
+            Row(
               children: [
-                Icon(Icons.history_rounded,
-                    size: 18, color: AppColors.blueAccent),
-                SizedBox(width: 8),
+                const Icon(
+                  Icons.history_rounded,
+                  size: 18,
+                  color: AppColors.accent,
+                ),
+                const SizedBox(width: Spacing.sm),
                 Text(
                   'Jogados Recentemente',
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
-                    letterSpacing: 0.2,
-                  ),
+                  style: AppTypography.title.copyWith(fontSize: 15.5),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: Spacing.md),
             SizedBox(
               height: 224,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: recentGames.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 14),
+                separatorBuilder: (_, __) => const SizedBox(width: Spacing.md + 2),
                 itemBuilder: (_, i) {
                   final g = recentGames[i];
                   return SizedBox(
@@ -464,23 +494,25 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 },
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: Spacing.xl),
           ],
 
-          // Sua Biblioteca + System Tabs dinâmicos (só exibe consoles com jogos na biblioteca)
+          // Sua Biblioteca + System Tabs dinâmicos
           SystemTabs(
             tabs: tabs,
             selectedTab: activeCategory,
             onSelect: widget.onCategoryChanged,
             showControllerHints: widget.controllerConnected,
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: Spacing.md + 2),
 
-          // Game Grid / List
+          // Game Grid / List / Empty State
           GameGrid(
             games: filtered,
             selectedGameId: selectedGame?.id,
             isGridView: widget.isGridView,
+            hasAnyGames: widget.games.isNotEmpty,
+            onAddGame: _handleAddGameCta,
             onSelect: (g) {
               setState(() => _selectedGameId = g.id);
               widget.onSelectedGameChanged?.call(g);

@@ -10,7 +10,6 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/status_badge.dart';
-import 'widgets/gamepad_diagram.dart';
 import 'widgets/ryujinx_controller_config.dart';
 
 enum BiosValidationStatus { valid, missing, invalid }
@@ -597,8 +596,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
-        const SizedBox(height: Spacing.lg),
-        GamepadDiagram(bindings: _bindings),
       ],
     );
 

@@ -80,6 +80,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   String? _statusMessage;
   int _thumbVersion = 0;
   final Map<LogicalKeyboardKey, int> _customKeyMap = <LogicalKeyboardKey, int>{};
+  static const MethodChannel _windowChannel =
+      MethodChannel('universal_emu/window');
+  bool _enteredFullscreenOnBoot = false;
 
   ConsoleBrand get _brand => ConsoleBranding.of(widget.coreId);
 
@@ -96,8 +99,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    _enterFullscreen();
     _bootEmulation();
     _loadCustomBindings();
+  }
+
+  Future<void> _enterFullscreen() async {
+    try {
+      final alreadyFullscreen =
+          await _windowChannel.invokeMethod<bool>('isFullscreen') ?? false;
+      if (!alreadyFullscreen) {
+        await _windowChannel.invokeMethod<bool>('setFullscreen', true);
+        _enteredFullscreenOnBoot = true;
+      }
+    } catch (_) {
+      // Ignore on platforms without the native desktop window channel.
+    }
   }
 
   Future<void> _loadCustomBindings() async {
@@ -664,6 +681,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _raTimer?.cancel();
     _autoSaveQuickResume();
     NativeBridge.instance.stop();
+    if (_enteredFullscreenOnBoot) {
+      _windowChannel
+          .invokeMethod<bool>('setFullscreen', false)
+          .catchError((_) => false);
+    }
     _focusNode.dispose();
     _currentFrame?.dispose();
     super.dispose();
@@ -769,45 +791,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             ),
                         ],
                       ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-
-            // Badge discreto do aparelho no canto superior esquerdo
-            Positioned(
-              top: Spacing.md,
-              left: Spacing.lg,
-              child: SafeArea(
-                child: GestureDetector(
-                  onTap: () => setState(() => _showMenu = !_showMenu),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: Spacing.sm,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.scrim,
-                      borderRadius: Radii.smAll,
-                      border: Border.all(
-                        color: AppColors.border,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ConsoleLogo(brand: brand, size: 20),
-                        const SizedBox(width: Spacing.sm),
-                        Text(
-                          '${brand.deviceCode} • ${brand.deviceName}',
-                          style: AppTypography.mono.copyWith(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.text,
-                          ),
-                        ),
-                      ],
                     ),
                   ),
                 ),

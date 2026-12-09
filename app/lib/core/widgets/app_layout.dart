@@ -380,14 +380,30 @@ class _BigPictureHeader extends StatelessWidget {
                             height: 32,
                             fit: BoxFit.cover,
                           )
-                        : Text(
-                            initial,
-                            style: AppTypography.h3.copyWith(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.accent,
-                            ),
-                          ),
+                        : (profile.raAvatarUrl != null &&
+                                profile.raAvatarUrl!.isNotEmpty
+                            ? Image.network(
+                                profile.raAvatarUrl!,
+                                width: 32,
+                                height: 32,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Text(
+                                  initial,
+                                  style: AppTypography.h3.copyWith(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.accent,
+                                  ),
+                                ),
+                              )
+                            : Text(
+                                initial,
+                                style: AppTypography.h3.copyWith(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.accent,
+                                ),
+                              )),
                   ),
                 ),
               );

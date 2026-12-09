@@ -1,47 +1,118 @@
-# Universal Emu
+<div align="center">
+  <img src="app/assets/brand/ue_mark.svg" alt="Universal_Emu Logo" width="84" />
+  <h1>Universal_Emu</h1>
+  <p><strong>Hub modular de emulação com motor nativo em Rust e interface Console Archive em Flutter.</strong></p>
 
-Hub modular e multiplataforma (PC e Mobile) para emulação de jogos retrô, focado em:
-- **Liberdade de escolha:** instale e remova apenas os emuladores (*cores*) que você realmente usa.
-- **Biblioteca limpa:** organização automática por sistema, hash e metadados, sem poluição visual.
-- **Leveza e performance:** motor nativo em **Rust** + interface fluida em **Flutter**.
+  <p>
+    <img src="https://img.shields.io/badge/Engine-Rust-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Engine" />
+    <img src="https://img.shields.io/badge/UI-Flutter-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter UI" />
+    <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows x64" />
+    <img src="https://img.shields.io/badge/API-Libretro%20%2B%20OpenGL%204.5-1F6FEB?style=flat-square" alt="Libretro + OpenGL 4.5" />
+    <img src="https://img.shields.io/badge/RetroAchievements-rcheevos-E8A33D?style=flat-square" alt="RetroAchievements" />
+  </p>
+</div>
 
 ---
 
-## Arquitetura
+## Visão Geral
+
+O **Universal_Emu** reúne em uma única interface limpa e responsiva a execução de consoles clássicos e modernos via **Libretro**, com gerenciamento automático de cores, capas, saves, conquistas e suporte universal a controles no Windows.
+
+### Principais Recursos
+
+- **Interface Console Archive (estilo Big Picture):**
+  - **Início:** carrossel de jogos recentes, sub-abas rápidas (`Recentes`, `Favoritos`, `Conquistas`) e fundo dinâmico sutil pela capa selecionada.
+  - **Biblioteca:** grade limpa com capas `2:3`, filtros dinâmicos por console (exibe apenas sistemas com jogos adicionados) e busca instantânea.
+  - **Tela de Detalhes do Jogo:** hero banner, tamanho da ROM, motor, tempo de jogo, slots de save com miniatura e lista de conquistas do jogo.
+- **Emulação Nativa em Rust (`bridge.dll`):**
+  - Renderização por **software** e por **hardware OpenGL 4.5 Core** (FBO offscreen Win32) para cores 3D.
+  - Áudio de baixa latência via `cpal`, **Save States** por slot, **Quick Resume** automático ao sair e modos de tela **16:9 (Tela Cheia sem bordas)**, **4:3** e **1:1**.
+  - Importação por **Drag & Drop** na janela, scanner de pastas e download sob demanda dos motores.
+- **Controles Universais:**
+  - Thread dedicada combinando **XInput**, **gilrs** e **WinMM**, funcionando em controles Xbox, PlayStation (DualShock/DualSense), 8BitDo e controles genéricos — tanto na navegação da interface quanto dentro dos jogos.
+  - Mapeamento configurável por botão em **Ajustes**.
+- **Perfil, XP & RetroAchievements:**
+  - Integração nativa via `rcheevos` (modos Hardcore e Casual) com cálculo automático de hash e memory maps.
+  - Sistema real de **XP, Nível e Marcos**, além de perfil personalizável com foto local ou avatar do RetroAchievements.
+
+---
+
+## Sistemas Suportados (28 Cores)
+
+| Categoria | Sistemas & Motores |
+| :--- | :--- |
+| **Nintendo Clássico & Portáteis** | NES (`FCEUmm`), SNES (`Snes9x`), Game Boy / Color (`Gambatte`), GBA (`mGBA`), Nintendo 64 (`Mupen64Plus-Next`), Nintendo DS (`melonDS`), Nintendo 3DS (`Azahar`), Virtual Boy (`Beetle VB`) |
+| **PlayStation** | PS1 (`PCSX-ReARMed` HLE), PSP (`PPSSPP`), PS Vita (`Vita3K`), PS3 (`RPCS3`) |
+| **Sega** | Master System / Game Gear (`Genesis Plus GX`), Mega Drive / CD / 32X (`PicoDrive`), Saturn (`Beetle Saturn`), Dreamcast (`Flycast`) |
+| **Outros & Arcade** | Arcade / Neo Geo (`FinalBurn Neo`), PC Engine (`Beetle PCE`), Atari 2600 (`Stella`), Atari 7800 (`ProSystem`), Neo Geo Pocket (`Beetle NeoPop`), WonderSwan (`Beetle WonderSwan`) |
+| **Consoles Modernos & Custom Cores** | Wii U (`Cemu`), Nintendo Switch (`Ryujinx (experimental)` — *suporte experimental via adaptador customizado + launcher*) |
+
+> **Nota:** Motores de consoles modernos podem exigir firmware/BIOS oficial fornecida pelo usuário na pasta `bios/` (configurável em **Ajustes > Pastas & BIOS**). O suporte integrado ao **Nintendo Switch** via `ue_switch_core` encontra-se em estágio **experimental**.
+
+---
+
+## Arquitetura do Projeto
 
 ```text
 universal-emu/
-├── engine/                 # Motor em Rust (compartilhado entre PC e Mobile)
-│   ├── libretro_host/      # Carregamento dinâmico de cores (.dll/.so), vídeo, áudio e input
-│   ├── core_manager/       # Download, atualização e remoção de cores sob demanda
-│   ├── library/            # Scanner de ROMs, hash (CRC32/SHA-1) e catálogo local
-│   └── bridge/             # API pública exposta para o Flutter (FFI)
-├── app/                    # Interface multiplataforma em Flutter
-│   └── lib/main.dart       # Shell inicial (Biblioteca, Emuladores, Ajustes)
-└── cores_catalog.json      # Exemplo de catálogo remoto de cores disponíveis
+├── engine/                       # Workspace Rust (motor nativo + FFI)
+│   ├── bridge/                   # DLL C-ABI (bridge.dll) consumida pelo Flutter
+│   ├── libretro_host/            # Host Libretro: vídeo, OpenGL 4.5, áudio, saves e gamepad
+│   ├── core_manager/             # Catálogo e download/remoção de cores sob demanda
+│   ├── library/                  # Scanner de ROMs, metadados e hash
+│   ├── retroachievements/        # Integração rcheevos (conquistas, login e sessão)
+│   └── custom_cores/             # Adaptadores e cores customizados (Wii U, Vita, PS3, Switch)
+├── app/                          # Interface multiplataforma em Flutter
+│   ├── lib/
+│   │   ├── core/                 # Bridge FFI, tema Console Archive, perfil e widgets base
+│   │   └── features/             # home, library, game_detail, player, cores, profile, settings
+│   └── windows/                  # Runner Win32 (Drag & Drop, Titlebar escura, Tela cheia)
+├── cores_catalog.json            # Catálogo padrão de cores suportados
+└── launch_universal_emu.bat      # Atalho rápido de compilação e execução no Windows
 ```
 
 ---
 
-## Pré-requisitos
+## Como Compilar e Executar (Windows)
 
-1. **Rust (toolchain stable):** https://rustup.rs/
-2. **Flutter SDK:** https://docs.flutter.dev/get-started/install
+### Pré-requisitos
+
+- **Rust** (toolchain `stable` MSVC): https://rustup.rs/
+- **Flutter SDK** (com suporte a Windows Desktop): https://docs.flutter.dev/get-started/install
+- **Visual Studio Build Tools** (C++ Desktop Development)
+
+### Passo a passo
+
+1. **Compilar o motor nativo em Rust (`bridge.dll`):**
+   ```powershell
+   cd engine
+   cargo build --release -p bridge
+   ```
+
+2. **Validar e compilar a interface Flutter (Release):**
+   ```powershell
+   cd ..\app
+   flutter pub get
+   flutter build windows --release
+   ```
+
+3. **Copiar a `bridge.dll` para a pasta do executável e iniciar:**
+   ```powershell
+   Copy-Item ..\engine\target\release\bridge.dll build\windows\x64\runner\Release\ -Force
+   .\build\windows\x64\runner\Release\universal_emu.exe
+   ```
+
+> Para validar rapidamente em desenvolvimento sem gerar o pacote completo, você também pode executar `cargo check --workspace` em `engine/` e `flutter analyze lib` em `app/`.
 
 ---
 
-## Próximos Passos
+## Atalhos & Navegação
 
-1. Instalar Rust e Flutter.
-2. Validar o workspace Rust:
-   ```bash
-   cd engine
-   cargo check
-   ```
-3. Inicializar as plataformas do Flutter dentro de `app/`:
-   ```bash
-   cd app
-   flutter create . --platforms=windows,android,linux,macos,ios
-   flutter run
-   ```
-4. Integrar `flutter_rust_bridge` entre `engine/bridge` e `app/`.
+| Ação | Teclado | Controle |
+| :--- | :--- | :--- |
+| Navegar | `Setas` / `WASD` | `D-Pad` / `Analógico Esquerdo` |
+| Confirmar / Abrir | `Enter` / `Espaço` | `A` (ou `✕`) |
+| Voltar / Fechar | `Esc` / `Backspace` | `B` (ou `○`) |
+| Alternar Abas | `[` / `]` | `L1` / `R1` |
+| Menu Rápido | `Esc` (no jogo) | `Start` |
+| Tela Cheia | `F11` | — |

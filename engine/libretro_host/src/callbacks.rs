@@ -270,10 +270,12 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                     match CStr::from_ptr(var.key).to_bytes() {
                         b"cemu_gpu_api" | b"vita3k_backend_renderer" | b"rpcs3_renderer" => c"OpenGL".as_ptr(),
                         b"cemu_next_screen_layout_button" => c"Select + R3".as_ptr(),
+                        b"melonds_boot_directly" => c"enabled".as_ptr(),
+                        b"melonds_console_mode" => c"DS".as_ptr(),
                         _ => std::ptr::null(),
                     }
                 };
-                true
+                !var.value.is_null()
             }
             RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE => {
                 if !data.is_null() {

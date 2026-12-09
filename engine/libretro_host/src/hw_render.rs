@@ -142,7 +142,12 @@ mod win_gl {
         }
         let gl_mod = GetModuleHandleA(b"opengl32.dll\0".as_ptr() as *const c_char);
         if !gl_mod.is_null() {
-            return GetProcAddress(gl_mod, sym);
+            let res = GetProcAddress(gl_mod, sym);
+            #[cfg(test)]
+            if res.is_null() {
+                eprintln!("[GL_PROC_NULL] {:?}", std::ffi::CStr::from_ptr(sym));
+            }
+            return res;
         }
         ptr::null()
     }
@@ -272,15 +277,25 @@ mod win_gl {
                         *mut c_void, *mut c_void, *const c_int,
                     ) -> *mut c_void;
                     let create = load_gl!(b"wglCreateContextAttribsARB\0", CreateContext);
-                    let attrs = [
-                        0x2091, major as c_int, // WGL_CONTEXT_MAJOR_VERSION_ARB
-                        0x2092, minor as c_int, // WGL_CONTEXT_MINOR_VERSION_ARB
-                        0x9126, 1, // WGL_CONTEXT_PROFILE_MASK_ARB, CORE_PROFILE_BIT
-                        0,
-                    ];
-                    let requested = create.map_or(ptr::null_mut(), |f| {
-                        f(hdc, ptr::null_mut(), attrs.as_ptr())
-                    });
+                    let mut requested = ptr::null_mut();
+                    for (maj, min) in [(4, 5), (4, 3), (major as c_int, minor as c_int)] {
+                        if maj < major as c_int || (maj == major as c_int && min < minor as c_int) {
+                            continue;
+                        }
+                        let attrs = [
+                            0x2091, maj, // WGL_CONTEXT_MAJOR_VERSION_ARB
+                            0x2092, min, // WGL_CONTEXT_MINOR_VERSION_ARB
+                            0x9126, 1,   // WGL_CONTEXT_PROFILE_MASK_ARB, CORE_PROFILE_BIT
+                            0,
+                        ];
+                        let cand = create.map_or(ptr::null_mut(), |f| {
+                            f(hdc, ptr::null_mut(), attrs.as_ptr())
+                        });
+                        if !cand.is_null() {
+                            requested = cand;
+                            break;
+                        }
+                    }
                     wglMakeCurrent(ptr::null_mut(), ptr::null_mut());
                     wglDeleteContext(hglrc);
                     if requested.is_null() || wglMakeCurrent(hdc, requested) == 0 {

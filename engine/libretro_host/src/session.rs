@@ -286,6 +286,9 @@ fn run_core_thread(
         let mut fast_forward = 1.0f32;
         let mut running = true;
 
+        #[cfg(target_os = "windows")]
+        let _timer_guard = WinTimerGuard::new(1);
+
         while running {
             let frame_start = Instant::now();
 
@@ -395,8 +398,14 @@ fn run_core_thread(
 
             let target_fps = (current_fps() * fast_forward as f64).max(1.0);
             let frame_duration = Duration::from_secs_f64(1.0 / target_fps);
-            if let Some(remaining) = frame_duration.checked_sub(frame_start.elapsed()) {
-                thread::sleep(remaining);
+            let elapsed = frame_start.elapsed();
+            if let Some(remaining) = frame_duration.checked_sub(elapsed) {
+                if remaining > Duration::from_millis(2) {
+                    thread::sleep(remaining - Duration::from_millis(2));
+                }
+                while frame_start.elapsed() < frame_duration {
+                    std::hint::spin_loop();
+                }
             }
         }
 
@@ -417,6 +426,32 @@ fn run_core_thread(
     }
 
     Ok(())
+}
+
+#[cfg(target_os = "windows")]
+struct WinTimerGuard(u32);
+
+#[cfg(target_os = "windows")]
+impl WinTimerGuard {
+    fn new(ms: u32) -> Self {
+        #[link(name = "winmm")]
+        extern "system" {
+            fn timeBeginPeriod(uPeriod: u32) -> u32;
+        }
+        unsafe { timeBeginPeriod(ms) };
+        Self(ms)
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for WinTimerGuard {
+    fn drop(&mut self) {
+        #[link(name = "winmm")]
+        extern "system" {
+            fn timeEndPeriod(uPeriod: u32) -> u32;
+        }
+        unsafe { timeEndPeriod(self.0) };
+    }
 }
 
 static RA_GET_MEM_DATA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

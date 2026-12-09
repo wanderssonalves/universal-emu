@@ -2,7 +2,7 @@
 //! lock-free ring buffer com saída real via `cpal`.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use ringbuf::traits::{Consumer, Producer, Split};
+use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::HeapRb;
 
 pub struct AudioRing {
@@ -37,25 +37,31 @@ impl AudioRing {
                 (48_000.0, 2, None, None)
             };
 
-        // Ring buffer guarda sempre pares estéreo (2 canais) na taxa do dispositivo de saída.
-        let capacity = ((output_rate as usize).max(44_100) * 2) / 4;
+        // Ring buffer guarda pares estéreo (2 canais) com ~500ms de folga na taxa do dispositivo.
+        let capacity = (output_rate as usize).max(44_100) * 2;
         let rb = HeapRb::<i16>::new(capacity);
         let (producer, mut consumer) = rb.split();
 
         let stream = match (device_opt, config_opt) {
             (Some(device), Some(config)) => {
                 let ch = channels.max(1);
+                let mut last_l = 0.0f32;
+                let mut last_r = 0.0f32;
                 Self::spawn_output_stream(device, config, move |out: &mut [f32]| {
                     let frames = out.len() / ch;
                     for f in 0..frames {
-                        let l = consumer
-                            .try_pop()
-                            .map(|s| s as f32 / i16::MAX as f32)
-                            .unwrap_or(0.0);
-                        let r = consumer
-                            .try_pop()
-                            .map(|s| s as f32 / i16::MAX as f32)
-                            .unwrap_or(l);
+                        let (l, r) = if consumer.occupied_len() >= 2 {
+                            let lv = consumer.try_pop().unwrap_or(0) as f32 / i16::MAX as f32;
+                            let rv = consumer.try_pop().unwrap_or(0) as f32 / i16::MAX as f32;
+                            last_l = lv;
+                            last_r = rv;
+                            (lv, rv)
+                        } else {
+                            // Decaimento suave em underrun para evitar estalos (pops)
+                            last_l *= 0.992;
+                            last_r *= 0.992;
+                            (last_l, last_r)
+                        };
 
                         let base = f * ch;
                         if ch == 1 {
@@ -167,8 +173,10 @@ impl AudioRing {
             let t = self.frac_pos as f32;
             let out_l = self.prev_l + (cur_l - self.prev_l) * t;
             let out_r = self.prev_r + (cur_r - self.prev_r) * t;
-            let _ = self.producer.try_push(self.to_i16(out_l));
-            let _ = self.producer.try_push(self.to_i16(out_r));
+            if self.producer.vacant_len() >= 2 {
+                let _ = self.producer.try_push(self.to_i16(out_l));
+                let _ = self.producer.try_push(self.to_i16(out_r));
+            }
             self.frac_pos += ratio;
         }
 

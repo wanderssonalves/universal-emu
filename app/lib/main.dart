@@ -598,8 +598,8 @@ class _HomeShellState extends State<HomeShell> {
       final next = (safeIdx + delta) % list.length;
       setState(() => _selectedCategory = list[next < 0 ? list.length - 1 : next]);
     } else if (_section == AppSection.settings) {
-      setState(() => _settingsTab = (_settingsTab + delta) % 5);
-      if (_settingsTab < 0) setState(() => _settingsTab = 4);
+      setState(() => _settingsTab = (_settingsTab + delta) % 6);
+      if (_settingsTab < 0) setState(() => _settingsTab = 5);
     }
   }
 

@@ -184,8 +184,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           }
           _hideTouchWithGamepad = hideTouch;
           _autoSaveLoad = autoSaveLoad;
-          _globalAspect = globalAspect;
-          _globalFilter = globalFilter;
+          _globalAspect = switch (globalAspect) {
+            'widescreen' => 'widescreen',
+            'pixel' || 'pixelPerfect' => 'pixelPerfect',
+            _ => 'original',
+          };
+          _globalFilter = switch (globalFilter) {
+            'crt' || 'crtScanlines' => 'crtScanlines',
+            'lcd' || 'lcdGrid' => 'lcdGrid',
+            _ => 'crisp',
+          };
           _showBezel = showBezel;
           _masterVolume = ((map['masterVolume'] as num?)?.toDouble() ?? 1.0)
               .clamp(0.0, 1.0);
@@ -522,13 +530,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
 
         Expanded(
-          child: switch (widget.selectedTab) {
-            0 => _buildGeneralTab(),
-            1 => _buildFoldersAndBiosTab(),
-            2 => _buildControlsTab(),
-            3 => _buildRetroAchievementsTab(),
-            _ => _buildTechnicalTab(),
-          },
+          child: AnimatedSwitcher(
+            duration: Motion.fast,
+            child: KeyedSubtree(
+              key: ValueKey<int>(widget.selectedTab),
+              child: switch (widget.selectedTab) {
+                0 => _buildGeneralTab(),
+                1 => _buildFoldersAndBiosTab(),
+                2 => _buildControlsTab(),
+                3 => _buildRetroAchievementsTab(),
+                4 => _buildGraphicsTab(),
+                _ => _buildTechnicalTab(),
+              },
+            ),
+          ),
         ),
       ],
     );
@@ -1346,6 +1361,144 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Widget _buildGraphicsTab() {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(
+        Spacing.xl,
+        Spacing.sm,
+        Spacing.xl,
+        Spacing.xxl,
+      ),
+      children: [
+        _EdenSectionHeader(title: 'API Gráfica & Otimização'),
+        const SizedBox(height: Spacing.md),
+        _EdenDropdownRow<bool>(
+          label: 'Backend Gráfico:',
+          value: _hardwareAccel,
+          items: const [
+            DropdownMenuItem(value: true, child: Text('OpenGL 4.5 (Hardware)')),
+            DropdownMenuItem(value: false, child: Text('Software (CPU)')),
+          ],
+          onChanged: (v) async {
+            if (v == null) return;
+            setState(() => _hardwareAccel = v);
+            await _saveSettings();
+          },
+        ),
+        const SizedBox(height: Spacing.sm),
+        _EdenDropdownRow<bool>(
+          label: 'Modo de Exibição (Switch):',
+          value: _switchDocked,
+          items: const [
+            DropdownMenuItem(value: true, child: Text('Docked (TV)')),
+            DropdownMenuItem(value: false, child: Text('Portátil (Handheld)')),
+          ],
+          onChanged: (v) async {
+            if (v == null) return;
+            setState(() => _switchDocked = v);
+            await _saveSwitchConfig();
+          },
+        ),
+        const SizedBox(height: Spacing.sm),
+        _EdenDropdownRow<bool>(
+          label: 'Sincronização Vertical (VSync):',
+          value: _vsyncEnabled,
+          items: const [
+            DropdownMenuItem(value: true, child: Text('Ativado (60 Hz)')),
+            DropdownMenuItem(value: false, child: Text('Desativado')),
+          ],
+          onChanged: (v) async {
+            if (v == null) return;
+            setState(() {
+              _vsyncEnabled = v;
+              _switchVsync = v;
+            });
+            await _saveSettings();
+            await _saveSwitchConfig();
+          },
+        ),
+        const SizedBox(height: Spacing.lg),
+        const Divider(color: AppColors.borderSubtle),
+        const SizedBox(height: Spacing.md),
+        _EdenSectionHeader(title: 'Recursos & Melhorias'),
+        const SizedBox(height: Spacing.sm),
+        _EdenCheckRow(
+          label: 'Aceleração por Hardware & Shader Cache',
+          value: _hardwareAccel,
+          onChanged: (v) async {
+            setState(() => _hardwareAccel = v);
+            await _saveSettings();
+          },
+        ),
+        _EdenCheckRow(
+          label: 'Exibir Moldura (Bezel) ao redor da tela',
+          value: _showBezel,
+          onChanged: (v) async {
+            setState(() => _showBezel = v);
+            await _saveSettings();
+          },
+        ),
+        _EdenCheckRow(
+          label: 'Auto Save / Quick Resume ao sair do jogo',
+          value: _autoSaveLoad,
+          onChanged: (v) async {
+            setState(() => _autoSaveLoad = v);
+            await _saveSettings();
+          },
+        ),
+        const SizedBox(height: Spacing.md),
+        _EdenDropdownRow<String>(
+          label: 'Resolução Interna (Switch):',
+          value: '${_switchResWidth}x$_switchResHeight',
+          items: const [
+            DropdownMenuItem(value: '960x540', child: Text('0.75× (540p)')),
+            DropdownMenuItem(value: '1280x720', child: Text('Nativo (720p)')),
+            DropdownMenuItem(value: '1920x1080', child: Text('1.5× / Full HD (1080p)')),
+          ],
+          onChanged: (val) async {
+            if (val == null) return;
+            final parts = val.split('x');
+            setState(() {
+              _switchResWidth = int.parse(parts[0]);
+              _switchResHeight = int.parse(parts[1]);
+            });
+            await _saveSwitchConfig();
+          },
+        ),
+        const SizedBox(height: Spacing.sm),
+        _EdenDropdownRow<String>(
+          label: 'Filtro de Escala:',
+          value: _globalFilter,
+          items: const [
+            DropdownMenuItem(value: 'crisp', child: Text('Nítido (Nearest)')),
+            DropdownMenuItem(value: 'crtScanlines', child: Text('CRT Scanlines')),
+            DropdownMenuItem(value: 'lcdGrid', child: Text('LCD Grid')),
+          ],
+          onChanged: (v) async {
+            if (v == null) return;
+            setState(() => _globalFilter = v);
+            await _saveSettings();
+          },
+        ),
+        const SizedBox(height: Spacing.sm),
+        _EdenDropdownRow<String>(
+          label: 'Proporção da Tela (Aspect Ratio):',
+          value: _globalAspect,
+          items: const [
+            DropdownMenuItem(value: 'widescreen', child: Text('16:9 (Tela Cheia)')),
+            DropdownMenuItem(value: 'original', child: Text('4:3 (Original)')),
+            DropdownMenuItem(value: 'pixelPerfect', child: Text('Pixel Perfect')),
+          ],
+          onChanged: (v) async {
+            if (v == null) return;
+            setState(() => _globalAspect = v);
+            await _saveSettings();
+          },
+        ),
+      ],
+    );
+  }
+
   Widget _buildTechnicalTab() {
     final paths = <(String, String)>[
       ('Raiz de Dados', NativeBridge.instance.dataRootDir),
@@ -1388,7 +1541,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   items: const [
                     DropdownMenuItem(value: 'original', child: Text('Original (4:3)')),
                     DropdownMenuItem(value: 'widescreen', child: Text('Widescreen (16:9)')),
-                    DropdownMenuItem(value: 'pixel', child: Text('Pixel Perfect')),
+                    DropdownMenuItem(value: 'pixelPerfect', child: Text('Pixel Perfect')),
                   ],
                   onChanged: (v) async {
                     if (v == null) return;
@@ -1405,8 +1558,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   dropdownColor: AppColors.surfaceAlt,
                   items: const [
                     DropdownMenuItem(value: 'crisp', child: Text('Nítido (Nearest)')),
-                    DropdownMenuItem(value: 'crt', child: Text('CRT Scanlines')),
-                    DropdownMenuItem(value: 'lcd', child: Text('LCD Grid')),
+                    DropdownMenuItem(value: 'crtScanlines', child: Text('CRT Scanlines')),
+                    DropdownMenuItem(value: 'lcdGrid', child: Text('LCD Grid')),
                   ],
                   onChanged: (v) async {
                     if (v == null) return;
@@ -1680,65 +1833,177 @@ class SettingsTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     const items = <(IconData, String)>[
       (Icons.tune_rounded, 'Geral'),
-      (Icons.folder_copy_outlined, 'Pastas & BIOS'),
+      (Icons.folder_outlined, 'Pastas'),
       (Icons.sports_esports_outlined, 'Controles'),
-      (Icons.emoji_events_outlined, 'RetroAchievements & XP'),
-      (Icons.memory_rounded, 'Técnico'),
+      (Icons.emoji_events_outlined, 'Conquistas'),
+      (Icons.image_outlined, 'Gráficos'),
+      (Icons.memory_rounded, 'Sistema'),
     ];
 
-    return Row(
-      children: [
-        for (int i = 0; i < items.length; i++) ...[
-          Expanded(
-            child: GestureDetector(
-              onTap: () => onSelect(i),
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: AnimatedContainer(
-                  duration: Motion.medium,
-                  curve: Motion.standard,
-                  padding: const EdgeInsets.symmetric(vertical: 11),
-                  decoration: BoxDecoration(
-                    borderRadius: Radii.smAll,
-                    color: selectedIndex == i
-                        ? AppColors.accentSoft
-                        : AppColors.surface,
-                    border: Border.all(
-                      color: selectedIndex == i
-                          ? AppColors.accent
-                          : AppColors.border,
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.borderSubtle)),
+      ),
+      child: Row(
+        children: [
+          for (int i = 0; i < items.length; i++)
+            Expanded(
+              child: InkWell(
+                onTap: () => onSelect(i),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            items[i].$1,
+                            size: 17,
+                            color: selectedIndex == i
+                                ? AppColors.accent
+                                : AppColors.textMuted,
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            items[i].$2,
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 13,
+                              fontWeight: selectedIndex == i
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: selectedIndex == i
+                                  ? AppColors.text
+                                  : AppColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        items[i].$1,
-                        size: 18,
-                        color: selectedIndex == i
-                            ? AppColors.accent
-                            : AppColors.textMuted,
+                    AnimatedContainer(
+                      duration: Motion.fast,
+                      height: 2.5,
+                      width: selectedIndex == i ? 48 : 0,
+                      decoration: BoxDecoration(
+                        color: AppColors.accent,
+                        borderRadius: Radii.pillAll,
                       ),
-                      const SizedBox(width: Spacing.sm),
-                      Text(
-                        items[i].$2,
-                        style: AppTypography.caption.copyWith(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: selectedIndex == i
-                              ? AppColors.text
-                              : AppColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ),
-          if (i < items.length - 1) const SizedBox(width: Spacing.sm),
         ],
+      ),
+    );
+  }
+}
+
+class _EdenSectionHeader extends StatelessWidget {
+  final String title;
+  const _EdenSectionHeader({required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      title,
+      style: AppTypography.title.copyWith(
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+        color: AppColors.text,
+      ),
+    );
+  }
+}
+
+class _EdenDropdownRow<T> extends StatelessWidget {
+  final String label;
+  final T value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?> onChanged;
+
+  const _EdenDropdownRow({
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 260,
+          child: Text(
+            label,
+            style: AppTypography.body.copyWith(
+              fontSize: 13.5,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 320,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceAlt,
+              borderRadius: Radii.smAll,
+              border: Border.all(color: AppColors.border),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<T>(
+                value: value,
+                isExpanded: true,
+                dropdownColor: AppColors.surface,
+                style: AppTypography.body.copyWith(fontSize: 13.5),
+                items: items,
+                onChanged: onChanged,
+              ),
+            ),
+          ),
+        ),
       ],
+    );
+  }
+}
+
+class _EdenCheckRow extends StatelessWidget {
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _EdenCheckRow({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: Radii.xsAll,
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Checkbox(
+              value: value,
+              activeColor: AppColors.accent,
+              checkColor: AppColors.bg,
+              onChanged: (v) => onChanged(v ?? false),
+            ),
+            const SizedBox(width: Spacing.xs),
+            Text(
+              label,
+              style: AppTypography.body.copyWith(fontSize: 13.5),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

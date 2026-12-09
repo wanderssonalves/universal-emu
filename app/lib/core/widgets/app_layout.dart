@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../profile/player_profile.dart';
 import '../theme/app_theme.dart';
+import '../theme/tokens.dart';
 import 'brand_mark.dart';
 import 'status_badge.dart';
 
@@ -102,6 +103,7 @@ class _AppLayoutState extends State<AppLayout> {
           ),
 
           Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Steam Big Picture Header
               _BigPictureHeader(
@@ -195,193 +197,125 @@ class _BigPictureHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final compact = width < 980;
+    final compact = width < 1360;
+    final dense = width < 1240;
 
     return Container(
-      height: 68,
-      padding: const EdgeInsets.symmetric(horizontal: 22),
-      decoration: BoxDecoration(
-        color: AppColors.scrim,
+      height: 70,
+      padding: const EdgeInsets.symmetric(horizontal: Spacing.xl),
+      decoration: const BoxDecoration(
+        color: AppColors.bg,
         border: Border(
-          bottom: BorderSide(color: AppColors.border),
+          bottom: BorderSide(color: AppColors.borderSubtle),
         ),
       ),
       child: Row(
         children: [
-          // Steam Guide / Menu button
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: onToggleQuickMenu,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  BrandMark(size: 28),
-                  if (!compact) ...[
-                    const SizedBox(width: 9),
-                    const Text(
-                      'Menu',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
+          _MenuButton(onTap: onToggleQuickMenu, compact: compact),
 
-          const SizedBox(width: 18),
+          const SizedBox(width: Spacing.lg),
+          Container(width: 1, height: 22, color: AppColors.borderSubtle),
+          const SizedBox(width: Spacing.lg),
 
           // Big Picture Section Pills
           _HeaderNavPill(
             icon: Icons.sports_esports_rounded,
             label: 'Biblioteca',
             selected: activeSection == AppSection.library,
+            showLabel: !dense,
             onTap: () => onSelectSection(AppSection.library),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: Spacing.xs),
           _HeaderNavPill(
             icon: Icons.layers_rounded,
             label: 'Motores',
             selected: activeSection == AppSection.engines,
+            showLabel: !dense,
             onTap: () => onSelectSection(AppSection.engines),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: Spacing.xs),
           _HeaderNavPill(
             icon: Icons.settings_rounded,
             label: 'Ajustes',
             selected: activeSection == AppSection.settings,
+            showLabel: !dense,
             onTap: () => onSelectSection(AppSection.settings),
           ),
 
-          const SizedBox(width: 18),
+          const SizedBox(width: Spacing.lg),
 
           // Search + Add Game
           if (showSearch) ...[
-            Expanded(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 340),
-                child: Container(
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-                  ),
-                  child: TextField(
-                    controller: searchController,
-                    onChanged: onSearchChanged,
-                    style: const TextStyle(fontSize: 13),
-                    decoration: const InputDecoration(
-                      hintText: 'Buscar jogos ou consoles...',
-                      hintStyle: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 12.5,
-                      ),
-                      prefixIcon: Icon(
-                        Icons.search_rounded,
-                        color: AppColors.textSecondary,
-                        size: 18,
-                      ),
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(vertical: 9),
-                    ),
-                  ),
-                ),
+            SizedBox(
+              width: dense ? 300 : 360,
+              child: _SearchField(
+                controller: searchController,
+                onChanged: onSearchChanged,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: Spacing.sm),
             FocusableButton(
               onPressed: onAddGame,
-              backgroundColor: AppColors.bluePrimary,
-              glowColor: AppColors.bluePrimary,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              backgroundColor: AppColors.accent,
+              borderColor: AppColors.accent,
+              foregroundColor: AppColors.onAccent,
+              borderRadius: Radii.sm,
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.add_rounded, size: 17, color: Colors.white),
+                  const Icon(Icons.add_rounded, size: 16, color: AppColors.onAccent),
                   if (!compact) ...[
                     const SizedBox(width: 5),
                     const Text(
                       'Adicionar',
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.onAccent,
+                      ),
                     ),
                   ],
                 ],
               ),
             ),
             if (showViewToggle) ...[
-              const SizedBox(width: 8),
-              IconButton(
+              const SizedBox(width: Spacing.xs),
+              _IconSquareButton(
                 tooltip: isGridView ? 'Modo Lista' : 'Modo Grade',
+                icon: isGridView
+                    ? Icons.grid_view_rounded
+                    : Icons.view_list_rounded,
                 onPressed: onToggleViewMode,
-                icon: Icon(
-                  isGridView ? Icons.grid_view_rounded : Icons.view_list_rounded,
-                  size: 19,
-                  color: AppColors.textSecondary,
-                ),
               ),
             ],
           ] else
             const Spacer(),
 
-          const SizedBox(width: 12),
+          // Empurra o cluster de status/perfil para a direita.
+          const Spacer(),
+          const SizedBox(width: Spacing.md),
 
           // Status Icons (Controller, Fullscreen, Clock)
-          Tooltip(
-            message: controllerConnected
-                ? 'Controle conectado'
-                : 'Modo teclado / mouse',
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-              decoration: BoxDecoration(
-                color: (controllerConnected
-                        ? AppColors.greenAction
-                        : Colors.white24)
-                    .withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(
-                Icons.sports_esports,
-                size: 16,
-                color: controllerConnected
-                    ? AppColors.greenAction
-                    : AppColors.textSecondary,
-              ),
-            ),
-          ),
+          _ControllerChip(connected: controllerConnected),
 
           if (onToggleFullscreen != null) ...[
-            const SizedBox(width: 4),
-            IconButton(
+            const SizedBox(width: Spacing.xs),
+            _IconSquareButton(
               tooltip: 'Tela Cheia (F11)',
+              icon: Icons.fullscreen_rounded,
               onPressed: onToggleFullscreen,
-              icon: const Icon(
-                Icons.fullscreen_rounded,
-                size: 20,
-                color: AppColors.textSecondary,
-              ),
             ),
           ],
 
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: Spacing.sm),
             child: Text(
               clockText,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
+              style: AppTypography.mono.copyWith(
+                fontSize: 12,
                 color: AppColors.textSecondary,
-                fontFeatures: [FontFeature.tabularFigures()],
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),
@@ -392,39 +326,51 @@ class _BigPictureHeader extends StatelessWidget {
             builder: (context, _) {
               final profile = PlayerProfileStore.instance;
               final lp = profile.levelProgress;
+              final initial = profile.displayName.trim().isEmpty
+                  ? '?'
+                  : profile.displayName.trim()[0].toUpperCase();
               return InkWell(
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: Radii.pillAll,
                 onTap: () => _showProfileDialog(
                   context,
                   profile,
                   onOpenRetroAchievements: onOpenRetroAchievements,
                 ),
                 child: Container(
-                  padding: const EdgeInsets.fromLTRB(6, 4, 12, 4),
+                  padding: const EdgeInsets.fromLTRB(5, 3, 11, 3),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(22),
+                    color: AppColors.surface,
+                    borderRadius: Radii.pillAll,
                     border: Border.all(
                       color: profile.raConnected
-                          ? AppColors.yellowAlert.withValues(alpha: 0.5)
-                          : Colors.white.withValues(alpha: 0.12),
+                          ? AppColors.warning.withValues(alpha: 0.45)
+                          : AppColors.border,
                     ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        width: 28,
-                        height: 28,
-                        decoration: const BoxDecoration(
+                        width: 27,
+                        height: 27,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            colors: [AppColors.accentBright, AppColors.accent],
+                          color: AppColors.accentSoft,
+                          border: Border.all(
+                            color: AppColors.accent.withValues(alpha: 0.55),
                           ),
                         ),
-                        child: const Icon(Icons.person, size: 17, color: Colors.white),
+                        child: Text(
+                          initial,
+                          style: AppTypography.h3.copyWith(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.accent,
+                          ),
+                        ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: Spacing.sm),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
@@ -434,18 +380,17 @@ class _BigPictureHeader extends StatelessWidget {
                             children: [
                               Text(
                                 profile.displayName,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
+                                style: AppTypography.title.copyWith(
+                                  fontSize: 11.5,
+                                  color: AppColors.text,
                                 ),
                               ),
                               if (profile.raConnected) ...[
-                                const SizedBox(width: 4),
+                                const SizedBox(width: Spacing.xs),
                                 const Icon(
                                   Icons.emoji_events,
-                                  size: 12,
-                                  color: AppColors.yellowAlert,
+                                  size: 11,
+                                  color: AppColors.warning,
                                 ),
                               ],
                             ],
@@ -454,24 +399,25 @@ class _BigPictureHeader extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                'Nv.${lp.level}',
-                                style: const TextStyle(
-                                  fontSize: 10.5,
+                                'NV ${lp.level}',
+                                style: AppTypography.mono.copyWith(
+                                  fontSize: 9.5,
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.blueAccent,
+                                  letterSpacing: 0.6,
+                                  color: AppColors.accent,
                                 ),
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: Spacing.sm),
                               SizedBox(
-                                width: 44,
+                                width: 42,
                                 child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(3),
+                                  borderRadius: BorderRadius.circular(2),
                                   child: LinearProgressIndicator(
                                     value: lp.fraction,
-                                    minHeight: 3.5,
-                                    backgroundColor: Colors.white12,
+                                    minHeight: 3,
+                                    backgroundColor: AppColors.border,
                                     valueColor: const AlwaysStoppedAnimation<Color>(
-                                      AppColors.blueAccent,
+                                      AppColors.accent,
                                     ),
                                   ),
                                 ),
@@ -496,12 +442,14 @@ class _HeaderNavPill extends StatefulWidget {
   final IconData icon;
   final String label;
   final bool selected;
+  final bool showLabel;
   final VoidCallback onTap;
 
   const _HeaderNavPill({
     required this.icon,
     required this.label,
     required this.selected,
+    this.showLabel = true,
     required this.onTap,
   });
 
@@ -521,17 +469,21 @@ class _HeaderNavPillState extends State<_HeaderNavPill> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          duration: Motion.medium,
+          curve: Motion.standard,
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.showLabel ? 12 : 9,
+            vertical: 7,
+          ),
           decoration: BoxDecoration(
             color: widget.selected
-                ? Colors.white.withValues(alpha: 0.14)
-                : (_hovered ? Colors.white.withValues(alpha: 0.06) : Colors.transparent),
-            borderRadius: BorderRadius.circular(20),
+                ? AppColors.accentSoft
+                : (_hovered ? AppColors.surfaceAlt : Colors.transparent),
+            borderRadius: Radii.smAll,
             border: Border.all(
               color: widget.selected
-                  ? Colors.white.withValues(alpha: 0.35)
-                  : Colors.transparent,
+                  ? AppColors.accent.withValues(alpha: 0.55)
+                  : (_hovered ? AppColors.border : Colors.transparent),
             ),
           ),
           child: Row(
@@ -539,21 +491,264 @@ class _HeaderNavPillState extends State<_HeaderNavPill> {
             children: [
               Icon(
                 widget.icon,
-                size: 16,
-                color: widget.selected ? Colors.white : AppColors.textSecondary,
+                size: 15,
+                color: widget.selected ? AppColors.accent : AppColors.textSecondary,
               ),
-              const SizedBox(width: 7),
-              Text(
-                widget.label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: widget.selected ? FontWeight.w800 : FontWeight.w600,
-                  color: widget.selected ? Colors.white : AppColors.textSecondary,
+              if (widget.showLabel) ...[
+                const SizedBox(width: 7),
+                Text(
+                  widget.label,
+                  style: AppTypography.title.copyWith(
+                    fontSize: 12.5,
+                    fontWeight:
+                        widget.selected ? FontWeight.w600 : FontWeight.w500,
+                    color:
+                        widget.selected ? AppColors.accent : AppColors.textSecondary,
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Botão da marca que abre o menu lateral (equivalente ao botão Guide).
+class _MenuButton extends StatefulWidget {
+  final VoidCallback? onTap;
+  final bool compact;
+
+  const _MenuButton({required this.onTap, required this.compact});
+
+  @override
+  State<_MenuButton> createState() => _MenuButtonState();
+}
+
+class _MenuButtonState extends State<_MenuButton> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return FocusableActionDetector(
+      onShowHoverHighlight: (v) => setState(() => _hovered = v),
+      onShowFocusHighlight: (v) => setState(() => _focused = v),
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap?.call();
+            return null;
+          },
+        ),
+      },
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: Motion.medium,
+            curve: Motion.standard,
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            decoration: BoxDecoration(
+              color: _hovered ? AppColors.surfaceAlt : AppColors.surface,
+              borderRadius: Radii.smAll,
+              border: Border.all(
+                color: _focused
+                    ? AppColors.accent
+                    : (_hovered ? AppColors.border : AppColors.borderSubtle),
+                width: _focused ? 2 : 1,
+              ),
+              boxShadow: _focused ? Elevation.focusRing(AppColors.accent) : null,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const BrandMark(size: 24, mono: true),
+                if (!widget.compact) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    'MENU',
+                    style: AppTypography.label.copyWith(
+                      fontSize: 10,
+                      letterSpacing: 1.6,
+                      color: _hovered ? AppColors.text : AppColors.textMuted,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Campo de busca com anel de foco do acento (sem pílula de vidro).
+class _SearchField extends StatefulWidget {
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+
+  const _SearchField({required this.controller, required this.onChanged});
+
+  @override
+  State<_SearchField> createState() => _SearchFieldState();
+}
+
+class _SearchFieldState extends State<_SearchField> {
+  final FocusNode _focusNode = FocusNode();
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_onFocusChanged);
+  }
+
+  void _onFocusChanged() {
+    if (_focused != _focusNode.hasFocus) {
+      setState(() => _focused = _focusNode.hasFocus);
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_onFocusChanged);
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: Motion.medium,
+      curve: Motion.standard,
+      height: 36,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: Radii.smAll,
+        border: Border.all(
+          color: _focused ? AppColors.accent : AppColors.border,
+        ),
+        boxShadow: _focused ? Elevation.focusRing(AppColors.accent) : null,
+      ),
+      child: TextField(
+        controller: widget.controller,
+        focusNode: _focusNode,
+        onChanged: widget.onChanged,
+        style: AppTypography.body.copyWith(fontSize: 13, color: AppColors.text),
+        cursorColor: AppColors.accent,
+        decoration: InputDecoration(
+          hintText: 'Buscar jogos ou consoles...',
+          hintStyle: AppTypography.body.copyWith(
+            color: AppColors.textDisabled,
+            fontSize: 12.5,
+          ),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            color: AppColors.textMuted,
+            size: 17,
+          ),
+          prefixIconConstraints: const BoxConstraints(minWidth: 36),
+          border: InputBorder.none,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 9),
+        ),
+      ),
+    );
+  }
+}
+
+/// Botão quadrado de ícone (view toggle, fullscreen).
+class _IconSquareButton extends StatefulWidget {
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  const _IconSquareButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  @override
+  State<_IconSquareButton> createState() => _IconSquareButtonState();
+}
+
+class _IconSquareButtonState extends State<_IconSquareButton> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: widget.tooltip,
+      child: FocusableActionDetector(
+        onShowHoverHighlight: (v) => setState(() => _hovered = v),
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onPressed?.call();
+              return null;
+            },
+          ),
+        },
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: widget.onPressed,
+            child: AnimatedContainer(
+              duration: Motion.fast,
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: _hovered ? AppColors.surfaceAlt : Colors.transparent,
+                borderRadius: Radii.smAll,
+                border: Border.all(
+                  color: _focused
+                      ? AppColors.accent
+                      : (_hovered ? AppColors.border : Colors.transparent),
+                ),
+              ),
+              child: Icon(
+                widget.icon,
+                size: 18,
+                color: _hovered || _focused
+                    ? AppColors.text
+                    : AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Indicador de controle conectado / modo teclado.
+class _ControllerChip extends StatelessWidget {
+  final bool connected;
+
+  const _ControllerChip({required this.connected});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = connected ? AppColors.success : AppColors.textMuted;
+    return Tooltip(
+      message: connected ? 'Controle conectado' : 'Modo teclado / mouse',
+      child: Container(
+        width: 32,
+        height: 32,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.10),
+          borderRadius: Radii.smAll,
+          border: Border.all(color: color.withValues(alpha: 0.30)),
+        ),
+        child: Icon(Icons.sports_esports, size: 15, color: color),
       ),
     );
   }
@@ -582,32 +777,32 @@ class _BigPictureQuickMenu extends StatelessWidget {
       children: [
         GestureDetector(
           onTap: onClose,
-          child: Container(color: Colors.black.withValues(alpha: 0.65)),
+          child: Container(color: AppColors.bg.withValues(alpha: 0.72)),
         ),
         Positioned(
           top: 0,
           bottom: 0,
           left: 0,
-          width: 310,
+          width: 316,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(20, 26, 20, 22),
-            decoration: BoxDecoration(
-              color: AppColors.scrimStrong,
+            padding: const EdgeInsets.fromLTRB(24, 26, 24, 20),
+            decoration: const BoxDecoration(
+              color: AppColors.sidebar,
               border: Border(
                 right: BorderSide(color: AppColors.border),
               ),
-              boxShadow: const [
-                BoxShadow(color: Colors.black87, blurRadius: 32),
-              ],
+              boxShadow: Elevation.level3,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const BrandLockup(
-                  markSize: 34,
+                  markSize: 36,
                   tagline: 'Big Picture Mode',
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: Spacing.xl),
+                const _MenuSectionLabel('NAVEGAR'),
+                const SizedBox(height: Spacing.sm),
                 _QuickMenuItem(
                   icon: Icons.sports_esports_rounded,
                   label: 'Biblioteca',
@@ -636,18 +831,37 @@ class _BigPictureQuickMenu extends StatelessWidget {
                   selected: activeSection == AppSection.settings,
                   onTap: () => onSelectSection(AppSection.settings),
                 ),
-                const Spacer(),
-                const Divider(color: Colors.white12),
+                const SizedBox(height: Spacing.lg),
+                const _MenuSectionLabel('SISTEMA'),
+                const SizedBox(height: Spacing.sm),
                 _QuickMenuItem(
                   icon: Icons.fullscreen_rounded,
-                  label: 'Alternar Tela Cheia (F11)',
+                  label: 'Alternar Tela Cheia',
+                  hint: 'F11',
                   onTap: onToggleFullscreen,
                 ),
+                const Spacer(),
+                const Divider(color: AppColors.borderSubtle),
+                const SizedBox(height: Spacing.sm),
                 _QuickMenuItem(
                   icon: Icons.power_settings_new_rounded,
-                  label: 'Sair do Universal_Emu',
+                  label: 'Sair do Universal Emu',
                   danger: true,
                   onTap: () => exit(0),
+                ),
+                const SizedBox(height: Spacing.sm),
+                Row(
+                  children: [
+                    _KeyCap('ESC'),
+                    const SizedBox(width: Spacing.sm),
+                    Text(
+                      'Fechar menu',
+                      style: AppTypography.mono.copyWith(
+                        fontSize: 10.5,
+                        color: AppColors.textDisabled,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -658,9 +872,28 @@ class _BigPictureQuickMenu extends StatelessWidget {
   }
 }
 
-class _QuickMenuItem extends StatelessWidget {
+class _MenuSectionLabel extends StatelessWidget {
+  final String text;
+
+  const _MenuSectionLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: AppTypography.label.copyWith(
+        fontSize: 9.5,
+        letterSpacing: 2,
+        color: AppColors.textDisabled,
+      ),
+    );
+  }
+}
+
+class _QuickMenuItem extends StatefulWidget {
   final IconData icon;
   final String label;
+  final String? hint;
   final bool selected;
   final bool danger;
   final VoidCallback onTap;
@@ -668,43 +901,107 @@ class _QuickMenuItem extends StatelessWidget {
   const _QuickMenuItem({
     required this.icon,
     required this.label,
+    this.hint,
     this.selected = false,
     this.danger = false,
     required this.onTap,
   });
 
   @override
+  State<_QuickMenuItem> createState() => _QuickMenuItemState();
+}
+
+class _QuickMenuItemState extends State<_QuickMenuItem> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    final color = danger
-        ? AppColors.redDanger
-        : (selected ? Colors.white : AppColors.textSecondary);
+    final color = widget.danger
+        ? AppColors.danger
+        : (widget.selected ? AppColors.accent : AppColors.textMuted);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Material(
-        color: selected
-            ? AppColors.bluePrimary.withValues(alpha: 0.25)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      padding: const EdgeInsets.only(bottom: Spacing.xxs),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: Motion.fast,
+            curve: Motion.standard,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            decoration: BoxDecoration(
+              color: widget.selected
+                  ? AppColors.accentSoft
+                  : (_hovered ? AppColors.surfaceAlt : Colors.transparent),
+              borderRadius: Radii.smAll,
+              border: Border.all(
+                color: widget.selected
+                    ? AppColors.accent.withValues(alpha: 0.35)
+                    : Colors.transparent,
+              ),
+            ),
             child: Row(
               children: [
-                Icon(icon, size: 20, color: color),
-                const SizedBox(width: 12),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                    color: color,
+                if (widget.selected) ...[
+                  Container(
+                    width: 2,
+                    height: 16,
+                    decoration: BoxDecoration(
+                      color: AppColors.accent,
+                      borderRadius: Radii.xsAll,
+                    ),
+                  ),
+                  const SizedBox(width: Spacing.sm),
+                ],
+                Icon(widget.icon, size: 18, color: color),
+                const SizedBox(width: Spacing.md),
+                Expanded(
+                  child: Text(
+                    widget.label,
+                    style: AppTypography.title.copyWith(
+                      fontSize: 13,
+                      fontWeight: widget.selected
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      color: widget.selected || widget.danger
+                          ? color
+                          : (_hovered ? AppColors.text : AppColors.textMuted),
+                    ),
                   ),
                 ),
+                if (widget.hint != null) _KeyCap(widget.hint!),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _KeyCap extends StatelessWidget {
+  final String text;
+
+  const _KeyCap(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceAlt,
+        borderRadius: Radii.xsAll,
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Text(
+        text,
+        style: AppTypography.mono.copyWith(
+          fontSize: 9.5,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.4,
+          color: AppColors.textMuted,
         ),
       ),
     );
@@ -720,15 +1017,19 @@ void _showProfileDialog(
   showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
-      backgroundColor: AppColors.cardSurface,
+      backgroundColor: AppColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: Radii.mdAll,
+        side: const BorderSide(color: AppColors.border),
+      ),
       title: Row(
         children: [
-          const Icon(Icons.military_tech, color: AppColors.yellowAlert),
-          const SizedBox(width: 8),
+          const Icon(Icons.military_tech, color: AppColors.warning),
+          const SizedBox(width: Spacing.sm),
           Expanded(
             child: Text(
               '${profile.displayName} • Nível ${lp.level}',
-              style: const TextStyle(color: AppColors.textPrimary, fontSize: 17),
+              style: AppTypography.h3.copyWith(fontSize: 16),
             ),
           ),
         ],
@@ -910,12 +1211,13 @@ class ControllerFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: 22),
-      decoration: BoxDecoration(
-        color: AppColors.scrim,
+      width: double.infinity,
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: Spacing.xl),
+      decoration: const BoxDecoration(
+        color: AppColors.sidebar,
         border: Border(
-          top: BorderSide(color: AppColors.border),
+          top: BorderSide(color: AppColors.borderSubtle),
         ),
       ),
       child: SingleChildScrollView(
@@ -923,68 +1225,61 @@ class ControllerFooter extends StatelessWidget {
         child: Row(
           children: [
             _bumperPill('L1 / R1'),
-            const SizedBox(width: 7),
-            Text(
-              l1R1Label,
-              style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-            ),
-            const SizedBox(width: 22),
+            const SizedBox(width: Spacing.sm),
+            _label(l1R1Label),
+            const SizedBox(width: Spacing.xl),
             _bumperPill('LT / RT'),
-            const SizedBox(width: 7),
-            const Text(
-              'Alternar Abas',
-              style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-            ),
-            const SizedBox(width: 22),
-            _actionDot('A', AppColors.greenAction),
-            const SizedBox(width: 6),
-            const Text(
-              'Jogar / Confirmar',
-              style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-            ),
-            const SizedBox(width: 22),
-            _actionDot('B', AppColors.redDanger),
-            const SizedBox(width: 6),
-            const Text(
-              'Voltar',
-              style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-            ),
+            const SizedBox(width: Spacing.sm),
+            _label('Alternar abas'),
+            const SizedBox(width: Spacing.xl),
+            _actionDot('A', AppColors.success),
+            const SizedBox(width: Spacing.sm),
+            _label('Jogar / Confirmar'),
+            const SizedBox(width: Spacing.xl),
+            _actionDot('B', AppColors.danger),
+            const SizedBox(width: Spacing.sm),
+            _label('Voltar'),
             if (yLabel != null) ...[
-              const SizedBox(width: 22),
-              _actionDot('Y', AppColors.yellowAlert),
-              const SizedBox(width: 6),
-              Text(
-                yLabel!,
-                style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-              ),
+              const SizedBox(width: Spacing.xl),
+              _actionDot('Y', AppColors.warning),
+              const SizedBox(width: Spacing.sm),
+              _label(yLabel!),
             ],
-            const SizedBox(width: 22),
+            const SizedBox(width: Spacing.xl),
             _bumperPill('START'),
-            const SizedBox(width: 7),
-            Text(
-              controllerConnected ? 'Menu Steam' : 'Menu / F11 Tela Cheia',
-              style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-            ),
+            const SizedBox(width: Spacing.sm),
+            _label(controllerConnected ? 'Menu do app' : 'Menu / F11 Tela cheia'),
           ],
         ),
       ),
     );
   }
 
+  Widget _label(String text) {
+    return Text(
+      text,
+      style: AppTypography.mono.copyWith(
+        fontSize: 10.5,
+        color: AppColors.textMuted,
+      ),
+    );
+  }
+
   Widget _bumperPill(String text) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+        color: AppColors.surfaceAlt,
+        borderRadius: Radii.xsAll,
+        border: Border.all(color: AppColors.border),
       ),
       child: Text(
         text,
-        style: const TextStyle(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w700,
-          color: AppColors.textPrimary,
+        style: AppTypography.mono.copyWith(
+          fontSize: 9.5,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.4,
+          color: AppColors.text,
         ),
       ),
     );
@@ -992,19 +1287,19 @@ class ControllerFooter extends StatelessWidget {
 
   Widget _actionDot(String letter, Color color) {
     return Container(
-      width: 18,
-      height: 18,
+      width: 17,
+      height: 17,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: color.withValues(alpha: 0.2),
-        border: Border.all(color: color, width: 1.4),
+        color: color.withValues(alpha: 0.14),
+        border: Border.all(color: color.withValues(alpha: 0.8), width: 1.2),
       ),
       alignment: Alignment.center,
       child: Text(
         letter,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w800,
+        style: AppTypography.mono.copyWith(
+          fontSize: 9.5,
+          fontWeight: FontWeight.w700,
           color: color,
         ),
       ),

@@ -75,6 +75,7 @@ class FocusableButton extends StatefulWidget {
   final Color backgroundColor;
   final Color? borderColor;
   final Color? glowColor;
+  final Color foregroundColor;
   final EdgeInsetsGeometry padding;
   final double borderRadius;
 
@@ -85,6 +86,7 @@ class FocusableButton extends StatefulWidget {
     this.backgroundColor = AppColors.bluePrimary,
     this.borderColor,
     this.glowColor,
+    this.foregroundColor = AppColors.textPrimary,
     this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
     this.borderRadius = 10,
   });
@@ -135,8 +137,8 @@ class _FocusableButtonState extends State<FocusableButton> {
               boxShadow: _focused ? AppTheme.focusRing() : null,
             ),
             child: DefaultTextStyle(
-              style: const TextStyle(
-                color: AppColors.textPrimary,
+              style: TextStyle(
+                color: widget.foregroundColor,
                 fontWeight: FontWeight.w700,
                 fontSize: 13,
               ),

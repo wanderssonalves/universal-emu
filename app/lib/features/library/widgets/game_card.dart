@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
+import '../../../core/theme/tokens.dart';
 import '../library_screen.dart';
 
 class SystemTabs extends StatelessWidget {
@@ -123,29 +124,33 @@ class _SystemTabPillState extends State<_SystemTabPill> {
         child: GestureDetector(
           onTap: widget.onTap,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+            duration: Motion.medium,
+            curve: Motion.standard,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: Radii.smAll,
               color: widget.selected
-                  ? AppColors.accent
+                  ? AppColors.accentSoft
                   : ((_hovered || _focused)
                       ? AppColors.cardSurfaceHover
                       : AppColors.cardSurface),
               border: Border.all(
                 color: _focused
                     ? AppColors.accent
-                    : (widget.selected ? AppColors.accent : AppColors.border),
+                    : (widget.selected
+                        ? AppColors.accent.withValues(alpha: 0.55)
+                        : AppColors.border),
                 width: _focused ? 2 : 1,
               ),
               boxShadow: _focused ? AppTheme.focusRing() : null,
             ),
             child: Text(
               widget.label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: widget.selected ? AppColors.onAccent : AppColors.textSecondary,
+              style: AppTypography.mono.copyWith(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.6,
+                color: widget.selected ? AppColors.accent : AppColors.textSecondary,
               ),
             ),
           ),

@@ -696,6 +696,87 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final isMobile = MediaQuery.sizeOf(context).width < 800;
     final brand = _brand;
 
+    final isWidescreenFill = _aspect == AspectMode.widescreen;
+    final showFrameBezel = _showBezel && !isWidescreenFill;
+    final gameViewport = Container(
+      decoration: BoxDecoration(
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(showFrameBezel ? Radii.md : 0),
+        border: showFrameBezel
+            ? Border.all(
+                color: brand.primary.withValues(alpha: 0.55),
+                width: 2,
+              )
+            : null,
+        boxShadow: showFrameBezel ? Elevation.level3 : null,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (_currentFrame != null)
+            RawImage(
+              image: _currentFrame,
+              fit: isWidescreenFill ? BoxFit.fill : BoxFit.contain,
+              filterQuality: FilterQuality.none,
+            )
+          else
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(Spacing.xl),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ConsoleLogo(brand: brand, size: 72, showCode: true),
+                    const SizedBox(height: Spacing.md),
+                    Text(
+                      brand.deviceName,
+                      style: AppTypography.h3.copyWith(
+                        color: AppColors.text,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      widget.gameTitle,
+                      textAlign: TextAlign.center,
+                      style: AppTypography.bodyMuted,
+                    ),
+                    const SizedBox(height: Spacing.md),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: Spacing.md,
+                        vertical: Spacing.sm,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: Radii.smAll,
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Text(
+                        _statusMessage ??
+                            'Pressione ESC ou clique para abrir o menu rápido',
+                        textAlign: TextAlign.center,
+                        style: AppTypography.caption
+                            .copyWith(color: AppColors.textMuted),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (_filter == FilterMode.crtScanlines)
+            IgnorePointer(
+              child: CustomPaint(painter: _ScanlinePainter()),
+            ),
+          if (_filter == FilterMode.lcdGrid)
+            IgnorePointer(
+              child: CustomPaint(painter: _LcdGridPainter()),
+            ),
+        ],
+      ),
+    );
+
     return KeyboardListener(
       focusNode: _focusNode,
       autofocus: true,
@@ -708,93 +789,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
             Container(color: AppColors.bg),
             GestureDetector(
               onTap: () => setState(() => _showMenu = !_showMenu),
-              child: Center(
-                child: Padding(
-                  padding: EdgeInsets.all(isMobile ? Spacing.sm : Spacing.xl),
-                  child: AspectRatio(
-                    aspectRatio: _aspectValue,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.black,
-                        borderRadius:
-                            BorderRadius.circular(_showBezel ? Radii.md : 0),
-                        border: _showBezel
-                            ? Border.all(
-                                color: brand.primary.withValues(alpha: 0.55),
-                                width: 2,
-                              )
-                            : null,
-                        boxShadow: _showBezel ? Elevation.level3 : null,
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (_currentFrame != null)
-                            RawImage(
-                              image: _currentFrame,
-                              fit: BoxFit.contain,
-                              filterQuality: FilterQuality.none,
-                            )
-                          else
-                            Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(Spacing.xl),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    ConsoleLogo(brand: brand, size: 72, showCode: true),
-                                    const SizedBox(height: Spacing.md),
-                                    Text(
-                                      brand.deviceName,
-                                      style: AppTypography.h3.copyWith(
-                                        color: AppColors.text,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      widget.gameTitle,
-                                      textAlign: TextAlign.center,
-                                      style: AppTypography.bodyMuted,
-                                    ),
-                                    const SizedBox(height: Spacing.md),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: Spacing.md,
-                                        vertical: Spacing.sm,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.surface,
-                                        borderRadius: Radii.smAll,
-                                        border: Border.all(color: AppColors.border),
-                                      ),
-                                      child: Text(
-                                        _statusMessage ??
-                                            'Pressione ESC ou clique para abrir o menu rápido',
-                                        textAlign: TextAlign.center,
-                                        style: AppTypography.caption
-                                            .copyWith(color: AppColors.textMuted),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          if (_filter == FilterMode.crtScanlines)
-                            IgnorePointer(
-                              child: CustomPaint(painter: _ScanlinePainter()),
-                            ),
-                          if (_filter == FilterMode.lcdGrid)
-                            IgnorePointer(
-                              child: CustomPaint(painter: _LcdGridPainter()),
-                            ),
-                        ],
+              child: isWidescreenFill
+                  ? SizedBox.expand(child: gameViewport)
+                  : Center(
+                      child: Padding(
+                        padding:
+                            EdgeInsets.all(isMobile ? Spacing.sm : Spacing.xl),
+                        child: AspectRatio(
+                          aspectRatio: _aspectValue,
+                          child: gameViewport,
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              ),
             ),
 
             if (isMobile) _TouchControlsOverlay(brand: brand, onButton: _setButton),

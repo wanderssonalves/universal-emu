@@ -2,9 +2,6 @@
 
 use std::ffi::{c_char, CStr};
 use std::slice;
-use std::sync::{Mutex, OnceLock};
-
-static UI_GAMEPAD: OnceLock<Mutex<Option<gilrs::Gilrs>>> = OnceLock::new();
 
 unsafe fn cstr_to_string(ptr: *const c_char) -> Option<String> {
     if ptr.is_null() {
@@ -241,67 +238,11 @@ pub unsafe extern "C" fn emu_launch_standalone(
 /// 8=A(East), 9=X(North), 10=L1(LeftTrigger), 11=R1(RightTrigger).
 #[no_mangle]
 pub extern "C" fn emu_poll_ui_gamepad() -> u32 {
-    let mutex = UI_GAMEPAD.get_or_init(|| Mutex::new(gilrs::Gilrs::new().ok()));
-    let Ok(mut guard) = mutex.lock() else {
-        return 0;
-    };
-    let Some(g) = guard.as_mut() else {
-        return 0;
-    };
-
-    while g.next_event().is_some() {}
-
     let wm = libretro_host::winmm_pad::poll_winmm_pad(0);
-    let gilrs_connected = g.gamepads().any(|(_, gp)| gp.is_connected());
-
-    if !gilrs_connected && !wm.connected {
+    if !wm.connected {
         return 0;
     }
-
-    let mut mask: u32 = (1 << 31) | (wm.bitmask as u32);
-
-    if let Some((_, gp)) = g.gamepads().find(|(_, gp)| gp.is_connected()) {
-        use gilrs::{Axis, Button};
-
-        if gp.is_pressed(Button::South) {
-            mask |= 1 << 0;
-        }
-        if gp.is_pressed(Button::West) {
-            mask |= 1 << 1;
-        }
-        if gp.is_pressed(Button::Select) {
-            mask |= 1 << 2;
-        }
-        if gp.is_pressed(Button::Start) {
-            mask |= 1 << 3;
-        }
-        if gp.is_pressed(Button::DPadUp) || gp.value(Axis::LeftStickY) > 0.5 {
-            mask |= 1 << 4;
-        }
-        if gp.is_pressed(Button::DPadDown) || gp.value(Axis::LeftStickY) < -0.5 {
-            mask |= 1 << 5;
-        }
-        if gp.is_pressed(Button::DPadLeft) || gp.value(Axis::LeftStickX) < -0.5 {
-            mask |= 1 << 6;
-        }
-        if gp.is_pressed(Button::DPadRight) || gp.value(Axis::LeftStickX) > 0.5 {
-            mask |= 1 << 7;
-        }
-        if gp.is_pressed(Button::East) {
-            mask |= 1 << 8;
-        }
-        if gp.is_pressed(Button::North) {
-            mask |= 1 << 9;
-        }
-        if gp.is_pressed(Button::LeftTrigger) {
-            mask |= 1 << 10;
-        }
-        if gp.is_pressed(Button::RightTrigger) {
-            mask |= 1 << 11;
-        }
-    }
-
-    mask
+    (1 << 31) | (wm.bitmask as u32)
 }
 
 /// Retorna a posição atual dos analógicos (`lx, ly, rx, ry` em -1.0..1.0) para visualização ao vivo.
@@ -315,23 +256,6 @@ pub unsafe extern "C" fn emu_poll_ui_sticks(
     if out_lx.is_null() || out_ly.is_null() || out_rx.is_null() || out_ry.is_null() {
         return 0;
     }
-
-    if let Some(mutex) = UI_GAMEPAD.get() {
-        if let Ok(mut guard) = mutex.lock() {
-            if let Some(g) = guard.as_mut() {
-                while g.next_event().is_some() {}
-                if let Some((_, gp)) = g.gamepads().find(|(_, gp)| gp.is_connected()) {
-                    use gilrs::Axis;
-                    *out_lx = gp.value(Axis::LeftStickX);
-                    *out_ly = -gp.value(Axis::LeftStickY);
-                    *out_rx = gp.value(Axis::RightStickX);
-                    *out_ry = -gp.value(Axis::RightStickY);
-                    return 1;
-                }
-            }
-        }
-    }
-
     let wm = libretro_host::winmm_pad::poll_winmm_pad(0);
     if wm.connected {
         *out_lx = wm.lx;

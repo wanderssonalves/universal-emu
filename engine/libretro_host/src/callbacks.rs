@@ -19,6 +19,8 @@ pub struct CallbackContext {
     pub av_info: retro_system_av_info,
     /// Bitmask de entrada por porta (até 4 jogadores).
     pub input_bitmasks: [u16; 4],
+    /// Eixos analógicos por porta: `[lx, ly, rx, ry]` em `-32767..=32767`.
+    pub analog_axes: [[i16; 4]; 4],
     /// Interface opcional de troca de disco registrada pelo core.
     pub disk_control: Option<retro_disk_control_interface>,
     /// Contexto OpenGL offscreen + callbacks HW Render (para cores 3D).
@@ -49,6 +51,17 @@ pub fn update_input_bitmask(port: usize, bitmask: u16) {
         ACTIVE_CTX.with(|cell| {
             if let Some(ctx) = cell.borrow_mut().as_mut() {
                 ctx.input_bitmasks[port] = bitmask;
+            }
+        });
+    }
+}
+
+pub fn update_analog_axes(port: usize, lx: f32, ly: f32, rx: f32, ry: f32) {
+    if port < 4 {
+        let to_i16 = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;
+        ACTIVE_CTX.with(|cell| {
+            if let Some(ctx) = cell.borrow_mut().as_mut() {
+                ctx.analog_axes[port] = [to_i16(lx), to_i16(ly), to_i16(rx), to_i16(ry)];
             }
         });
     }
@@ -242,7 +255,8 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
             | RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL
             | RETRO_ENVIRONMENT_SET_VARIABLES
             | RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME
-            | RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS => true,
+            | RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS
+            | 65587 /* RETRO_ENVIRONMENT_GET_INPUT_BITMASKS */ => true,
             RETRO_ENVIRONMENT_SET_MEMORY_MAPS => {
                 if !data.is_null() {
                     let mmap = &*(data as *const retro_memory_map);
@@ -483,10 +497,10 @@ pub unsafe extern "C" fn input_poll_callback() {
 pub unsafe extern "C" fn input_state_callback(
     port: c_uint,
     device: c_uint,
-    _index: c_uint,
+    index: c_uint,
     id: c_uint,
 ) -> i16 {
-    if device != RETRO_DEVICE_JOYPAD || port >= 4 || id >= 16 {
+    if port >= 4 {
         return 0;
     }
     ACTIVE_CTX.with(|cell| {
@@ -494,10 +508,26 @@ pub unsafe extern "C" fn input_state_callback(
         let Some(ctx) = borrow.as_ref() else {
             return 0;
         };
-        if (ctx.input_bitmasks[port as usize] & (1 << id)) != 0 {
-            1
-        } else {
-            0
+        match device {
+            RETRO_DEVICE_JOYPAD => {
+                if id == 256 {
+                    // RETRO_DEVICE_ID_JOYPAD_MASK
+                    return ctx.input_bitmasks[port as usize] as i16;
+                }
+                if id < 16 && (ctx.input_bitmasks[port as usize] & (1 << id)) != 0 {
+                    1
+                } else {
+                    0
+                }
+            }
+            5 /* RETRO_DEVICE_ANALOG */ => {
+                if index < 2 && id < 2 {
+                    ctx.analog_axes[port as usize][(index as usize) * 2 + (id as usize)]
+                } else {
+                    0
+                }
+            }
+            _ => 0,
         }
     })
 }

@@ -196,8 +196,13 @@ class _HomeShellState extends State<HomeShell> {
     if (leftEdge || repeatDir(6)) _moveFocus(TraversalDirection.left);
     if (rightEdge || repeatDir(7)) _moveFocus(TraversalDirection.right);
     if (confirmEdge) {
-      final ctx = FocusManager.instance.primaryFocus?.context;
-      if (ctx != null) Actions.maybeInvoke(ctx, const ActivateIntent());
+      final primary = FocusManager.instance.primaryFocus;
+      if (primary == null || primary == _rootFocusScope) {
+        _rootFocusScope.nextFocus();
+      } else {
+        final ctx = primary.context;
+        if (ctx != null) Actions.maybeInvoke(ctx, const ActivateIntent());
+      }
     }
     if (backEdge) {
       if (_quickMenuOpen) {

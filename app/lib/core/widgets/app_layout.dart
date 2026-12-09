@@ -125,12 +125,6 @@ class _AppLayoutState extends State<AppLayout> {
               ),
 
               Expanded(child: widget.child),
-
-              ControllerFooter(
-                l1R1Label: widget.footerL1R1Label,
-                yLabel: widget.footerYLabel,
-                controllerConnected: widget.controllerConnected,
-              ),
             ],
           ),
 
@@ -471,33 +465,47 @@ class _HeaderNavPill extends StatefulWidget {
 
 class _HeaderNavPillState extends State<_HeaderNavPill> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: Motion.medium,
-          curve: Motion.standard,
-          padding: EdgeInsets.symmetric(
-            horizontal: widget.showLabel ? 12 : 9,
-            vertical: 7,
-          ),
-          decoration: BoxDecoration(
-            color: widget.selected
-                ? AppColors.accentSoft
-                : (_hovered ? AppColors.surfaceAlt : Colors.transparent),
-            borderRadius: Radii.smAll,
-            border: Border.all(
-              color: widget.selected
-                  ? AppColors.accent.withValues(alpha: 0.55)
-                  : (_hovered ? AppColors.border : Colors.transparent),
+    return FocusableActionDetector(
+      onShowHoverHighlight: (v) => setState(() => _hovered = v),
+      onShowFocusHighlight: (v) => setState(() => _focused = v),
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap();
+            return null;
+          },
+        ),
+      },
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: Motion.medium,
+            curve: Motion.standard,
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.showLabel ? 12 : 9,
+              vertical: 7,
             ),
-          ),
+            decoration: BoxDecoration(
+              color: widget.selected
+                  ? AppColors.accentSoft
+                  : (_hovered ? AppColors.surfaceAlt : Colors.transparent),
+              borderRadius: Radii.smAll,
+              border: Border.all(
+                color: _focused
+                    ? AppColors.accent
+                    : (widget.selected
+                        ? AppColors.accent.withValues(alpha: 0.55)
+                        : (_hovered ? AppColors.border : Colors.transparent)),
+                width: _focused ? 2 : 1,
+              ),
+              boxShadow: _focused ? AppTheme.focusRing() : null,
+            ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -522,6 +530,7 @@ class _HeaderNavPillState extends State<_HeaderNavPill> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

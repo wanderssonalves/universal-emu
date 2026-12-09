@@ -19,7 +19,8 @@ use crate::callbacks::{
     audio_sample_batch_callback, audio_sample_callback, clear_context, current_fps,
     environment_callback, get_memory_map_descriptors, input_poll_callback, input_state_callback,
     install_context, notify_hw_context_destroy, notify_hw_context_reset, set_audio_volume,
-    set_system_av_info, swap_disc, update_input_bitmask, video_refresh_callback, CallbackContext,
+    set_system_av_info, swap_disc, update_analog_axes, update_input_bitmask,
+    video_refresh_callback, CallbackContext,
 };
 use crate::ffi_types::*;
 use crate::video::{FrameBuffer, PixelFormat};
@@ -206,6 +207,7 @@ fn run_core_thread(
             audio: AudioRing::new(48_000.0),
             av_info: retro_system_av_info::default(),
             input_bitmasks: [0; 4],
+            analog_axes: [[0; 4]; 4],
             disk_control: None,
             hw_render: None,
             gl_ctx: None,
@@ -279,8 +281,7 @@ fn run_core_thread(
 
         let _ = init_tx.send(Ok(()));
 
-        // 3. Loop principal de 60 FPS (com suporte automático a controles físicos USB/Bluetooth via gilrs)
-        let mut gilrs = gilrs::Gilrs::new().ok();
+        // 3. Loop principal de 60 FPS (com suporte automático a controles físicos USB/Bluetooth via thread dedicada)
         let mut keyboard_bitmasks = [0u16; 4];
         let mut paused = false;
         let mut fast_forward = 1.0f32;
@@ -357,40 +358,12 @@ fn run_core_thread(
                 continue;
             }
 
-            // Combina input do teclado/touch com gamepads físicos (Xbox/PS/8BitDo)
-            if let Some(ref mut g) = gilrs {
-                while g.next_event().is_some() {}
-                let mut pad_masks = [0u16; 4];
-                for (idx, (_id, gp)) in g.gamepads().filter(|(_, gp)| gp.is_connected()).enumerate().take(4) {
-                    let mut m = 0u16;
-                    use gilrs::{Axis, Button};
-                    if gp.is_pressed(Button::South) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_B; }
-                    if gp.is_pressed(Button::East) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_A; }
-                    if gp.is_pressed(Button::West) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_Y; }
-                    if gp.is_pressed(Button::North) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_X; }
-                    if gp.is_pressed(Button::LeftThumb) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_L3; }
-                    if gp.is_pressed(Button::RightThumb) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_R3; }
-                    if gp.is_pressed(Button::Select) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_SELECT; }
-                    if gp.is_pressed(Button::Start) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_START; }
-                    if gp.is_pressed(Button::DPadUp) || gp.value(Axis::LeftStickY) > 0.4 { m |= 1 << RETRO_DEVICE_ID_JOYPAD_UP; }
-                    if gp.is_pressed(Button::DPadDown) || gp.value(Axis::LeftStickY) < -0.4 { m |= 1 << RETRO_DEVICE_ID_JOYPAD_DOWN; }
-                    if gp.is_pressed(Button::DPadLeft) || gp.value(Axis::LeftStickX) < -0.4 { m |= 1 << RETRO_DEVICE_ID_JOYPAD_LEFT; }
-                    if gp.is_pressed(Button::DPadRight) || gp.value(Axis::LeftStickX) > 0.4 { m |= 1 << RETRO_DEVICE_ID_JOYPAD_RIGHT; }
-                    if gp.is_pressed(Button::LeftTrigger) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_L; }
-                    if gp.is_pressed(Button::RightTrigger) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_R; }
-                    if gp.is_pressed(Button::LeftTrigger2) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_L2; }
-                    if gp.is_pressed(Button::RightTrigger2) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_R2; }
-                    pad_masks[idx] = m;
-                }
-                for port in 0..4 {
-                    let wm = crate::winmm_pad::poll_winmm_pad(port as u32);
-                    update_input_bitmask(port, keyboard_bitmasks[port] | pad_masks[port] | wm.bitmask);
-                }
-            } else {
-                for port in 0..4 {
-                    let wm = crate::winmm_pad::poll_winmm_pad(port as u32);
-                    update_input_bitmask(port, keyboard_bitmasks[port] | wm.bitmask);
-                }
+            // Combina input do teclado/touch com gamepads físicos (XInput + gilrs + WinMM)
+            let ports = crate::winmm_pad::poll_all_ports();
+            for port in 0..4 {
+                let p = ports[port];
+                update_input_bitmask(port, keyboard_bitmasks[port] | p.bitmask);
+                update_analog_axes(port, p.lx, p.ly, p.rx, p.ry);
             }
 
             retro_run();

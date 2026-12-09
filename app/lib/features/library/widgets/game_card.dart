@@ -8,11 +8,14 @@ import '../../../core/theme/console_branding.dart';
 import '../../../core/theme/tokens.dart';
 import '../library_screen.dart';
 
+enum LibraryViewStyle { tiledGrid, largeGrid, list }
+
 class SystemTabs extends StatelessWidget {
   final List<String> tabs;
   final String selectedTab;
   final ValueChanged<String> onSelect;
   final bool showControllerHints;
+  final Widget? trailing;
 
   const SystemTabs({
     super.key,
@@ -20,6 +23,7 @@ class SystemTabs extends StatelessWidget {
     required this.selectedTab,
     required this.onSelect,
     this.showControllerHints = false,
+    this.trailing,
   });
 
   @override
@@ -50,6 +54,10 @@ class SystemTabs extends StatelessWidget {
         if (showControllerHints) ...[
           const SizedBox(width: Spacing.xs),
           _bumperBadge('R1'),
+        ],
+        if (trailing != null) ...[
+          const SizedBox(width: Spacing.md),
+          trailing!,
         ],
       ],
     );
@@ -154,6 +162,7 @@ class _SystemTabPillState extends State<_SystemTabPill> {
 class GameCard extends StatefulWidget {
   final GameItem game;
   final bool selected;
+  final bool sharpCorners;
   final VoidCallback onTap;
   final VoidCallback onDoubleTap;
   final VoidCallback onMenuTap;
@@ -162,6 +171,7 @@ class GameCard extends StatefulWidget {
     super.key,
     required this.game,
     required this.selected,
+    this.sharpCorners = false,
     required this.onTap,
     required this.onDoubleTap,
     required this.onMenuTap,
@@ -209,7 +219,7 @@ class _GameCardState extends State<GameCard> {
               curve: Motion.standard,
               decoration: AppTheme.cardDecoration(
                 focused: ringActive,
-                radius: Radii.sm,
+                radius: widget.sharpCorners ? 2 : Radii.sm,
                 backgroundColor:
                     _hovered ? AppColors.surfaceAlt : AppColors.surface,
               ),
@@ -346,6 +356,7 @@ class GameGrid extends StatelessWidget {
   final List<GameItem> games;
   final String? selectedGameId;
   final bool isGridView;
+  final LibraryViewStyle viewStyle;
   final ValueChanged<GameItem> onSelect;
   final ValueChanged<GameItem> onLaunch;
   final ValueChanged<GameItem> onDetails;
@@ -357,6 +368,7 @@ class GameGrid extends StatelessWidget {
     required this.games,
     required this.selectedGameId,
     required this.isGridView,
+    this.viewStyle = LibraryViewStyle.tiledGrid,
     required this.onSelect,
     required this.onLaunch,
     required this.onDetails,
@@ -425,7 +437,7 @@ class GameGrid extends StatelessWidget {
       );
     }
 
-    if (!isGridView) {
+    if (!isGridView || viewStyle == LibraryViewStyle.list) {
       return ListView.separated(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
@@ -445,13 +457,24 @@ class GameGrid extends StatelessWidget {
     }
 
     final width = MediaQuery.sizeOf(context).width;
-    final columns = width >= 1440
-        ? 5
-        : width >= 1060
-            ? 4
-            : width >= 740
-                ? 3
-                : 2;
+    final isTiled = viewStyle == LibraryViewStyle.tiledGrid;
+    final columns = isTiled
+        ? (width >= 1320
+            ? 6
+            : width >= 1080
+                ? 5
+                : width >= 820
+                    ? 4
+                    : width >= 580
+                        ? 3
+                        : 2)
+        : (width >= 1440
+            ? 5
+            : width >= 1060
+                ? 4
+                : width >= 740
+                    ? 3
+                    : 2);
 
     return GridView.builder(
       shrinkWrap: true,
@@ -459,7 +482,7 @@ class GameGrid extends StatelessWidget {
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
         crossAxisSpacing: Spacing.md + 4,
-        mainAxisSpacing: Spacing.md + 4,
+        mainAxisSpacing: isTiled ? Spacing.lg : Spacing.md + 4,
         childAspectRatio: 0.67,
       ),
       itemCount: games.length,
@@ -468,6 +491,7 @@ class GameGrid extends StatelessWidget {
         return GameCard(
           game: game,
           selected: game.id == selectedGameId,
+          sharpCorners: isTiled,
           onTap: () => onSelect(game),
           onDoubleTap: () => onLaunch(game),
           onMenuTap: () => onDetails(game),

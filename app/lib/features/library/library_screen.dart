@@ -303,6 +303,7 @@ class LibraryScreen extends StatefulWidget {
 
 class _LibraryScreenState extends State<LibraryScreen> {
   String? _selectedGameId;
+  LibraryViewStyle _viewStyle = LibraryViewStyle.tiledGrid;
 
   List<String> get _tabs {
     final set = <String>{'Todos'};
@@ -493,12 +494,46 @@ class _LibraryScreenState extends State<LibraryScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Abas de console dinâmicas
+          // Abas de console dinâmicas + seletor de grade quadriculada / grande / lista
           SystemTabs(
             tabs: tabs,
             selectedTab: activeCategory,
             onSelect: widget.onCategoryChanged,
             showControllerHints: widget.controllerConnected,
+            trailing: Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: Radii.smAll,
+                border: Border.all(color: AppColors.borderSubtle),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _ViewModeIcon(
+                    tooltip: 'Grade quadriculada (6×)',
+                    icon: Icons.grid_on_rounded,
+                    selected: _viewStyle == LibraryViewStyle.tiledGrid,
+                    onTap: () =>
+                        setState(() => _viewStyle = LibraryViewStyle.tiledGrid),
+                  ),
+                  _ViewModeIcon(
+                    tooltip: 'Grade grande',
+                    icon: Icons.grid_view_rounded,
+                    selected: _viewStyle == LibraryViewStyle.largeGrid,
+                    onTap: () =>
+                        setState(() => _viewStyle = LibraryViewStyle.largeGrid),
+                  ),
+                  _ViewModeIcon(
+                    tooltip: 'Lista',
+                    icon: Icons.view_list_rounded,
+                    selected: _viewStyle == LibraryViewStyle.list,
+                    onTap: () =>
+                        setState(() => _viewStyle = LibraryViewStyle.list),
+                  ),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: Spacing.lg),
 
@@ -507,6 +542,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             games: filtered,
             selectedGameId: selectedGame?.id,
             isGridView: widget.isGridView,
+            viewStyle: _viewStyle,
             hasAnyGames: widget.games.isNotEmpty,
             onAddGame: _handleAddGameCta,
             onSelect: (g) {
@@ -518,6 +554,43 @@ class _LibraryScreenState extends State<LibraryScreen> {
             onDetails: _openGameMenu,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ViewModeIcon extends StatelessWidget {
+  final String tooltip;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ViewModeIcon({
+    required this.tooltip,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: Radii.xsAll,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.surfaceAlt : Colors.transparent,
+            borderRadius: Radii.xsAll,
+          ),
+          child: Icon(
+            icon,
+            size: 16,
+            color: selected ? AppColors.accent : AppColors.textMuted,
+          ),
+        ),
       ),
     );
   }

@@ -76,9 +76,24 @@ Fontes empacotadas offline em `app/assets/fonts/` (licenças OFL incluídas).
 - [x] `flutter analyze` sem erros; `flutter build windows` OK; testes passando.
 - [x] Screenshot: `docs/design/screens/phase1-library.png`.
 
+## Fase 2 — concluída
+
+- [x] Marca oficial **Monograma UE** em SVG: `app/assets/brand/ue_mark.svg`.
+- [x] Versão mono (1 cor): `ue_mark_mono.svg`.
+- [x] Ícone de app (tile Ember): `ue_appicon.svg`.
+- [x] Widgets `BrandMark` e `BrandLockup` em `app/lib/core/widgets/brand_mark.dart`.
+- [x] Aplicada no header (botão Menu) e no drawer ("Universal Emu" + tagline).
+- [x] Favicon web + ícones 192/512 + maskable atualizados.
+- [x] Ícone do Windows (`app_icon.ico`) e launcher Android (`mipmap-*`) regenerados.
+- [x] Metadados web (`index.html` / `manifest.json`) com nome e cores da marca.
+- [x] Screenshot: `docs/design/screens/phase2-menu.png`.
+
+> Observação: o app não possui splash nativo; a marca é aplicada no shell
+> (header/drawer) e nos ícones do sistema. Uma splash dedicada pode entrar na
+> Fase 3 junto com o novo shell.
+
 ## Próximas fases
 
-- Fase 2: logo SVG (Monograma UE) em `app/assets/brand/`.
 - Fase 3: shell/navegação (rail, topbar, footer de atalhos).
 - Fase 4: biblioteca (hero, cards, filtros, empty state).
 - Fase 5: detalhe, player HUD, cores, settings, conquistas.

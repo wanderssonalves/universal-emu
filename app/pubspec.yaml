@@ -10,6 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   ffi: ^2.1.3
+  flutter_svg: ^2.5.1
 
 dev_dependencies:
   flutter_test:
@@ -20,7 +21,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/cores_catalog.json
-    - assets/logo.png
+    - assets/brand/
   fonts:
     - family: SpaceGrotesk
       fonts:

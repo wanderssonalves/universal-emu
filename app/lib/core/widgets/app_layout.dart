@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../profile/player_profile.dart';
 import '../theme/app_theme.dart';
+import 'brand_mark.dart';
 import 'status_badge.dart';
 
 enum AppSection { library, engines, settings }
@@ -221,20 +222,7 @@ class _BigPictureHeader extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(7),
-                    child: Image.asset(
-                      'assets/logo.png',
-                      width: 28,
-                      height: 28,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const Icon(
-                        Icons.sports_esports,
-                        size: 22,
-                        color: AppColors.blueAccent,
-                      ),
-                    ),
-                  ),
+                  BrandMark(size: 28),
                   if (!compact) ...[
                     const SizedBox(width: 9),
                     const Text(
@@ -615,35 +603,9 @@ class _BigPictureQuickMenu extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(9),
-                      child: Image.asset('assets/logo.png', width: 34, height: 34),
-                    ),
-                    const SizedBox(width: 12),
-                    const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Universal_Emu',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                          ),
-                        ),
-                        Text(
-                          'Big Picture Mode',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.blueAccent,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                const BrandLockup(
+                  markSize: 34,
+                  tagline: 'Big Picture Mode',
                 ),
                 const SizedBox(height: 24),
                 _QuickMenuItem(

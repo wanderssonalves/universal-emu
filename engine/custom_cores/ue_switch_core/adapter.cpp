@@ -69,7 +69,8 @@ void retro_run() {
     for (unsigned p = 0; p < 4; ++p)
         for (unsigned i = 0; i < 16; ++i)
             if (input(p, RETRO_DEVICE_JOYPAD, 0, i)) buttons[p] |= 1u << i;
-    const bool ready = switch_frame(hw.get_current_framebuffer(), buttons, audio);
+    const int ready = switch_frame(hw.get_current_framebuffer(), buttons, audio);
+    if (ready < 0) { detach(); env(RETRO_ENVIRONMENT_SHUTDOWN, nullptr); return; }
     video(ready ? RETRO_HW_FRAME_BUFFER_VALID : nullptr, 1280, 720, 0);
 }
 void retro_reset() { if (loaded) switch_reset(); }

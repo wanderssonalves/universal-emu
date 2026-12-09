@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(RyujinxSrc)/Ryujinx.HLE/Ryujinx.HLE.csproj" />
+    <ProjectReference Include="$(RyujinxSrc)/Ryujinx.Graphics.OpenGL/Ryujinx.Graphics.OpenGL.csproj" />
+    <Compile Include="$(RyujinxSrc)/Ryujinx/Headless/HeadlessHostUiTheme.cs" />
+    <Compile Include="$(RyujinxSrc)/Ryujinx/Headless/HeadlessDynamicTextInputHandler.cs" />
+  </ItemGroup>
+</Project>

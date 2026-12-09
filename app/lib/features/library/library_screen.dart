@@ -57,6 +57,7 @@ class GameItem {
         return 'GBC';
       case 'ppsspp':
         return 'PSP';
+      case 'ue_switch':
       case 'ryujinx':
         return 'Switch';
       default:

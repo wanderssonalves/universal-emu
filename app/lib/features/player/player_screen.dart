@@ -569,7 +569,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   double get _aspectValue {
     switch (_aspect) {
       case AspectMode.original:
-        return const {'ue_wiiu', 'ue_ps3', 'ue_vita'}.contains(widget.coreId) ? 16 / 9 : 4 / 3;
+        return const {'ue_wiiu', 'ue_ps3', 'ue_vita', 'ue_switch'}.contains(widget.coreId) ? 16 / 9 : 4 / 3;
       case AspectMode.widescreen:
         return 16 / 9;
       case AspectMode.pixelPerfect:

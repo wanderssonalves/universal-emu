@@ -11,7 +11,7 @@ bool switch_attach_gl(retro_hw_get_proc_address_t f) { return f != nullptr; }
 void switch_detach_gl() { ++detaches; }
 void switch_close() { ++closes; }
 void switch_reset() {}
-bool switch_frame(uintptr_t fb, const uint16_t* pads, retro_audio_sample_batch_t audio) {
+int switch_frame(uintptr_t fb, const uint16_t* pads, retro_audio_sample_batch_t audio) {
     const int16_t pair[] = {7,-7};
     return fb == 42 && pads[0] == 256 && pads[3] == 0 && audio(pair,1) == 1;
 }

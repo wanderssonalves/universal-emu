@@ -1,0 +1,109 @@
+diff --git a/src/Ryujinx.Audio/Backends/Dummy/DummyHardwareDeviceDriver.cs b/src/Ryujinx.Audio/Backends/Dummy/DummyHardwareDeviceDriver.cs
+index 2cd15c0..76d0afc 100644
+--- a/src/Ryujinx.Audio/Backends/Dummy/DummyHardwareDeviceDriver.cs
++++ b/src/Ryujinx.Audio/Backends/Dummy/DummyHardwareDeviceDriver.cs
+@@ -12,6 +12,7 @@ namespace Ryujinx.Audio.Backends.Dummy
+         private readonly ManualResetEvent _updateRequiredEvent = new(false);
+         private readonly ManualResetEvent _pauseEvent = new(true);
+ 
++        public System.Action<byte[], int> Output { get; set; }
+         public static bool IsSupported => true;
+ 
+         public float Volume { get; set; } = 1f;
+@@ -63,12 +64,12 @@ namespace Ryujinx.Audio.Backends.Dummy
+ 
+         public bool SupportsSampleRate(uint sampleRate)
+         {
+-            return true;
++            return Output == null || sampleRate == 48000;
+         }
+ 
+         public bool SupportsSampleFormat(SampleFormat sampleFormat)
+         {
+-            return true;
++            return Output == null || sampleFormat == SampleFormat.PcmInt16;
+         }
+ 
+         public bool SupportsDirection(Direction direction)
+@@ -78,7 +79,7 @@ namespace Ryujinx.Audio.Backends.Dummy
+ 
+         public bool SupportsChannelCount(uint channelCount)
+         {
+-            return channelCount is 1 or 2 or 6;
++            return Output != null ? channelCount == 2 : channelCount is 1 or 2 or 6;
+         }
+     }
+ }
+diff --git a/src/Ryujinx.Audio/Backends/Dummy/DummyHardwareDeviceSessionOutput.cs b/src/Ryujinx.Audio/Backends/Dummy/DummyHardwareDeviceSessionOutput.cs
+index 34cf653..8a3c8bb 100644
+--- a/src/Ryujinx.Audio/Backends/Dummy/DummyHardwareDeviceSessionOutput.cs
++++ b/src/Ryujinx.Audio/Backends/Dummy/DummyHardwareDeviceSessionOutput.cs
+@@ -38,6 +38,10 @@ namespace Ryujinx.Audio.Backends.Dummy
+ 
+         public override void QueueBuffer(AudioBuffer buffer)
+         {
++            if (_manager is DummyHardwareDeviceDriver driver && buffer.Data != null)
++            {
++                driver.Output?.Invoke(buffer.Data, (int)System.Math.Min((ulong)buffer.Data.Length, buffer.DataSize));
++            }
+             Interlocked.Add(ref _playedSampleCount, GetSampleCount(buffer));
+ 
+             _manager.GetUpdateRequiredEvent().Set();
+diff --git a/src/Ryujinx.Graphics.OpenGL/OpenGLRenderer.cs b/src/Ryujinx.Graphics.OpenGL/OpenGLRenderer.cs
+index f2dea83..4f122c9 100644
+--- a/src/Ryujinx.Graphics.OpenGL/OpenGLRenderer.cs
++++ b/src/Ryujinx.Graphics.OpenGL/OpenGLRenderer.cs
+@@ -233,6 +233,8 @@ namespace Ryujinx.Graphics.OpenGL
+             return _counters.QueueReport(type, resultHandler, divisor, _pipeline.DrawCount, hostReserved);
+         }
+ 
++        public int OutputFramebuffer { get; set; }
++
+         public void Initialize(GraphicsDebugLevel glLogLevel)
+         {
+             Debugger.Initialize(glLogLevel);
+diff --git a/src/Ryujinx.Graphics.OpenGL/Window.cs b/src/Ryujinx.Graphics.OpenGL/Window.cs
+index fb3208f..eb60862 100644
+--- a/src/Ryujinx.Graphics.OpenGL/Window.cs
++++ b/src/Ryujinx.Graphics.OpenGL/Window.cs
+@@ -44,7 +44,7 @@ namespace Ryujinx.Graphics.OpenGL
+ 
+             (int oldDrawFramebufferHandle, int oldReadFramebufferHandle) = ((Pipeline)_renderer.Pipeline).GetBoundFramebuffers();
+ 
+-            CopyTextureToFrameBufferRGB(0, GetCopyFramebufferHandleLazy(), (TextureView)texture, crop, swapBuffersCallback);
++            CopyTextureToFrameBufferRGB(_renderer.OutputFramebuffer, GetCopyFramebufferHandleLazy(), (TextureView)texture, crop, swapBuffersCallback);
+ 
+             GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, oldReadFramebufferHandle);
+             GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, oldDrawFramebufferHandle);
+diff --git a/src/Ryujinx.Horizon/Horizon.cs b/src/Ryujinx.Horizon/Horizon.cs
+index a99fc3c..cd2e46c 100644
+--- a/src/Ryujinx.Horizon/Horizon.cs
++++ b/src/Ryujinx.Horizon/Horizon.cs
+@@ -160,14 +160,17 @@ namespace Ryujinx.Horizon
+             CurrentThread = thread;
+         }
+         
+-        private static void StartPreemptionThread()
++        private Thread _preemptionThread;
++
++        private void StartPreemptionThread()
+         {
+             void PreemptionThreadStart()
+             {
+                 KScheduler.PreemptionThreadLoop();
+             }
+ 
+-            new Thread(PreemptionThreadStart) { Name = "HLE.PreemptionThread" }.Start();
++            _preemptionThread = new Thread(PreemptionThreadStart) { Name = "HLE.PreemptionThread" };
++            _preemptionThread.Start();
+         }
+ 
+         public KProcess GetProcessByPid(ulong pid) => Processes.GetValueOrDefault(pid);
+@@ -375,6 +378,7 @@ namespace Ryujinx.Horizon
+             }
+             
+             Running = false;
++            _preemptionThread?.Join();
+ 
+             for (int i = 0; i < KScheduler.CpuCoresCount; i++)
+             {

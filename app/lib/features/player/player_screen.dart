@@ -127,6 +127,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       final showBezel = map['showBezel'] as bool?;
       final globalAspect = map['globalAspect'] as String?;
       final globalFilter = map['globalFilter'] as String?;
+      final playerVolume = (map['playerVolume'] as num?)?.toDouble();
 
       final bindings = map['bindings'] as Map<String, dynamic>?;
       final parsed = <LogicalKeyboardKey, int>{};
@@ -159,6 +160,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
               _ => FilterMode.crisp,
             };
           }
+          if (playerVolume != null) {
+            _volume = playerVolume.clamp(0.0, 1.0);
+            NativeBridge.instance.setVolume(_volume);
+          }
           if (parsed.isNotEmpty) {
             _customKeyMap
               ..clear()
@@ -166,6 +171,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
           }
         });
       }
+    } catch (_) {}
+  }
+
+  Future<void> _savePlayerPreferences() async {
+    try {
+      final raw = await NativeBridge.instance.loadSettingsJson();
+      final map = (raw != null && raw.isNotEmpty)
+          ? (jsonDecode(raw) as Map<String, dynamic>)
+          : <String, dynamic>{};
+      map['globalAspect'] = switch (_aspect) {
+        AspectMode.widescreen => 'widescreen',
+        AspectMode.pixelPerfect => 'pixelPerfect',
+        AspectMode.original => 'original',
+      };
+      map['globalFilter'] = switch (_filter) {
+        FilterMode.crtScanlines => 'crtScanlines',
+        FilterMode.lcdGrid => 'lcdGrid',
+        FilterMode.crisp => 'crisp',
+      };
+      map['playerVolume'] = _volume;
+      await NativeBridge.instance.saveSettingsJson(jsonEncode(map));
     } catch (_) {}
   }
 
@@ -1073,8 +1099,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                   label: Text('Pixel')),
                             ],
                             selected: {_aspect},
-                            onSelectionChanged: (s) =>
-                                setState(() => _aspect = s.first),
+                            onSelectionChanged: (s) {
+                              setState(() => _aspect = s.first);
+                              _savePlayerPreferences();
+                            },
                           ),
                           const SizedBox(height: Spacing.lg),
                           Text('Filtro Visual',
@@ -1095,8 +1123,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                   value: FilterMode.lcdGrid, label: Text('LCD')),
                             ],
                             selected: {_filter},
-                            onSelectionChanged: (s) =>
-                                setState(() => _filter = s.first),
+                            onSelectionChanged: (s) {
+                              setState(() => _filter = s.first);
+                              _savePlayerPreferences();
+                            },
                           ),
                           const SizedBox(height: Spacing.lg),
                           Text('Volume (${(_volume * 100).round()}%)',
@@ -1112,6 +1142,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               setState(() => _volume = v);
                               NativeBridge.instance.setVolume(v);
                             },
+                            onChangeEnd: (_) => _savePlayerPreferences(),
                           ),
                           Text('Velocidade',
                               style: AppTypography.title.copyWith(

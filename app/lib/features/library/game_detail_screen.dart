@@ -258,6 +258,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                   SizedBox(
                     height: 46,
                     child: FilledButton.icon(
+                      autofocus: true,
                       onPressed: () {
                         Navigator.of(context).pop();
                         widget.onPlay(_selectedDiscIndex, null);

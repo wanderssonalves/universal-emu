@@ -211,13 +211,20 @@ class _HomeShellState extends State<HomeShell> {
     if (backEdge) _navigateBack();
   }
 
-  /// Move o foco para o primeiro item navegável quando nada está focado.
+  FocusScopeNode get _activeFocusScope {
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary is FocusScopeNode) return primary;
+    return primary?.enclosingScope ?? _rootFocusScope;
+  }
+
+  /// Move o foco para o primeiro item navegável da rota ativa quando nada está focado.
   void _focusFirst() {
-    if (_rootFocusScope.hasFocus || _rootFocusScope.hasPrimaryFocus) {
-      _rootFocusScope.nextFocus();
+    final scope = _activeFocusScope;
+    if (scope.hasFocus || scope.hasPrimaryFocus) {
+      scope.nextFocus();
     } else {
-      _rootFocusScope.requestFocus();
-      _rootFocusScope.nextFocus();
+      scope.requestFocus();
+      scope.nextFocus();
     }
   }
 
@@ -315,15 +322,16 @@ class _HomeShellState extends State<HomeShell> {
 
   void _moveFocus(TraversalDirection dir) {
     final primary = FocusManager.instance.primaryFocus;
+    final scope = _activeFocusScope;
     bool moved = false;
-    if (primary != null && primary != _rootFocusScope && primary is! FocusScopeNode) {
+    if (primary != null && primary != scope && primary is! FocusScopeNode) {
       moved = primary.focusInDirection(dir);
     }
     if (!moved) {
       if (dir == TraversalDirection.left || dir == TraversalDirection.up) {
-        _rootFocusScope.previousFocus();
+        scope.previousFocus();
       } else {
-        _rootFocusScope.nextFocus();
+        scope.nextFocus();
       }
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {

@@ -390,6 +390,10 @@ fn run_core_thread(
         let retro_unserialize = sym!(b"retro_unserialize\0", RetroUnserializeFn);
         let retro_get_memory_data = sym!(b"retro_get_memory_data\0", RetroGetMemoryDataFn);
         let retro_get_memory_size = sym!(b"retro_get_memory_size\0", RetroGetMemorySizeFn);
+        let retro_set_controller_port_device: Option<RetroSetControllerPortDeviceFn> = lib
+            .get::<RetroSetControllerPortDeviceFn>(b"retro_set_controller_port_device\0")
+            .ok()
+            .map(|s| *s);
 
         let api_ver = retro_api_version();
         if api_ver != RETRO_API_VERSION {
@@ -454,6 +458,14 @@ fn run_core_thread(
         if !retro_load_game(&game_info) {
             retro_deinit();
             return Err(HostError::GameLoadFailed);
+        }
+
+        // Conecta explicitamente o controle padrão (RETRO_DEVICE_JOYPAD) nas 4 portas.
+        // Cores como PS1, N64, Wii U, PS3 e Vita exigem esta chamada para aceitar inputs.
+        if let Some(set_port_device) = retro_set_controller_port_device {
+            for port in 0..4u32 {
+                set_port_device(port, RETRO_DEVICE_JOYPAD);
+            }
         }
 
         let mut av_info = retro_system_av_info::default();

@@ -508,7 +508,7 @@ pub unsafe extern "C" fn input_state_callback(
         let Some(ctx) = borrow.as_ref() else {
             return 0;
         };
-        match device {
+        match device & 0xFF {
             RETRO_DEVICE_JOYPAD => {
                 if id == 256 {
                     // RETRO_DEVICE_ID_JOYPAD_MASK
@@ -523,6 +523,13 @@ pub unsafe extern "C" fn input_state_callback(
             5 /* RETRO_DEVICE_ANALOG */ => {
                 if index < 2 && id < 2 {
                     ctx.analog_axes[port as usize][(index as usize) * 2 + (id as usize)]
+                } else if index == 2 && id < 16 {
+                    // RETRO_DEVICE_INDEX_ANALOG_BUTTON (ex.: gatilhos analógicos L2/R2)
+                    if (ctx.input_bitmasks[port as usize] & (1 << id)) != 0 {
+                        32767
+                    } else {
+                        0
+                    }
                 } else {
                     0
                 }

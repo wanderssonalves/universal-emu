@@ -117,6 +117,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (widget.initialCanSaveState != null) {
       _canSaveState = widget.initialCanSaveState!;
     }
+    HardwareKeyboard.instance.addHandler(_onHardwareKeyEvent);
     _enterFullscreen();
     _bootEmulation();
     _loadCustomBindings();
@@ -665,50 +666,71 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  void _handleKeyEvent(KeyEvent event) {
+  bool _onHardwareKeyEvent(KeyEvent event) {
+    if (!mounted) return false;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+    return _handleKeyEvent(event);
+  }
+
+  bool _handleKeyEvent(KeyEvent event) {
     final pressed = event is KeyDownEvent || event is KeyRepeatEvent;
     final released = event is KeyUpEvent;
-    if (!pressed && !released) return;
+    if (!pressed && !released) return false;
 
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
       setState(() => _showMenu = !_showMenu);
-      return;
+      return true;
     }
 
     final customBit = _customKeyMap[key];
     if (customBit != null) {
       _setButton(customBit, pressed);
-      return;
+      return true;
     }
 
     if (widget.coreId == 'ue_wiiu' && key == LogicalKeyboardKey.f6) {
       _setButton(JoypadBits.select | (1 << 15), pressed);
+      return true;
     } else if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyW) {
       _setButton(JoypadBits.up, pressed);
+      return true;
     } else if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.keyS) {
       _setButton(JoypadBits.down, pressed);
+      return true;
     } else if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.keyA) {
       _setButton(JoypadBits.left, pressed);
+      return true;
     } else if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.keyD) {
       _setButton(JoypadBits.right, pressed);
+      return true;
     } else if (key == LogicalKeyboardKey.keyZ) {
       _setButton(JoypadBits.b, pressed);
+      return true;
     } else if (key == LogicalKeyboardKey.keyX) {
       _setButton(JoypadBits.a, pressed);
+      return true;
     } else if (key == LogicalKeyboardKey.keyC) {
       _setButton(JoypadBits.y, pressed);
+      return true;
     } else if (key == LogicalKeyboardKey.keyV) {
       _setButton(JoypadBits.x, pressed);
+      return true;
     } else if (key == LogicalKeyboardKey.keyQ) {
       _setButton(JoypadBits.l, pressed);
+      return true;
     } else if (key == LogicalKeyboardKey.keyE) {
       _setButton(JoypadBits.r, pressed);
+      return true;
     } else if (key == LogicalKeyboardKey.enter) {
       _setButton(JoypadBits.start, pressed);
+      return true;
     } else if (key == LogicalKeyboardKey.shiftRight) {
       _setButton(JoypadBits.select, pressed);
+      return true;
     }
+    return false;
   }
 
   void updateFramebuffer(Uint8List rgbaBytes, int width, int height) {
@@ -867,6 +889,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKeyEvent);
     _frameTimer?.cancel();
     _raTimer?.cancel();
     _autoSaveQuickResume();
@@ -980,10 +1003,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       ),
     );
 
-    return KeyboardListener(
+    return Focus(
       focusNode: _focusNode,
       autofocus: true,
-      onKeyEvent: _handleKeyEvent,
       child: Scaffold(
         backgroundColor: AppColors.bg,
         body: Stack(

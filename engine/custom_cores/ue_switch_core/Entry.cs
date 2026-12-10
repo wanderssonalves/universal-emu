@@ -77,7 +77,8 @@ sealed class SwitchConfig {
 
 sealed class Ui : IHostUIHandler {
     public IHostUITheme HostUITheme { get; } = new HeadlessHostUiTheme();
-    public bool DisplayInputDialog(SoftwareKeyboardUIArgs args, out string text) { text = ""; return false; }
+    public bool DisplayInputDialog(SoftwareKeyboardUIArgs args, out string text) =>
+        Entry.RequestSoftwareKeyboard(args, out text);
     public bool DisplayMessageDialog(string title, string message) => false;
     public bool DisplayMessageDialog(ControllerAppletUIArgs args) => Entry.AutoAdaptControllerForApplet(args);
     public bool DisplayCabinetDialog(out string text) { text = ""; return false; }
@@ -164,6 +165,43 @@ public static unsafe class Entry {
     static delegate* unmanaged[Cdecl]<uint, int, ushort, byte> rumbleCb;
 
     public static void Stop() => stopped = true;
+
+    /// Solicita ao frontend Flutter um diálogo de Software Keyboard (nome do jogador/Pokémon).
+    public static bool RequestSoftwareKeyboard(SoftwareKeyboardUIArgs args, out string text) {
+        text = args.InitialText ?? "";
+        if (string.IsNullOrEmpty(root) || stopped) return false;
+        try {
+            var reqPath = Path.Combine(root, "swkbd_req.json");
+            var resPath = Path.Combine(root, "swkbd_res.json");
+            try { if (File.Exists(resPath)) File.Delete(resPath); } catch {}
+            var payload = JsonSerializer.Serialize(new {
+                header = args.HeaderText ?? "Digite o texto",
+                sub = args.SubtitleText ?? "",
+                initial = args.InitialText ?? "",
+                minLen = args.StringLengthMin,
+                maxLen = args.StringLengthMax > 0 ? args.StringLengthMax : 32,
+            });
+            File.WriteAllText(reqPath, payload);
+            while (!stopped) {
+                if (File.Exists(resPath)) {
+                    Thread.Sleep(30);
+                    var raw = File.ReadAllText(resPath);
+                    try { File.Delete(reqPath); } catch {}
+                    try { File.Delete(resPath); } catch {}
+                    using var doc = JsonDocument.Parse(raw);
+                    bool ok = doc.RootElement.TryGetProperty("ok", out var okEl) && okEl.GetBoolean();
+                    if (ok && doc.RootElement.TryGetProperty("text", out var txtEl)) {
+                        text = txtEl.GetString() ?? "";
+                        return true;
+                    }
+                    return false;
+                }
+                Thread.Sleep(50);
+            }
+            try { if (File.Exists(reqPath)) File.Delete(reqPath); } catch {}
+        } catch {}
+        return false;
+    }
 
     /// Adapta automaticamente o controle quando um jogo (ex.: Pokémon Let's Go,
     /// Super Mario Party, 1-2-Switch) abre o ControllerApplet por não aceitar Pro Controller.

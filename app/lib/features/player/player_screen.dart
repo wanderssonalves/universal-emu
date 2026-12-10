@@ -83,6 +83,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _decodingFrame = false;
   bool _paused = false;
   bool _showMenu = false;
+  bool _swkbdDialogOpen = false;
+  Timer? _swkbdTimer;
   bool _switchDocked = true;
   int _switchControllerProfile = 1; // 0=Handheld, 1=Pro, 2=DualJoyCon, 3=JoyConRight, 4=JoyConLeft
   double _volume = 1.0;
@@ -132,6 +134,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
       const Duration(milliseconds: 30),
       (_) => _pollPlayerGamepad(),
     );
+    if (!kIsWeb && widget.coreId == 'ue_switch') {
+      _swkbdTimer = Timer.periodic(
+        const Duration(milliseconds: 250),
+        (_) => _pollSoftwareKeyboard(),
+      );
+    }
     _enterFullscreen();
     _bootEmulation();
     _loadCustomBindings();
@@ -906,6 +914,111 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
+  Future<void> _pollSoftwareKeyboard() async {
+    if (!mounted || _swkbdDialogOpen || kIsWeb) return;
+    final sep = Platform.pathSeparator;
+    final switchDir = '${NativeBridge.instance.biosDir}${sep}switch';
+    final reqFile = File('$switchDir${sep}swkbd_req.json');
+    if (!reqFile.existsSync()) return;
+
+    _swkbdDialogOpen = true;
+    try {
+      final map = jsonDecode(reqFile.readAsStringSync()) as Map<String, dynamic>;
+      final header = (map['header'] as String?)?.trim();
+      final sub = (map['sub'] as String?)?.trim() ?? '';
+      final initial = (map['initial'] as String?) ?? '';
+      final minLen = (map['minLen'] as num?)?.toInt() ?? 1;
+      final maxLen = (map['maxLen'] as num?)?.toInt() ?? 12;
+      final ctrl = TextEditingController(text: initial);
+
+      final result = await showDialog<String?>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) {
+          return StatefulBuilder(
+            builder: (ctx, setDlgState) {
+              final len = ctrl.text.trim().length;
+              final valid = len >= minLen && len <= maxLen;
+              return AlertDialog(
+                backgroundColor: AppColors.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: Radii.mdAll,
+                  side: const BorderSide(color: AppColors.border),
+                ),
+                title: Row(
+                  children: [
+                    const Icon(Icons.keyboard_alt_rounded, color: AppColors.accent),
+                    const SizedBox(width: Spacing.sm),
+                    const Text('Software Keyboard'),
+                  ],
+                ),
+                content: SizedBox(
+                  width: 380,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        (header != null && header.isNotEmpty)
+                            ? header
+                            : 'Digite o nome:',
+                        style: AppTypography.title.copyWith(fontSize: 14),
+                      ),
+                      if (sub.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(sub, style: AppTypography.caption.copyWith(color: AppColors.textMuted)),
+                      ],
+                      const SizedBox(height: Spacing.md),
+                      TextField(
+                        controller: ctrl,
+                        autofocus: true,
+                        maxLength: maxLen,
+                        onChanged: (_) => setDlgState(() {}),
+                        onSubmitted: (_) {
+                          if (valid) Navigator.of(ctx).pop(ctrl.text.trim());
+                        },
+                        decoration: InputDecoration(
+                          filled: true,
+                          fillColor: AppColors.bg,
+                          hintText: 'Digite aqui...',
+                          border: OutlineInputBorder(borderRadius: Radii.smAll),
+                        ),
+                      ),
+                      Text(
+                        'De $minLen a $maxLen caracteres',
+                        style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(null),
+                    child: const Text('Cancelar'),
+                  ),
+                  FilledButton(
+                    onPressed: valid ? () => Navigator.of(ctx).pop(ctrl.text.trim()) : null,
+                    child: const Text('OK'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+      ctrl.dispose();
+
+      final resFile = File('$switchDir${sep}swkbd_res.json');
+      await resFile.writeAsString(jsonEncode({
+        'ok': result != null,
+        'text': result ?? '',
+      }));
+    } catch (_) {
+    } finally {
+      _swkbdDialogOpen = false;
+    }
+  }
+
   void _pollPlayerGamepad() {
     if (!mounted) return;
     final state = NativeBridge.instance.pollUiGamepad();
@@ -968,6 +1081,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     PlayerScreen.isActive = false;
     HardwareKeyboard.instance.removeHandler(_onHardwareKeyEvent);
     _padShortcutTimer?.cancel();
+    _swkbdTimer?.cancel();
     _frameTimer?.cancel();
     _raTimer?.cancel();
     _autoSaveQuickResume();

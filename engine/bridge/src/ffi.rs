@@ -107,6 +107,53 @@ pub extern "C" fn emu_trigger_shake_or_touch(shake: i32, touch: i32) {
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn emu_list_input_devices(out_json: *mut u8, out_cap: usize) -> i32 {
+    ffi_catch(-1, || {
+        let devs = libretro_host::winmm_pad::list_connected_devices();
+        let items: Vec<serde_json::Value> = devs
+            .into_iter()
+            .map(|(port, name)| serde_json::json!({ "port": port, "name": name }))
+            .collect();
+        let json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_string());
+        write_c_message(out_json, out_cap, &json);
+        items.len() as i32
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn emu_poll_port_gamepad(port: u32) -> u32 {
+    ffi_catch(0, || {
+        let p = libretro_host::winmm_pad::poll_winmm_pad(port);
+        if p.connected {
+            0x1_0000u32 | (p.bitmask as u32)
+        } else {
+            0
+        }
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_poll_port_sticks(port: u32, out_xy: *mut f32) -> i32 {
+    ffi_catch(0, || {
+        if out_xy.is_null() {
+            return 0;
+        }
+        let p = libretro_host::winmm_pad::poll_winmm_pad(port);
+        let out = slice::from_raw_parts_mut(out_xy, 4);
+        if p.connected {
+            out[0] = p.lx;
+            out[1] = p.ly;
+            out[2] = p.rx;
+            out[3] = p.ry;
+            1
+        } else {
+            out.fill(0.0);
+            0
+        }
+    })
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn emu_save_state(path: *const c_char) {
     ffi_catch((), || {
         if let Some(p) = cstr_to_string(path) {

@@ -10,6 +10,12 @@ typedef _EmuSetSwitchModeNative = Void Function(Int32, Uint32);
 typedef _EmuSetSwitchModeDart = void Function(int, int);
 typedef _EmuTriggerShakeNative = Void Function(Int32, Int32);
 typedef _EmuTriggerShakeDart = void Function(int, int);
+typedef _EmuListInputDevicesNative = Int32 Function(Pointer<Uint8>, IntPtr);
+typedef _EmuListInputDevicesDart = int Function(Pointer<Uint8>, int);
+typedef _EmuPollPortGamepadNative = Uint32 Function(Uint32);
+typedef _EmuPollPortGamepadDart = int Function(int);
+typedef _EmuPollPortSticksNative = Int32 Function(Uint32, Pointer<Float>);
+typedef _EmuPollPortSticksDart = int Function(int, Pointer<Float>);
 
 class FrameData {
   final Uint8List rgba;
@@ -259,6 +265,9 @@ class NativeBridge {
   _EmuSwapDiscDart? _swapDisc;
   _EmuSetSwitchModeDart? _setSwitchMode;
   _EmuTriggerShakeDart? _triggerShakeOrTouch;
+  _EmuListInputDevicesDart? _listInputDevices;
+  _EmuPollPortGamepadDart? _pollPortGamepad;
+  _EmuPollPortSticksDart? _pollPortSticks;
   _EmuPathVoidDart? _saveState;
   _EmuPathVoidDart? _loadState;
   _EmuIntVoidDart? _canSaveState;
@@ -445,9 +454,18 @@ class NativeBridge {
           'emu_set_switch_mode');
       _triggerShakeOrTouch = lib.lookupFunction<_EmuTriggerShakeNative, _EmuTriggerShakeDart>(
           'emu_trigger_shake_or_touch');
+      _listInputDevices = lib.lookupFunction<_EmuListInputDevicesNative, _EmuListInputDevicesDart>(
+          'emu_list_input_devices');
+      _pollPortGamepad = lib.lookupFunction<_EmuPollPortGamepadNative, _EmuPollPortGamepadDart>(
+          'emu_poll_port_gamepad');
+      _pollPortSticks = lib.lookupFunction<_EmuPollPortSticksNative, _EmuPollPortSticksDart>(
+          'emu_poll_port_sticks');
     } catch (_) {
       _setSwitchMode = null;
       _triggerShakeOrTouch = null;
+      _listInputDevices = null;
+      _pollPortGamepad = null;
+      _pollPortSticks = null;
     }
 
     try {
@@ -719,6 +737,50 @@ class NativeBridge {
   void triggerShakeOrTouch({bool shake = true, bool touch = true}) {
     _ensureLoaded();
     _triggerShakeOrTouch?.call(shake ? 1 : 0, touch ? 1 : 0);
+  }
+
+  /// Lista somente os controles físicos realmente conectados, com porta única e nome real.
+  List<({int port, String name})> listInputDevices() {
+    _ensureLoaded();
+    final fn = _listInputDevices;
+    if (fn == null) return const [];
+    const cap = 4096;
+    final buf = calloc<Uint8>(cap);
+    try {
+      final count = fn(buf, cap);
+      if (count <= 0) return const [];
+      final raw = buf.cast<Utf8>().toDartString();
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map((m) => (
+                port: (m['port'] as num?)?.toInt() ?? 0,
+                name: (m['name'] as String?) ?? 'Controller',
+              ))
+          .toList();
+    } catch (_) {
+      return const [];
+    } finally {
+      calloc.free(buf);
+    }
+  }
+
+  /// Lê os botões SOMENTE da porta especificada (sem interferência de outros controles).
+  int pollPortGamepad(int port) {
+    _ensureLoaded();
+    final fn = _pollPortGamepad;
+    if (fn == null) return 0;
+    return fn(port);
+  }
+
+  /// Lê os analógicos SOMENTE da porta especificada.
+  (double lx, double ly, double rx, double ry) pollPortSticks(int port) {
+    _ensureLoaded();
+    final fn = _pollPortSticks;
+    final buf = _stickBuf;
+    if (fn == null || buf == null) return (0.0, 0.0, 0.0, 0.0);
+    if (fn(port, buf) == 0) return (0.0, 0.0, 0.0, 0.0);
+    return (buf[0], buf[1], buf[2], buf[3]);
   }
 
   bool canSaveState() {

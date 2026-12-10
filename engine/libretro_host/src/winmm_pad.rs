@@ -19,6 +19,31 @@ pub struct PadSnapshot {
 }
 
 static PAD_STATE: OnceLock<RwLock<[PadSnapshot; 4]>> = OnceLock::new();
+static PAD_NAMES: OnceLock<RwLock<[String; 4]>> = OnceLock::new();
+
+fn pad_names_lock() -> &'static RwLock<[String; 4]> {
+    PAD_NAMES.get_or_init(|| RwLock::new([String::new(), String::new(), String::new(), String::new()]))
+}
+
+pub fn list_connected_devices() -> Vec<(usize, String)> {
+    let ports = poll_all_ports();
+    let names = pad_names_lock()
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| [String::new(), String::new(), String::new(), String::new()]);
+    let mut out = Vec::new();
+    for i in 0..4 {
+        if ports[i].connected {
+            let label = if names[i].is_empty() {
+                format!("Controller ({})", i)
+            } else {
+                names[i].clone()
+            };
+            out.push((i, label));
+        }
+    }
+    out
+}
 
 fn ensure_poller_started() -> &'static RwLock<[PadSnapshot; 4]> {
     PAD_STATE.get_or_init(|| {
@@ -47,16 +72,16 @@ fn run_input_thread() {
     let xinput_fn = xinput::load_xinput_get_state();
     let mut gilrs = gilrs::Gilrs::new().ok();
 
-    let mut hid_owns_slot0 = false;
-
     loop {
         let mut next = [PadSnapshot::default(); 4];
+        let mut next_names = [String::new(), String::new(), String::new(), String::new()];
 
         // 1. XInput (Xbox 360 / One / Series / DS4Windows / 8BitDo X-mode)
         if let Some(get_state) = xinput_fn {
             for idx in 0..4u32 {
                 if let Some(snap) = xinput::poll_xinput(get_state, idx) {
                     next[idx as usize] = snap;
+                    next_names[idx as usize] = format!("Xbox Controller ({})", idx);
                 }
             }
         }
@@ -64,12 +89,14 @@ fn run_input_thread() {
         // 2. gilrs (em thread dedicada, sem conflito STA com Flutter)
         if let Some(ref mut g) = gilrs {
             while g.next_event().is_some() {}
-            for (idx, (_id, gp)) in g
-                .gamepads()
-                .filter(|(_, gp)| gp.is_connected())
-                .enumerate()
-                .take(4)
-            {
+            for (_id, gp) in g.gamepads().filter(|(_, gp)| gp.is_connected()) {
+                let raw_name = gp.name().trim();
+                let lower = raw_name.to_lowercase();
+                // Evita duplicar controle Xbox já lido pelo XInput
+                if lower.contains("xbox") && next.iter().any(|p| p.connected) {
+                    continue;
+                }
+                let Some(slot) = next.iter().position(|p| !p.connected) else { break };
                 use gilrs::{Axis, Button};
                 let mut m = 0u16;
                 if gp.is_pressed(Button::South) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_B; }
@@ -97,112 +124,44 @@ fn run_input_thread() {
                 if gp.is_pressed(Button::LeftTrigger2) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_L2; }
                 if gp.is_pressed(Button::RightTrigger2) { m |= 1 << RETRO_DEVICE_ID_JOYPAD_R2; }
 
-                next[idx].connected = true;
-                next[idx].bitmask |= m;
-                let lx = gp.value(Axis::LeftStickX);
-                let ly = -gp.value(Axis::LeftStickY);
-                let rx = gp.value(Axis::RightStickX);
-                let ry = -gp.value(Axis::RightStickY);
-                if lx.abs() > next[idx].lx.abs() { next[idx].lx = lx; }
-                if ly.abs() > next[idx].ly.abs() { next[idx].ly = ly; }
-                if rx.abs() > next[idx].rx.abs() { next[idx].rx = rx; }
-                if ry.abs() > next[idx].ry.abs() { next[idx].ry = ry; }
+                next[slot] = PadSnapshot {
+                    connected: true,
+                    bitmask: m,
+                    lx: gp.value(Axis::LeftStickX),
+                    ly: -gp.value(Axis::LeftStickY),
+                    rx: gp.value(Axis::RightStickX),
+                    ry: -gp.value(Axis::RightStickY),
+                };
+                next_names[slot] = if raw_name.is_empty() {
+                    format!("Controller ({})", slot)
+                } else {
+                    format!("{} ({})", raw_name, slot)
+                };
             }
         }
 
-        // 3. WinMM DirectInput/HID (PS4 DualShock 4, PS5 DualSense, Switch Pro, USB genérico)
-        //
-        //    Não sobrescreve um slot já ocupado por XInput/gilrs: se o mesmo
-        //    controle já aparece em outra porta, os dados são combinados; se for
-        //    um controle distinto, ele ocupa uma porta livre. O laço antigo
-        //    compactava tudo a partir do slot 0 e podia mascarar o controle real.
-        for joy_id in 0..16u32 {
-            let wm = winmm::poll_slot(joy_id);
-            if !wm.connected {
-                continue;
-            }
-            let same = next.iter().position(|pad| {
-                pad.connected
-                    && pad.bitmask == wm.bitmask
-                    && (pad.lx - wm.lx).abs() < 0.35
-                    && (pad.ly - wm.ly).abs() < 0.35
-                    && (pad.rx - wm.rx).abs() < 0.35
-                    && (pad.ry - wm.ry).abs() < 0.35
-            });
-            let slot = same.or_else(|| next.iter().position(|pad| !pad.connected));
-            let Some(slot) = slot else { break };
-            next[slot].connected = true;
-            next[slot].bitmask |= wm.bitmask;
-            if wm.lx.abs() > next[slot].lx.abs() { next[slot].lx = wm.lx; }
-            if wm.ly.abs() > next[slot].ly.abs() { next[slot].ly = wm.ly; }
-            if wm.rx.abs() > next[slot].rx.abs() { next[slot].rx = wm.rx; }
-            if wm.ry.abs() > next[slot].ry.abs() { next[slot].ry = wm.ry; }
-        }
-
-        // 4. HID cru (DualShock 4 via Bluetooth/USB). XInput, gilrs/WGI e WinMM
-        //    não enxergam o DS4 Bluetooth neste driver; a leitura HID direta é
-        //    o único caminho confiável.
-        //
-        //    Deduplica apenas contra pads que já refletem o mesmo controle.
-        //    Um pad "fantasma" ocioso (conectado, sem botões/eixos) não pode
-        //    suprimir o HID: quando o jogador aperta um botão, o HID fica ativo
-        //    e assume a porta — inclusive substituindo um slot ocioso se todas
-        //    as quatro portas estiverem ocupadas por dispositivos fantasmas.
+        // 3. HID cru (DualShock 4 via Bluetooth/USB) — cada DS4 ganha seu próprio slot!
+        let mut ds4_idx = 0usize;
         for hid in crate::hid_pad::poll() {
             if !hid.connected {
                 continue;
             }
-            let hid_active = hid.bitmask != 0
-                || hid.lx.abs() > 0.05
-                || hid.ly.abs() > 0.05
-                || hid.rx.abs() > 0.05
-                || hid.ry.abs() > 0.05;
-            let duplicate = next.iter().any(|pad| {
-                pad.connected
-                    && pad.bitmask == hid.bitmask
-                    && (pad.lx - hid.lx).abs() < 0.35
-                    && (pad.ly - hid.ly).abs() < 0.35
-                    && (pad.rx - hid.rx).abs() < 0.35
-                    && (pad.ry - hid.ry).abs() < 0.35
-            });
-            if duplicate {
-                continue;
-            }
-            let slot0_idle = next[0].connected
-                && next[0].bitmask == 0
-                && next[0].lx.abs() < 0.05
-                && next[0].ly.abs() < 0.05
-                && next[0].rx.abs() < 0.05
-                && next[0].ry.abs() < 0.05;
-            if hid_active && slot0_idle {
-                hid_owns_slot0 = true;
-            }
-            if next[0].connected && !slot0_idle {
-                hid_owns_slot0 = false;
-            }
+            let Some(slot) = next.iter().position(|pad| !pad.connected) else { break };
+            next[slot] = hid;
+            next_names[slot] = format!("PS4 Controller ({})", ds4_idx);
+            ds4_idx += 1;
+        }
 
-            let free = next.iter().position(|pad| !pad.connected);
-            if hid_owns_slot0 && slot0_idle {
-                if let Some(f) = free {
-                    next[f] = next[0];
+        // 4. WinMM fallback apenas se nenhum outro backend detectou controles
+        if !next.iter().any(|p| p.connected) {
+            for joy_id in 0..16u32 {
+                let wm = winmm::poll_slot(joy_id);
+                if !wm.connected {
+                    continue;
                 }
-                next[0] = hid;
-                continue;
-            }
-            let idle_slot = if hid_active {
-                next.iter().position(|pad| {
-                    pad.connected
-                        && pad.bitmask == 0
-                        && pad.lx.abs() < 0.05
-                        && pad.ly.abs() < 0.05
-                        && pad.rx.abs() < 0.05
-                        && pad.ry.abs() < 0.05
-                })
-            } else {
-                None
-            };
-            if let Some(slot) = free.or(idle_slot) {
-                next[slot] = hid;
+                let Some(slot) = next.iter().position(|pad| !pad.connected) else { break };
+                next[slot] = wm;
+                next_names[slot] = format!("USB Controller ({})", slot);
             }
         }
 
@@ -210,6 +169,9 @@ fn run_input_thread() {
             if let Ok(mut guard) = lock.write() {
                 *guard = next;
             }
+        }
+        if let Ok(mut nguard) = pad_names_lock().write() {
+            *nguard = next_names;
         }
 
         std::thread::sleep(Duration::from_millis(8));

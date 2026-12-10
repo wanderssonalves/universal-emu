@@ -28,8 +28,35 @@ class RyujinxControllerConfig extends StatefulWidget {
 class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
   String _player = 'Jogador 1';
   String _profile = 'Padrão';
-  String _inputDevice = 'Teclado / Controle XInput (0)';
+  String _inputDevice = 'Teclado';
   String _controllerType = 'Pro Controller';
+  List<({int port, String name})> _connectedDevices = const [];
+
+  int? get _selectedPort {
+    for (final d in _connectedDevices) {
+      if (d.name == _inputDevice) return d.port;
+    }
+    return null;
+  }
+
+  List<String> get _deviceOptions => <String>[
+        'Desativado',
+        'Teclado',
+        ..._connectedDevices.map((d) => d.name),
+      ];
+
+  void _refreshDevices({bool autoSelectFirst = false}) {
+    final devs = NativeBridge.instance.listInputDevices();
+    setState(() {
+      _connectedDevices = devs;
+      final options = _deviceOptions;
+      if (autoSelectFirst && devs.isNotEmpty) {
+        _inputDevice = devs.first.name;
+      } else if (!options.contains(_inputDevice)) {
+        _inputDevice = devs.isNotEmpty ? devs.first.name : 'Teclado';
+      }
+    });
+  }
 
   late Map<String, String> _map;
   String? _listeningKey;
@@ -86,10 +113,22 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
   void initState() {
     super.initState();
     _map = Map<String, String>.from(_defaults)..addAll(widget.initialBindings);
+    _refreshDevices(autoSelectFirst: true);
     _liveTimer = Timer.periodic(const Duration(milliseconds: 33), (_) {
       if (!mounted) return;
-      final mask = NativeBridge.instance.pollUiGamepad();
-      final (lx, ly, rx, ry) = NativeBridge.instance.pollUiSticks();
+      final port = _selectedPort;
+      final int mask;
+      final double lx, ly, rx, ry;
+      if (port != null) {
+        mask = NativeBridge.instance.pollPortGamepad(port);
+        (lx, ly, rx, ry) = NativeBridge.instance.pollPortSticks(port);
+      } else {
+        mask = 0;
+        lx = 0.0;
+        ly = 0.0;
+        rx = 0.0;
+        ry = 0.0;
+      }
       if (mask != _liveMask ||
           (lx - _liveLx).abs() > 0.02 ||
           (ly - _liveLy).abs() > 0.02 ||
@@ -116,13 +155,17 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
     setState(() => _listeningKey = key);
     final focusNode = FocusNode();
     Timer? padPoll;
-    final initialMask = NativeBridge.instance.pollUiGamepad() & 0xFFFF;
+    final port = _selectedPort;
+    final initialMask = port != null
+        ? (NativeBridge.instance.pollPortGamepad(port) & 0xFFFF)
+        : 0;
 
     final captured = await showDialog<String>(
       context: context,
       builder: (ctx) {
-        padPoll ??= Timer.periodic(const Duration(milliseconds: 30), (t) {
-          final cur = NativeBridge.instance.pollUiGamepad() & 0xFFFF;
+        if (port != null) {
+          padPoll ??= Timer.periodic(const Duration(milliseconds: 30), (t) {
+            final cur = NativeBridge.instance.pollPortGamepad(port) & 0xFFFF;
           final newlyPressed = cur & ~initialMask;
           if (newlyPressed != 0) {
             t.cancel();
@@ -149,7 +192,8 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
               }
             }
           }
-        });
+          });
+        }
 
         return KeyboardListener(
           focusNode: focusNode,
@@ -294,18 +338,19 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
                   ),
                   Expanded(
                     child: _dropdown(
-                      value: _inputDevice,
-                      items: const [
-                        'Teclado / Controle XInput (0)',
-                        'PS4 / DualSense Controller (0)',
-                        'Xbox Series Controller (0)',
-                        'Somente Teclado',
-                      ],
+                      value: _deviceOptions.contains(_inputDevice)
+                          ? _inputDevice
+                          : _deviceOptions.first,
+                      items: _deviceOptions,
                       onChanged: (v) => setState(() => _inputDevice = v),
                     ),
                   ),
                   const SizedBox(width: Spacing.sm),
-                  _squareIconBtn(Icons.refresh_rounded, 'Atualizar dispositivos', () {}),
+                  _squareIconBtn(
+                    Icons.refresh_rounded,
+                    'Atualizar dispositivos',
+                    () => _refreshDevices(),
+                  ),
                   const SizedBox(width: Spacing.lg),
                   SizedBox(
                     width: 64,

@@ -566,7 +566,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   void _showRaBanner(Map<String, dynamic> banner) {
     setState(() => _raBanner = banner);
-    Future<void>.delayed(const Duration(seconds: 5), () {
+    Future<void>.delayed(const Duration(milliseconds: 4500), () {
       if (mounted && identical(_raBanner, banner)) {
         setState(() => _raBanner = null);
       }
@@ -1227,88 +1227,119 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
             if (_raBanner != null)
               Positioned(
-                top: Spacing.lg,
-                right: Spacing.lg,
+                top: 22,
+                right: 22,
                 child: SafeArea(
-                  child: Container(
-                    constraints: const BoxConstraints(maxWidth: 340),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: Spacing.md,
-                      vertical: Spacing.md,
+                  child: TweenAnimationBuilder<double>(
+                    key: ValueKey(_raBanner),
+                    tween: Tween<double>(begin: 0.0, end: 1.0),
+                    duration: const Duration(milliseconds: 320),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, t, child) => Transform.translate(
+                      offset: Offset((1.0 - t) * 48, 0),
+                      child: Opacity(opacity: t.clamp(0.0, 1.0), child: child),
                     ),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: Radii.mdAll,
-                      border: Border.all(color: AppColors.accent, width: 1.5),
-                      boxShadow: Elevation.level3,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 38,
-                          height: 38,
+                    child: Builder(
+                      builder: (_) {
+                        final pts = (_raBanner!['points'] as int?) ?? 0;
+                        final xp = (_raBanner!['xp'] as int?) ?? 0;
+                        final trophyColor = pts >= 50
+                            ? const Color(0xFFFFD54F) // Ouro
+                            : (pts >= 10
+                                ? const Color(0xFFD0D7DE) // Prata
+                                : const Color(0xFFCD7F52)); // Bronze
+                        return Container(
+                          constraints: const BoxConstraints(
+                            minWidth: 310,
+                            maxWidth: 380,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
                           decoration: BoxDecoration(
-                            color: AppColors.accentSoft,
-                            borderRadius: Radii.smAll,
-                          ),
-                          child: const Icon(
-                            Icons.emoji_events,
-                            color: AppColors.accent,
-                            size: 22,
-                          ),
-                        ),
-                        const SizedBox(width: Spacing.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Row(
-                                children: [
-                                  Text(
-                                    'CONQUISTA DESBLOQUEADA!',
-                                    style: AppTypography.label.copyWith(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.accent,
-                                      letterSpacing: 0.8,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  if ((_raBanner!['xp'] as int? ?? 0) > 0)
-                                    Text(
-                                      '+${_raBanner!['xp']} XP',
-                                      style: AppTypography.mono.copyWith(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.success,
-                                      ),
-                                    ),
-                                ],
+                            color: const Color(0xFF1A1B1F).withValues(alpha: 0.93),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.12),
+                              width: 1,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x88000000),
+                                blurRadius: 20,
+                                offset: Offset(0, 8),
                               ),
-                              const SizedBox(height: Spacing.xxs),
-                              Text(
-                                (_raBanner!['title'] as String?) ?? '',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTypography.title.copyWith(
-                                  fontSize: 13.5,
-                                  color: AppColors.text,
-                                ),
-                              ),
-                              if (((_raBanner!['description'] as String?) ?? '').isNotEmpty)
-                                Text(
-                                  _raBanner!['description'] as String,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTypography.caption
-                                      .copyWith(color: AppColors.textMuted),
-                                ),
                             ],
                           ),
-                        ),
-                      ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 44,
+                                height: 44,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.07),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: trophyColor.withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: Icon(
+                                  Icons.emoji_events_rounded,
+                                  color: trophyColor,
+                                  size: 24,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Flexible(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.emoji_events_rounded,
+                                          size: 15,
+                                          color: trophyColor,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            (_raBanner!['title'] as String?) ??
+                                                'Conquista',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppTypography.title.copyWith(
+                                              fontSize: 14.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: const Color(0xFFF5F6F8),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      xp > 0
+                                          ? 'Conquista desbloqueada! • +$xp XP'
+                                          : 'Conquista desbloqueada!',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.caption.copyWith(
+                                        fontSize: 12,
+                                        color: const Color(0xFFA0A4AE),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),

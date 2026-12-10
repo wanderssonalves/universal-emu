@@ -3,6 +3,8 @@
 pub mod audio;
 pub mod callbacks;
 pub mod ffi_types;
+#[cfg(target_os = "windows")]
+pub mod hid_pad;
 pub mod hw_render;
 pub mod session;
 pub mod state_io;

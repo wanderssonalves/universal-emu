@@ -126,6 +126,34 @@ fn run_input_thread() {
             }
         }
 
+        // 4. HID cru (DualShock 4 via Bluetooth/USB). XInput, gilrs/WGI e WinMM
+        //    não enxergam o DS4 Bluetooth neste driver; a leitura HID direta é
+        //    o único caminho confiável.
+        //
+        //    Não duplica um controle já detectado por outro backend: se o
+        //    snapshot HID for equivalente a uma porta conectada (mesmos botões e
+        //    eixos próximos), ele é ignorado. Quando o controle se move, os
+        //    valores divergem e ele ganha a própria porta.
+        for hid in crate::hid_pad::poll() {
+            if !hid.connected {
+                continue;
+            }
+            let duplicate = next.iter().any(|pad| {
+                pad.connected
+                    && pad.bitmask == hid.bitmask
+                    && (pad.lx - hid.lx).abs() < 0.35
+                    && (pad.ly - hid.ly).abs() < 0.35
+                    && (pad.rx - hid.rx).abs() < 0.35
+                    && (pad.ry - hid.ry).abs() < 0.35
+            });
+            if duplicate {
+                continue;
+            }
+            if let Some(slot) = next.iter().position(|pad| !pad.connected) {
+                next[slot] = hid;
+            }
+        }
+
         if let Some(lock) = PAD_STATE.get() {
             if let Ok(mut guard) = lock.write() {
                 *guard = next;

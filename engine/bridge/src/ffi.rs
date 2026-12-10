@@ -326,11 +326,13 @@ pub unsafe extern "C" fn emu_launch_standalone(
 /// 8=A(East), 9=X(North), 10=L1(LeftTrigger), 11=R1(RightTrigger).
 #[no_mangle]
 pub extern "C" fn emu_poll_ui_gamepad() -> u32 {
-    let wm = libretro_host::winmm_pad::poll_winmm_pad(0);
-    if !wm.connected {
-        return 0;
+    // Lê a primeira porta conectada, não apenas a porta 0: o controle pode ser
+    // enumerado em qualquer slot (XInput/gilrs/WinMM/HID).
+    let ports = libretro_host::winmm_pad::poll_all_ports();
+    match ports.iter().find(|pad| pad.connected) {
+        Some(pad) => (1 << 31) | (pad.bitmask as u32),
+        None => 0,
     }
-    (1 << 31) | (wm.bitmask as u32)
 }
 
 /// Retorna a posição atual dos analógicos (`lx, ly, rx, ry` em -1.0..1.0) para visualização ao vivo.
@@ -344,12 +346,12 @@ pub unsafe extern "C" fn emu_poll_ui_sticks(
     if out_lx.is_null() || out_ly.is_null() || out_rx.is_null() || out_ry.is_null() {
         return 0;
     }
-    let wm = libretro_host::winmm_pad::poll_winmm_pad(0);
-    if wm.connected {
-        *out_lx = wm.lx;
-        *out_ly = wm.ly;
-        *out_rx = wm.rx;
-        *out_ry = wm.ry;
+    let ports = libretro_host::winmm_pad::poll_all_ports();
+    if let Some(pad) = ports.iter().find(|pad| pad.connected) {
+        *out_lx = pad.lx;
+        *out_ly = pad.ly;
+        *out_rx = pad.rx;
+        *out_ry = pad.ry;
         return 1;
     }
     *out_lx = 0.0;

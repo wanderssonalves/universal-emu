@@ -369,59 +369,84 @@ class NativeBridge {
 
     try {
       _lib = _openLibrary();
-      final lib = _lib;
-      if (lib != null) {
-        _pause = lib.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_pause');
-        _resume = lib.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_resume');
-        _reset = lib.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_reset');
-        _sendInput = lib.lookupFunction<_EmuSendInputNative, _EmuSendInputDart>('emu_send_input');
-        _setVolume = lib.lookupFunction<_EmuSetFloatNative, _EmuSetFloatDart>('emu_set_volume');
-        _setFastForward =
-            lib.lookupFunction<_EmuSetFloatNative, _EmuSetFloatDart>('emu_set_fast_forward');
-        _swapDisc = lib.lookupFunction<_EmuSwapDiscNative, _EmuSwapDiscDart>('emu_swap_disc');
-        _saveState = lib.lookupFunction<_EmuPathVoidNative, _EmuPathVoidDart>('emu_save_state');
-        _loadState = lib.lookupFunction<_EmuPathVoidNative, _EmuPathVoidDart>('emu_load_state');
-        try {
-          _canSaveState =
-              lib.lookupFunction<_EmuIntVoidNative, _EmuIntVoidDart>('emu_can_save_state');
-          _currentSessionId =
-              lib.lookupFunction<_EmuU64VoidNative, _EmuU64VoidDart>('emu_current_session_id');
-        } catch (_) {
-          _canSaveState = null;
-          _currentSessionId = null;
-        }
-        _copyFrame = lib.lookupFunction<_EmuCopyFrameNative, _EmuCopyFrameDart>('emu_copy_frame');
-        _isCoreInstalled = lib
-            .lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_is_core_installed');
-        _removeCore =
-            lib.lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_remove_core');
-        _validateBios =
-            lib.lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_validate_bios');
-        _launchStandalone = lib
-            .lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_launch_standalone');
-        _pollUiGamepad = lib
-            .lookupFunction<_EmuPollGamepadNative, _EmuPollGamepadDart>('emu_poll_ui_gamepad');
-        _pollUiSticks = lib
-            .lookupFunction<_EmuPollUiSticksNative, _EmuPollUiSticksDart>('emu_poll_ui_sticks');
-        _raSetNextSystem =
-            lib.lookupFunction<_EmuPathVoidNative, _EmuPathVoidDart>('emu_ra_set_next_system');
-        _raLogout = lib.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_ra_logout');
-        _raSetHardcore =
-            lib.lookupFunction<_EmuSetIntNative, _EmuSetIntDart>('emu_ra_set_hardcore');
-        _raUserInfo =
-            lib.lookupFunction<_EmuRaReadNative, _EmuRaReadDart>('emu_ra_user_info');
-        _raGameSummary =
-            lib.lookupFunction<_EmuRaReadNative, _EmuRaReadDart>('emu_ra_game_summary');
-        _raPollEvents =
-            lib.lookupFunction<_EmuRaReadNative, _EmuRaReadDart>('emu_ra_poll_events');
-
-        _frameBuf = calloc<Uint8>(_frameBufCap);
-        _outW = calloc<Uint32>(1);
-        _outH = calloc<Uint32>(1);
-        _stickBuf = calloc<Float>(4);
-      }
-    } catch (_) {
+    } catch (e) {
+      stderr.writeln('[bridge] falha ao abrir a biblioteca nativa: $e');
       _lib = null;
+      return;
+    }
+    final lib = _lib;
+    if (lib == null) {
+      stderr.writeln('[bridge] biblioteca nativa indisponivel (bridge.dll ausente?)');
+      return;
+    }
+
+    // Entrada/controle primeiro: um simbolo opcional ausente nas secoes de
+    // RetroAchievements/Switch nao pode desabilitar o controle silenciosamente.
+    try {
+      _pollUiGamepad = lib
+          .lookupFunction<_EmuPollGamepadNative, _EmuPollGamepadDart>('emu_poll_ui_gamepad');
+      _pollUiSticks = lib
+          .lookupFunction<_EmuPollUiSticksNative, _EmuPollUiSticksDart>('emu_poll_ui_sticks');
+    } catch (e) {
+      stderr.writeln('[bridge] simbolos de controle indisponiveis: $e');
+    }
+
+    try {
+      _pause = lib.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_pause');
+      _resume = lib.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_resume');
+      _reset = lib.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_reset');
+      _sendInput = lib.lookupFunction<_EmuSendInputNative, _EmuSendInputDart>('emu_send_input');
+      _setVolume = lib.lookupFunction<_EmuSetFloatNative, _EmuSetFloatDart>('emu_set_volume');
+      _setFastForward =
+          lib.lookupFunction<_EmuSetFloatNative, _EmuSetFloatDart>('emu_set_fast_forward');
+      _swapDisc = lib.lookupFunction<_EmuSwapDiscNative, _EmuSwapDiscDart>('emu_swap_disc');
+      _saveState = lib.lookupFunction<_EmuPathVoidNative, _EmuPathVoidDart>('emu_save_state');
+      _loadState = lib.lookupFunction<_EmuPathVoidNative, _EmuPathVoidDart>('emu_load_state');
+      _copyFrame = lib.lookupFunction<_EmuCopyFrameNative, _EmuCopyFrameDart>('emu_copy_frame');
+      _isCoreInstalled = lib
+          .lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_is_core_installed');
+      _removeCore =
+          lib.lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_remove_core');
+      _validateBios =
+          lib.lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_validate_bios');
+      _launchStandalone = lib
+          .lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_launch_standalone');
+
+      _frameBuf = calloc<Uint8>(_frameBufCap);
+      _outW = calloc<Uint32>(1);
+      _outH = calloc<Uint32>(1);
+      _stickBuf = calloc<Float>(4);
+    } catch (e) {
+      stderr.writeln('[bridge] falha ao carregar simbolos essenciais: $e');
+      _lib = null;
+      return;
+    }
+
+    // Simbolos opcionais: a ausencia de cada um nao derruba o restante.
+    try {
+      _canSaveState =
+          lib.lookupFunction<_EmuIntVoidNative, _EmuIntVoidDart>('emu_can_save_state');
+      _currentSessionId =
+          lib.lookupFunction<_EmuU64VoidNative, _EmuU64VoidDart>('emu_current_session_id');
+    } catch (_) {
+      _canSaveState = null;
+      _currentSessionId = null;
+    }
+
+    try {
+      _raSetNextSystem =
+          lib.lookupFunction<_EmuPathVoidNative, _EmuPathVoidDart>('emu_ra_set_next_system');
+      _raLogout = lib.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_ra_logout');
+      _raSetHardcore =
+          lib.lookupFunction<_EmuSetIntNative, _EmuSetIntDart>('emu_ra_set_hardcore');
+      _raUserInfo =
+          lib.lookupFunction<_EmuRaReadNative, _EmuRaReadDart>('emu_ra_user_info');
+      _raGameSummary =
+          lib.lookupFunction<_EmuRaReadNative, _EmuRaReadDart>('emu_ra_game_summary');
+      _raPollEvents =
+          lib.lookupFunction<_EmuRaReadNative, _EmuRaReadDart>('emu_ra_poll_events');
+    } catch (e) {
+      stderr.writeln('[bridge] simbolos de RetroAchievements indisponiveis: $e');
     }
   }
 

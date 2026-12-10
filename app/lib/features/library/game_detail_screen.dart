@@ -12,6 +12,9 @@ import '../../core/theme/tokens.dart';
 import 'library_screen.dart';
 
 class GameDetailScreen extends StatefulWidget {
+  static void Function(int delta)? activeCycleTab;
+  static VoidCallback? activeStartPlay;
+
   final GameItem game;
   final bool coreReady;
   final void Function(int selectedDiscIndex, int? selectedSaveSlot) onPlay;
@@ -41,15 +44,36 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
   Map<String, dynamic>? _raSummary;
   String? _raError;
 
+  final FocusNode _playFocusNode = FocusNode();
+
   @override
   void initState() {
     super.initState();
     _favorite = widget.game.favorite;
+    GameDetailScreen.activeCycleTab = (delta) {
+      if (!mounted) return;
+      setState(() => _tab = (_tab + delta + 4) % 4);
+    };
+    GameDetailScreen.activeStartPlay = () {
+      if (!mounted || !widget.coreReady) return;
+      widget.onPlay(_selectedDiscIndex, null);
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _playFocusNode.requestFocus();
+    });
     if (PlayerProfileStore.instance.raConnected &&
         widget.game.romPath != null &&
         widget.game.system.isNotEmpty) {
       _loadAchievements();
     }
+  }
+
+  @override
+  void dispose() {
+    GameDetailScreen.activeCycleTab = null;
+    GameDetailScreen.activeStartPlay = null;
+    _playFocusNode.dispose();
+    super.dispose();
   }
 
   Future<void> _loadAchievements() async {
@@ -258,6 +282,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                   SizedBox(
                     height: 46,
                     child: FilledButton.icon(
+                      focusNode: _playFocusNode,
                       autofocus: true,
                       onPressed: () {
                         Navigator.of(context).pop();
@@ -730,7 +755,7 @@ class _SquareAction extends StatelessWidget {
   }
 }
 
-class _DetailTabPill extends StatelessWidget {
+class _DetailTabPill extends StatefulWidget {
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -742,27 +767,43 @@ class _DetailTabPill extends StatelessWidget {
   });
 
   @override
+  State<_DetailTabPill> createState() => _DetailTabPillState();
+}
+
+class _DetailTabPillState extends State<_DetailTabPill> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: Radii.pillAll,
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: Motion.fast,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.surfaceAlt : Colors.transparent,
-          borderRadius: Radii.pillAll,
-          border: Border.all(
-            color: selected ? AppColors.border : Colors.transparent,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: Radii.pillAll,
+        onTap: widget.onTap,
+        onFocusChange: (f) => setState(() => _focused = f),
+        child: AnimatedContainer(
+          duration: Motion.fast,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+          decoration: BoxDecoration(
+            color: widget.selected ? AppColors.surfaceAlt : Colors.transparent,
+            borderRadius: Radii.pillAll,
+            border: Border.all(
+              color: _focused
+                  ? AppColors.accent
+                  : (widget.selected ? AppColors.border : Colors.transparent),
+              width: _focused ? 1.6 : 1.0,
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: AppTypography.mono.copyWith(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.6,
-            color: selected ? AppColors.text : AppColors.textMuted,
+          child: Text(
+            widget.label,
+            style: AppTypography.mono.copyWith(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.6,
+              color: _focused
+                  ? AppColors.accent
+                  : (widget.selected ? AppColors.text : AppColors.textMuted),
+            ),
           ),
         ),
       ),

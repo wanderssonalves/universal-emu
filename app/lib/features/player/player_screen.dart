@@ -71,9 +71,13 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> {
   final FocusNode _focusNode = FocusNode();
+  final FocusScopeNode _menuFocusScope = FocusScopeNode();
   final DateTime _sessionStartedAt = DateTime.now();
   Timer? _frameTimer;
   Timer? _raTimer;
+  Timer? _padShortcutTimer;
+  int _prevPadState = 0;
+  bool _comboHeld = false;
   ui.Image? _currentFrame;
   Map<String, dynamic>? _raBanner;
   bool _decodingFrame = false;
@@ -122,6 +126,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _canSaveState = widget.initialCanSaveState!;
     }
     HardwareKeyboard.instance.addHandler(_onHardwareKeyEvent);
+    _padShortcutTimer = Timer.periodic(
+      const Duration(milliseconds: 30),
+      (_) => _pollPlayerGamepad(),
+    );
     _enterFullscreen();
     _bootEmulation();
     _loadCustomBindings();
@@ -891,10 +899,68 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
+  void _pollPlayerGamepad() {
+    if (!mounted) return;
+    final state = NativeBridge.instance.pollUiGamepad();
+    final selectStart = ((state & (1 << 2)) != 0) && ((state & (1 << 3)) != 0);
+    final l3R3 = ((state & (1 << 14)) != 0) && ((state & (1 << 15)) != 0);
+    final comboNow = selectStart || l3R3;
+
+    if (comboNow && !_comboHeld) {
+      _comboHeld = true;
+      _prevPadState = state;
+      setState(() => _showMenu = !_showMenu);
+      if (_showMenu) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _menuFocusScope.requestFocus();
+            _menuFocusScope.nextFocus();
+          }
+        });
+      }
+      return;
+    }
+    if (!comboNow) {
+      _comboHeld = false;
+    }
+
+    if (!_showMenu) {
+      _prevPadState = state;
+      return;
+    }
+
+    bool edge(int bit) =>
+        ((state & (1 << bit)) != 0) && ((_prevPadState & (1 << bit)) == 0);
+    final up = edge(4);
+    final down = edge(5);
+    final left = edge(6);
+    final right = edge(7);
+    final confirm = edge(0);
+    final back = edge(8);
+    _prevPadState = state;
+
+    if (back) {
+      setState(() => _showMenu = false);
+      return;
+    }
+    if (confirm) {
+      final ctx = FocusManager.instance.primaryFocus?.context;
+      if (ctx != null) {
+        Actions.maybeInvoke(ctx, const ActivateIntent());
+      }
+      return;
+    }
+    if (up) _menuFocusScope.previousFocus();
+    if (down) _menuFocusScope.nextFocus();
+    if (left) _menuFocusScope.focusInDirection(TraversalDirection.left);
+    if (right) _menuFocusScope.focusInDirection(TraversalDirection.right);
+  }
+
   @override
   void dispose() {
     PlayerScreen.isActive = false;
     HardwareKeyboard.instance.removeHandler(_onHardwareKeyEvent);
+    _padShortcutTimer?.cancel();
     _frameTimer?.cancel();
     _raTimer?.cancel();
     _autoSaveQuickResume();
@@ -905,6 +971,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           .catchError((_) => false);
     }
     _focusNode.dispose();
+    _menuFocusScope.dispose();
     _currentFrame?.dispose();
     super.dispose();
   }
@@ -1162,7 +1229,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 bottom: 0,
                 right: 0,
                 width: isMobile ? MediaQuery.sizeOf(context).width * 0.84 : 340,
-                child: Material(
+                child: FocusScope(
+                  node: _menuFocusScope,
+                  autofocus: true,
+                  child: Material(
                   color: AppColors.surface.withValues(alpha: 0.97),
                   elevation: 16,
                   child: Container(
@@ -1414,6 +1484,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       ),
                     ),
                   ),
+                ),
                 ),
               ),
           ],

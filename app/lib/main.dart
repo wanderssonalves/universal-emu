@@ -11,6 +11,7 @@ import 'core/theme/console_branding.dart';
 import 'core/widgets/app_layout.dart';
 import 'features/cores/cores_screen.dart';
 import 'features/home/home_screen.dart';
+import 'features/library/game_detail_screen.dart';
 import 'features/library/library_persistence.dart';
 import 'features/library/library_screen.dart';
 import 'features/player/player_screen.dart';
@@ -189,8 +190,12 @@ class _HomeShellState extends State<HomeShell> {
 
     _prevGamepadState = state;
 
-    if (startEdge && isRootRoute) {
-      setState(() => _quickMenuOpen = !_quickMenuOpen);
+    if (startEdge) {
+      if (isRootRoute) {
+        setState(() => _quickMenuOpen = !_quickMenuOpen);
+      } else {
+        GameDetailScreen.activeStartPlay?.call();
+      }
       return;
     }
     if (selectEdge && isRootRoute) {
@@ -201,8 +206,20 @@ class _HomeShellState extends State<HomeShell> {
       });
       return;
     }
-    if (l1Edge && isRootRoute) _cycleTabs(-1);
-    if (r1Edge && isRootRoute) _cycleTabs(1);
+    if (l1Edge) {
+      if (isRootRoute) {
+        _cycleTabs(-1);
+      } else {
+        GameDetailScreen.activeCycleTab?.call(-1);
+      }
+    }
+    if (r1Edge) {
+      if (isRootRoute) {
+        _cycleTabs(1);
+      } else {
+        GameDetailScreen.activeCycleTab?.call(1);
+      }
+    }
     if (upEdge || repeatDir(4)) _moveFocus(TraversalDirection.up);
     if (downEdge || repeatDir(5)) _moveFocus(TraversalDirection.down);
     if (leftEdge || repeatDir(6)) _moveFocus(TraversalDirection.left);

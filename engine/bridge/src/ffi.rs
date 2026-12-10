@@ -326,12 +326,21 @@ pub unsafe extern "C" fn emu_launch_standalone(
 /// 8=A(East), 9=X(North), 10=L1(LeftTrigger), 11=R1(RightTrigger).
 #[no_mangle]
 pub extern "C" fn emu_poll_ui_gamepad() -> u32 {
-    // Lê a primeira porta conectada, não apenas a porta 0: o controle pode ser
-    // enumerado em qualquer slot (XInput/gilrs/WinMM/HID).
+    // Combina TODAS as portas conectadas. Um backend pode expor um controle
+    // "fantasma" ocioso em uma porta (XInput/gilrs/WinMM) enquanto o controle
+    // real aparece em outra (HID). Ler apenas a primeira porta faria a UI
+    // ignorar os botões do controle ativo.
     let ports = libretro_host::winmm_pad::poll_all_ports();
-    match ports.iter().find(|pad| pad.connected) {
-        Some(pad) => (1 << 31) | (pad.bitmask as u32),
-        None => 0,
+    let mut mask = 0u32;
+    let mut connected = false;
+    for pad in ports.iter().filter(|pad| pad.connected) {
+        connected = true;
+        mask |= pad.bitmask as u32;
+    }
+    if connected {
+        (1 << 31) | mask
+    } else {
+        0
     }
 }
 
@@ -347,7 +356,19 @@ pub unsafe extern "C" fn emu_poll_ui_sticks(
         return 0;
     }
     let ports = libretro_host::winmm_pad::poll_all_ports();
-    if let Some(pad) = ports.iter().find(|pad| pad.connected) {
+    // Escolhe a porta com maior deflexão para o preview refletir o controle
+    // que o jogador está realmente usando, mesmo que exista um pad ocioso
+    // enumerado antes dele.
+    let mut best: Option<&libretro_host::winmm_pad::PadSnapshot> = None;
+    let mut best_mag = -1.0f32;
+    for pad in ports.iter().filter(|pad| pad.connected) {
+        let mag = pad.lx.abs().max(pad.ly.abs()).max(pad.rx.abs()).max(pad.ry.abs());
+        if mag > best_mag {
+            best_mag = mag;
+            best = Some(pad);
+        }
+    }
+    if let Some(pad) = best {
         *out_lx = pad.lx;
         *out_ly = pad.ly;
         *out_rx = pad.rx;

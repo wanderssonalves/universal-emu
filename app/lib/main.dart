@@ -119,6 +119,9 @@ class _HomeShellState extends State<HomeShell> {
         }
       }
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusFirst();
+    });
   }
 
   @override
@@ -200,24 +203,107 @@ class _HomeShellState extends State<HomeShell> {
     if (downEdge || repeatDir(5)) _moveFocus(TraversalDirection.down);
     if (leftEdge || repeatDir(6)) _moveFocus(TraversalDirection.left);
     if (rightEdge || repeatDir(7)) _moveFocus(TraversalDirection.right);
-    if (confirmEdge) {
-      final primary = FocusManager.instance.primaryFocus;
-      if (primary == null || primary == _rootFocusScope) {
-        _rootFocusScope.nextFocus();
-      } else {
-        final ctx = primary.context;
-        if (ctx != null) Actions.maybeInvoke(ctx, const ActivateIntent());
-      }
+    if (confirmEdge) _activateFocused();
+    if (backEdge) _navigateBack();
+  }
+
+  /// Move o foco para o primeiro item navegável quando nada está focado.
+  void _focusFirst() {
+    if (_rootFocusScope.hasFocus || _rootFocusScope.hasPrimaryFocus) {
+      _rootFocusScope.nextFocus();
+    } else {
+      _rootFocusScope.requestFocus();
+      _rootFocusScope.nextFocus();
     }
-    if (backEdge) {
-      if (_quickMenuOpen) {
-        setState(() => _quickMenuOpen = false);
-      } else if (_section != AppSection.library) {
-        setState(() => _section = AppSection.library);
-      } else {
-        Navigator.of(context).maybePop();
-      }
+  }
+
+  void _activateFocused() {
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary == null ||
+        primary == _rootFocusScope ||
+        primary is FocusScopeNode) {
+      _focusFirst();
+      return;
     }
+    final ctx = primary.context;
+    if (ctx != null) {
+      Actions.maybeInvoke(ctx, const ActivateIntent());
+    }
+  }
+
+  void _navigateBack() {
+    if (_quickMenuOpen) {
+      setState(() => _quickMenuOpen = false);
+      return;
+    }
+    if (_section != AppSection.library) {
+      setState(() => _section = AppSection.library);
+      return;
+    }
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) navigator.maybePop();
+  }
+
+  /// Verdadeiro quando o foco está dentro de um campo de texto. Nesse caso os
+  /// atalhos de navegação não podem interceptar setas/Enter/espaço.
+  bool get _isEditingText {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return false;
+    return ctx.widget is EditableText ||
+        ctx.findAncestorStateOfType<EditableTextState>() != null;
+  }
+
+  KeyEventResult _handleRootKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (_isEditingText) return KeyEventResult.ignored;
+
+    final key = event.logicalKey;
+
+    if (key == LogicalKeyboardKey.bracketLeft) {
+      _cycleTabs(-1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.bracketRight) {
+      _cycleTabs(1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.f11) {
+      _windowChannel.invokeMethod<bool>('toggleFullscreen');
+      return KeyEventResult.handled;
+    }
+
+    TraversalDirection? direction;
+    if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.keyW) {
+      direction = TraversalDirection.up;
+    } else if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.keyS) {
+      direction = TraversalDirection.down;
+    } else if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.keyA) {
+      direction = TraversalDirection.left;
+    } else if (key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.keyD) {
+      direction = TraversalDirection.right;
+    }
+    if (direction != null) {
+      _moveFocus(direction);
+      return KeyEventResult.handled;
+    }
+
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.space) {
+      _activateFocused();
+      return KeyEventResult.handled;
+    }
+
+    if (key == LogicalKeyboardKey.escape ||
+        key == LogicalKeyboardKey.backspace) {
+      _navigateBack();
+      return KeyEventResult.handled;
+    }
+
+    return KeyEventResult.ignored;
   }
 
   void _moveFocus(TraversalDirection dir) {
@@ -581,15 +667,10 @@ class _HomeShellState extends State<HomeShell> {
       AppSection.settings => ('Alternar aba', 'Restaurar Padrão', false, false),
     };
 
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.bracketLeft): () =>
-            _cycleTabs(-1),
-        const SingleActivator(LogicalKeyboardKey.bracketRight): () =>
-            _cycleTabs(1),
-        const SingleActivator(LogicalKeyboardKey.f11): () =>
-            _windowChannel.invokeMethod<bool>('toggleFullscreen'),
-      },
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _handleRootKey,
       child: FocusScope(
         node: _rootFocusScope,
         autofocus: true,

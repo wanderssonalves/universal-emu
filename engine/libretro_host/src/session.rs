@@ -598,12 +598,31 @@ fn run_core_thread(
                 continue;
             }
 
-            // Combina input do teclado/touch com gamepads físicos (XInput + gilrs + WinMM)
+            // Combina input do teclado/touch com gamepads físicos (XInput + gilrs + WinMM + HID)
             let ports = crate::winmm_pad::poll_all_ports();
             for port in 0..4 {
                 let p = ports[port];
-                update_input_bitmask(port, keyboard_bitmasks[port] | p.bitmask);
-                update_analog_axes(port, p.lx, p.ly, p.rx, p.ry);
+                let kb = keyboard_bitmasks[port];
+                update_input_bitmask(port, kb | p.bitmask);
+
+                // Se não há movimento no analógico esquerdo físico, espelha o D-Pad do teclado
+                // para o analógico esquerdo (permite controlar jogos 3D de Switch/N64/PS1/Wii U/3DS no teclado).
+                let (mut lx, mut ly) = (p.lx, p.ly);
+                if lx.abs() < 0.05 && ly.abs() < 0.05 {
+                    if (kb & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)) != 0 {
+                        lx -= 1.0;
+                    }
+                    if (kb & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)) != 0 {
+                        lx += 1.0;
+                    }
+                    if (kb & (1 << RETRO_DEVICE_ID_JOYPAD_UP)) != 0 {
+                        ly -= 1.0;
+                    }
+                    if (kb & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)) != 0 {
+                        ly += 1.0;
+                    }
+                }
+                update_analog_axes(port, lx, ly, p.rx, p.ry);
             }
 
             retro_run();

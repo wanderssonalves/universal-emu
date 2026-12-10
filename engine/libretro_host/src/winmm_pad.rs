@@ -47,6 +47,8 @@ fn run_input_thread() {
     let xinput_fn = xinput::load_xinput_get_state();
     let mut gilrs = gilrs::Gilrs::new().ok();
 
+    let mut hid_owns_slot0 = false;
+
     loop {
         let mut next = [PadSnapshot::default(); 4];
 
@@ -109,35 +111,52 @@ fn run_input_thread() {
         }
 
         // 3. WinMM DirectInput/HID (PS4 DualShock 4, PS5 DualSense, Switch Pro, USB genérico)
-        let mut wm_port = 0usize;
+        //
+        //    Não sobrescreve um slot já ocupado por XInput/gilrs: se o mesmo
+        //    controle já aparece em outra porta, os dados são combinados; se for
+        //    um controle distinto, ele ocupa uma porta livre. O laço antigo
+        //    compactava tudo a partir do slot 0 e podia mascarar o controle real.
         for joy_id in 0..16u32 {
-            if wm_port >= 4 {
-                break;
-            }
             let wm = winmm::poll_slot(joy_id);
-            if wm.connected {
-                next[wm_port].connected = true;
-                next[wm_port].bitmask |= wm.bitmask;
-                if wm.lx.abs() > next[wm_port].lx.abs() { next[wm_port].lx = wm.lx; }
-                if wm.ly.abs() > next[wm_port].ly.abs() { next[wm_port].ly = wm.ly; }
-                if wm.rx.abs() > next[wm_port].rx.abs() { next[wm_port].rx = wm.rx; }
-                if wm.ry.abs() > next[wm_port].ry.abs() { next[wm_port].ry = wm.ry; }
-                wm_port += 1;
+            if !wm.connected {
+                continue;
             }
+            let same = next.iter().position(|pad| {
+                pad.connected
+                    && pad.bitmask == wm.bitmask
+                    && (pad.lx - wm.lx).abs() < 0.35
+                    && (pad.ly - wm.ly).abs() < 0.35
+                    && (pad.rx - wm.rx).abs() < 0.35
+                    && (pad.ry - wm.ry).abs() < 0.35
+            });
+            let slot = same.or_else(|| next.iter().position(|pad| !pad.connected));
+            let Some(slot) = slot else { break };
+            next[slot].connected = true;
+            next[slot].bitmask |= wm.bitmask;
+            if wm.lx.abs() > next[slot].lx.abs() { next[slot].lx = wm.lx; }
+            if wm.ly.abs() > next[slot].ly.abs() { next[slot].ly = wm.ly; }
+            if wm.rx.abs() > next[slot].rx.abs() { next[slot].rx = wm.rx; }
+            if wm.ry.abs() > next[slot].ry.abs() { next[slot].ry = wm.ry; }
         }
 
         // 4. HID cru (DualShock 4 via Bluetooth/USB). XInput, gilrs/WGI e WinMM
         //    não enxergam o DS4 Bluetooth neste driver; a leitura HID direta é
         //    o único caminho confiável.
         //
-        //    Não duplica um controle já detectado por outro backend: se o
-        //    snapshot HID for equivalente a uma porta conectada (mesmos botões e
-        //    eixos próximos), ele é ignorado. Quando o controle se move, os
-        //    valores divergem e ele ganha a própria porta.
+        //    Deduplica apenas contra pads que já refletem o mesmo controle.
+        //    Um pad "fantasma" ocioso (conectado, sem botões/eixos) não pode
+        //    suprimir o HID: quando o jogador aperta um botão, o HID fica ativo
+        //    e assume a porta — inclusive substituindo um slot ocioso se todas
+        //    as quatro portas estiverem ocupadas por dispositivos fantasmas.
         for hid in crate::hid_pad::poll() {
             if !hid.connected {
                 continue;
             }
+            let hid_active = hid.bitmask != 0
+                || hid.lx.abs() > 0.05
+                || hid.ly.abs() > 0.05
+                || hid.rx.abs() > 0.05
+                || hid.ry.abs() > 0.05;
             let duplicate = next.iter().any(|pad| {
                 pad.connected
                     && pad.bitmask == hid.bitmask
@@ -149,7 +168,40 @@ fn run_input_thread() {
             if duplicate {
                 continue;
             }
-            if let Some(slot) = next.iter().position(|pad| !pad.connected) {
+            let slot0_idle = next[0].connected
+                && next[0].bitmask == 0
+                && next[0].lx.abs() < 0.05
+                && next[0].ly.abs() < 0.05
+                && next[0].rx.abs() < 0.05
+                && next[0].ry.abs() < 0.05;
+            if hid_active && slot0_idle {
+                hid_owns_slot0 = true;
+            }
+            if next[0].connected && !slot0_idle {
+                hid_owns_slot0 = false;
+            }
+
+            let free = next.iter().position(|pad| !pad.connected);
+            if hid_owns_slot0 && slot0_idle {
+                if let Some(f) = free {
+                    next[f] = next[0];
+                }
+                next[0] = hid;
+                continue;
+            }
+            let idle_slot = if hid_active {
+                next.iter().position(|pad| {
+                    pad.connected
+                        && pad.bitmask == 0
+                        && pad.lx.abs() < 0.05
+                        && pad.ly.abs() < 0.05
+                        && pad.rx.abs() < 0.05
+                        && pad.ry.abs() < 0.05
+                })
+            } else {
+                None
+            };
+            if let Some(slot) = free.or(idle_slot) {
                 next[slot] = hid;
             }
         }

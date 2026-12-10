@@ -366,6 +366,9 @@ pub unsafe extern "C" fn emu_validate_bios(
 }
 
 /// Abre um emulador standalone externo (ex: RPCS3, Cemu, Ryujinx, Vita3K) passando a ROM.
+static LAST_STANDALONE: std::sync::Mutex<Option<std::process::Child>> =
+    std::sync::Mutex::new(None);
+
 #[no_mangle]
 pub unsafe extern "C" fn emu_launch_standalone(
     exe_path: *const c_char,
@@ -374,6 +377,15 @@ pub unsafe extern "C" fn emu_launch_standalone(
     let (Some(exe), Some(rom)) = (cstr_to_string(exe_path), cstr_to_string(rom_path)) else {
         return -1;
     };
+    // Encerra qualquer instância anterior travada em segundo plano para evitar lock de saves/NAND.
+    if let Ok(mut guard) = LAST_STANDALONE.lock() {
+        if let Some(mut prev) = guard.take() {
+            if prev.try_wait().ok().flatten().is_none() {
+                let _ = prev.kill();
+                let _ = prev.wait();
+            }
+        }
+    }
     let exe_lower = std::path::Path::new(&exe)
         .file_name()
         .and_then(|n| n.to_str())
@@ -424,7 +436,12 @@ pub unsafe extern "C" fn emu_launch_standalone(
         cmd.arg(&rom);
     }
     match cmd.spawn() {
-        Ok(_) => 0,
+        Ok(child) => {
+            if let Ok(mut guard) = LAST_STANDALONE.lock() {
+                *guard = Some(child);
+            }
+            0
+        }
         Err(_) => -2,
     }
 }

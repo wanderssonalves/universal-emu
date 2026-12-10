@@ -252,41 +252,6 @@ class _BigPictureHeader extends StatelessWidget {
         children: [
           _MenuButton(onTap: onToggleQuickMenu, compact: compact),
 
-          const SizedBox(width: Spacing.md),
-
-          // Seções com nomes curtos e limpos
-          _HeaderNavPill(
-            icon: Icons.home_rounded,
-            label: 'Início',
-            selected: activeSection == AppSection.home,
-            showLabel: !dense,
-            onTap: () => onSelectSection(AppSection.home),
-          ),
-          const SizedBox(width: Spacing.xs),
-          _HeaderNavPill(
-            icon: Icons.grid_view_rounded,
-            label: 'Biblioteca',
-            selected: activeSection == AppSection.library,
-            showLabel: !dense,
-            onTap: () => onSelectSection(AppSection.library),
-          ),
-          const SizedBox(width: Spacing.xs),
-          _HeaderNavPill(
-            icon: Icons.layers_rounded,
-            label: 'Motores',
-            selected: activeSection == AppSection.engines,
-            showLabel: !dense,
-            onTap: () => onSelectSection(AppSection.engines),
-          ),
-          const SizedBox(width: Spacing.xs),
-          _HeaderNavPill(
-            icon: Icons.settings_rounded,
-            label: 'Ajustes',
-            selected: activeSection == AppSection.settings,
-            showLabel: !dense,
-            onTap: () => onSelectSection(AppSection.settings),
-          ),
-
           const Spacer(),
 
           // Busca compacta + Adicionar

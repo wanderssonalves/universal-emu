@@ -654,7 +654,7 @@ class _StandaloneLoadingScreenState extends State<_StandaloneLoadingScreen> {
     }
 
     setState(() => _status = 'Carregando shaders e entrando em tela cheia...');
-    _autoDismissTimer = Timer(const Duration(seconds: 5), () {
+    _autoDismissTimer = Timer(const Duration(seconds: 9), () {
       if (mounted) Navigator.of(context).pop();
     });
   }

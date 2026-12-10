@@ -380,6 +380,12 @@ pub unsafe extern "C" fn emu_launch_standalone(
         .unwrap_or("")
         .to_lowercase();
     let mut cmd = std::process::Command::new(&exe);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: oculta completamente janelas de console (ex.: Ryujinx Console).
+        cmd.creation_flags(0x0800_0000);
+    }
     if let Some(parent) = std::path::Path::new(&exe).parent() {
         cmd.current_dir(parent);
         if exe_lower.contains("rpcs3") {

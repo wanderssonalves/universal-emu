@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -363,6 +365,49 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
+  void _autoDetectHeavyStandaloneExes() {
+    if (kIsWeb || !Platform.isWindows) return;
+    final sep = Platform.pathSeparator;
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final userProfile = Platform.environment['USERPROFILE'] ?? '';
+    final candidates = <String, List<String>>{
+      'ue_switch': [
+        '$exeDir${sep}emulators${sep}ryujinx${sep}Ryujinx.exe',
+        '$exeDir${sep}emulators${sep}eden${sep}eden.exe',
+        if (userProfile.isNotEmpty)
+          '$userProfile${sep}Downloads${sep}Pokemon_Emulacao${sep}01_Emuladores${sep}04_Switch_Ryujinx${sep}Ryujinx.exe',
+      ],
+      'ue_wiiu': [
+        '$exeDir${sep}emulators${sep}cemu${sep}Cemu.exe',
+        if (userProfile.isNotEmpty)
+          '$userProfile${sep}Downloads${sep}UniversalEmu_Emuladores${sep}Cemu${sep}Cemu_2.6${sep}Cemu.exe',
+      ],
+      'ue_vita': [
+        '$exeDir${sep}emulators${sep}vita3k${sep}Vita3K.exe',
+        if (userProfile.isNotEmpty)
+          '$userProfile${sep}Downloads${sep}UniversalEmu_Emuladores${sep}Vita3K${sep}Vita3K.exe',
+      ],
+      'ue_ps3': [
+        '$exeDir${sep}emulators${sep}rpcs3${sep}rpcs3.exe',
+        if (userProfile.isNotEmpty)
+          '$userProfile${sep}Downloads${sep}UniversalEmu_Emuladores${sep}RPCS3${sep}rpcs3.exe',
+      ],
+    };
+
+    for (final entry in candidates.entries) {
+      final existing = _standaloneExes[entry.key];
+      if (existing != null && existing.isNotEmpty && File(existing).existsSync()) {
+        continue;
+      }
+      for (final path in entry.value) {
+        if (File(path).existsSync()) {
+          _standaloneExes[entry.key] = path;
+          break;
+        }
+      }
+    }
+  }
+
   Future<void> _initData() async {
     try {
       _catalogJson = await rootBundle.loadString('assets/cores_catalog.json');
@@ -389,6 +434,8 @@ class _HomeShellState extends State<HomeShell> {
         _standaloneExes = Map<String, String>.from(standalones);
       } catch (_) {}
     }
+
+    _autoDetectHeavyStandaloneExes();
 
     final savedJson = await NativeBridge.instance.loadLibraryJson();
     final loadResult = await LibraryPersistence.loadFromJson(

@@ -374,7 +374,27 @@ pub unsafe extern "C" fn emu_launch_standalone(
     let (Some(exe), Some(rom)) = (cstr_to_string(exe_path), cstr_to_string(rom_path)) else {
         return -1;
     };
-    match std::process::Command::new(exe).arg(rom).spawn() {
+    let exe_lower = std::path::Path::new(&exe)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let mut cmd = std::process::Command::new(&exe);
+    if let Some(parent) = std::path::Path::new(&exe).parent() {
+        cmd.current_dir(parent);
+    }
+    if exe_lower.contains("ryujinx") || exe_lower.contains("eden") || exe_lower.contains("yuzu") {
+        cmd.arg("--fullscreen").arg(&rom);
+    } else if exe_lower.contains("cemu") {
+        cmd.arg("-f").arg("-g").arg(&rom);
+    } else if exe_lower.contains("rpcs3") {
+        cmd.arg("--no-gui").arg(&rom);
+    } else if exe_lower.contains("vita3k") {
+        cmd.arg("--fullscreen").arg("-r").arg(&rom);
+    } else {
+        cmd.arg(&rom);
+    }
+    match cmd.spawn() {
         Ok(_) => 0,
         Err(_) => -2,
     }

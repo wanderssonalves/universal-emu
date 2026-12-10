@@ -747,16 +747,18 @@ class _BigPictureQuickMenu extends StatelessWidget {
             width: 280,
             child: child!,
           ),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(22, 26, 22, 20),
-            decoration: const BoxDecoration(
-              color: AppColors.sidebar,
-              border: Border(
-                right: BorderSide(color: AppColors.border),
+          child: FocusScope(
+            autofocus: true,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(22, 26, 22, 20),
+              decoration: const BoxDecoration(
+                color: AppColors.sidebar,
+                border: Border(
+                  right: BorderSide(color: AppColors.border),
+                ),
+                boxShadow: Elevation.level3,
               ),
-              boxShadow: Elevation.level3,
-            ),
-            child: Column(
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const BrandLockup(
@@ -768,6 +770,7 @@ class _BigPictureQuickMenu extends StatelessWidget {
                   icon: Icons.home_rounded,
                   label: 'Início',
                   selected: activeSection == AppSection.home,
+                  autofocus: true,
                   onTap: () => onSelectSection(AppSection.home),
                 ),
                 _QuickMenuItem(
@@ -817,6 +820,8 @@ class _BigPictureQuickMenu extends StatelessWidget {
                 const SizedBox(height: Spacing.sm),
                 Row(
                   children: [
+                    _KeyCap('START'),
+                    const SizedBox(width: Spacing.xs),
                     _KeyCap('ESC'),
                     const SizedBox(width: Spacing.sm),
                     Text(
@@ -829,6 +834,7 @@ class _BigPictureQuickMenu extends StatelessWidget {
                   ],
                 ),
               ],
+            ),
             ),
           ),
         ),
@@ -843,6 +849,7 @@ class _QuickMenuItem extends StatefulWidget {
   final String? hint;
   final bool selected;
   final bool danger;
+  final bool autofocus;
   final VoidCallback onTap;
 
   const _QuickMenuItem({
@@ -851,6 +858,7 @@ class _QuickMenuItem extends StatefulWidget {
     this.hint,
     this.selected = false,
     this.danger = false,
+    this.autofocus = false,
     required this.onTap,
   });
 
@@ -860,20 +868,24 @@ class _QuickMenuItem extends StatefulWidget {
 
 class _QuickMenuItemState extends State<_QuickMenuItem> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
+    final active = _hovered || _focused;
     final color = widget.danger
         ? AppColors.danger
-        : (widget.selected ? AppColors.accent : AppColors.textMuted);
+        : (widget.selected || _focused ? AppColors.accent : AppColors.textMuted);
     return Padding(
       padding: const EdgeInsets.only(bottom: Spacing.xxs),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          autofocus: widget.autofocus,
+          borderRadius: Radii.smAll,
           onTap: widget.onTap,
+          onHover: (h) => setState(() => _hovered = h),
+          onFocusChange: (f) => setState(() => _focused = f),
           child: AnimatedContainer(
             duration: Motion.fast,
             curve: Motion.standard,
@@ -881,12 +893,15 @@ class _QuickMenuItemState extends State<_QuickMenuItem> {
             decoration: BoxDecoration(
               color: widget.selected
                   ? AppColors.accentSoft
-                  : (_hovered ? AppColors.surfaceAlt : Colors.transparent),
+                  : (active ? AppColors.surfaceAlt : Colors.transparent),
               borderRadius: Radii.smAll,
               border: Border.all(
-                color: widget.selected
-                    ? AppColors.accent.withValues(alpha: 0.35)
-                    : Colors.transparent,
+                color: _focused
+                    ? AppColors.accent
+                    : (widget.selected
+                        ? AppColors.accent.withValues(alpha: 0.35)
+                        : Colors.transparent),
+                width: _focused ? 1.5 : 1.0,
               ),
             ),
             child: Row(
@@ -909,12 +924,12 @@ class _QuickMenuItemState extends State<_QuickMenuItem> {
                     widget.label,
                     style: AppTypography.title.copyWith(
                       fontSize: 13,
-                      fontWeight: widget.selected
+                      fontWeight: widget.selected || _focused
                           ? FontWeight.w600
                           : FontWeight.w500,
-                      color: widget.selected || widget.danger
+                      color: widget.selected || widget.danger || _focused
                           ? color
-                          : (_hovered ? AppColors.text : AppColors.textMuted),
+                          : (active ? AppColors.text : AppColors.textMuted),
                     ),
                   ),
                 ),

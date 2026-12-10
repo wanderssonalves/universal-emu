@@ -71,6 +71,18 @@ bool FlutterWindow::OnCreate() {
             ToggleFullscreen();
           }
           result->Success(flutter::EncodableValue(is_fullscreen_));
+        } else if (call.method_name() == "setAlwaysOnTop") {
+          bool topmost = false;
+          if (const auto* val = std::get_if<bool>(call.arguments())) {
+            topmost = *val;
+          }
+          HWND hwnd = GetHandle();
+          if (hwnd) {
+            SetWindowPos(hwnd, topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                         0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+          }
+          result->Success(flutter::EncodableValue(topmost));
         } else {
           result->NotImplemented();
         }

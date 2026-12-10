@@ -636,6 +636,7 @@ class _StandaloneLoadingScreenState extends State<_StandaloneLoadingScreen> {
   Future<void> _boot() async {
     try {
       await _windowChannel.invokeMethod<bool>('setFullscreen', true);
+      await _windowChannel.invokeMethod<bool>('setAlwaysOnTop', true);
     } catch (_) {}
 
     await Future<void>.delayed(const Duration(milliseconds: 120));
@@ -646,6 +647,9 @@ class _StandaloneLoadingScreenState extends State<_StandaloneLoadingScreen> {
     if (!mounted) return;
 
     if (!ok) {
+      try {
+        await _windowChannel.invokeMethod<bool>('setAlwaysOnTop', false);
+      } catch (_) {}
       setState(() {
         _failed = true;
         _status = 'Não foi possível iniciar este jogo.';
@@ -654,7 +658,7 @@ class _StandaloneLoadingScreenState extends State<_StandaloneLoadingScreen> {
     }
 
     setState(() => _status = 'Carregando shaders e entrando em tela cheia...');
-    _autoDismissTimer = Timer(const Duration(seconds: 9), () {
+    _autoDismissTimer = Timer(const Duration(seconds: 12), () {
       if (mounted) Navigator.of(context).pop();
     });
   }
@@ -662,6 +666,9 @@ class _StandaloneLoadingScreenState extends State<_StandaloneLoadingScreen> {
   @override
   void dispose() {
     _autoDismissTimer?.cancel();
+    _windowChannel
+        .invokeMethod<bool>('setAlwaysOnTop', false)
+        .catchError((_) => false);
     super.dispose();
   }
 

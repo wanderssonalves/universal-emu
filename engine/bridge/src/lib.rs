@@ -3,15 +3,19 @@
 pub mod ffi;
 
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use core_manager::bios::{self, BiosSpec, BiosValidationResult, CoreFirmwareDiagnostic};
 use core_manager::CoreManager;
 use library::covers::CoverCache;
 use library::scanner::ScannedGame;
-use libretro_host::{CoreSession, EmuCommand, FrameBuffer, SessionConfig};
+use libretro_host::session::next_op_id;
+use libretro_host::{
+    CoreSession, EmuCommand, FrameBuffer, SessionConfig, StateOpResult, StateOpStatus,
+};
 
-static ACTIVE_SESSION: OnceLock<Mutex<Option<CoreSession>>> = OnceLock::new();
+static ACTIVE_SESSION: OnceLock<Mutex<Option<Arc<CoreSession>>>> = OnceLock::new();
 static NEXT_CONSOLE_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 pub fn set_next_system(system: String) {
@@ -19,15 +23,17 @@ pub fn set_next_system(system: String) {
     NEXT_CONSOLE_ID.store(cid, std::sync::atomic::Ordering::SeqCst);
 }
 
-fn session_slot() -> &'static Mutex<Option<CoreSession>> {
+fn session_slot() -> &'static Mutex<Option<Arc<CoreSession>>> {
     ACTIVE_SESSION.get_or_init(|| Mutex::new(None))
 }
 
+fn active_session() -> Option<Arc<CoreSession>> {
+    session_slot().lock().ok()?.as_ref().map(Arc::clone)
+}
+
 fn send_command(cmd: EmuCommand) {
-    if let Ok(guard) = session_slot().lock() {
-        if let Some(session) = guard.as_ref() {
-            session.send(cmd);
-        }
+    if let Some(session) = active_session() {
+        session.send(cmd);
     }
 }
 
@@ -188,16 +194,15 @@ pub fn start_emulation(
     .map_err(|e| e.to_string())?;
 
     if let Ok(mut guard) = session_slot().lock() {
-        *guard = Some(session);
+        *guard = Some(Arc::new(session));
     }
     Ok(())
 }
 
 pub fn stop_emulation() {
-    if let Ok(mut guard) = session_slot().lock() {
-        if let Some(session) = guard.take() {
-            session.stop();
-        }
+    let taken = session_slot().lock().ok().and_then(|mut g| g.take());
+    if let Some(session) = taken {
+        session.shutdown();
     }
 }
 
@@ -229,17 +234,84 @@ pub fn swap_disc(disc_index: u32) {
     send_command(EmuCommand::SwapDisc(disc_index));
 }
 
+pub fn can_save_state() -> bool {
+    active_session()
+        .map(|s| s.can_save_state())
+        .unwrap_or(false)
+}
+
+pub fn current_session_id() -> u64 {
+    active_session().map(|s| s.session_id()).unwrap_or(0)
+}
+
 pub fn save_state(path: String) {
-    send_command(EmuCommand::SaveState(PathBuf::from(path)));
+    send_command(EmuCommand::SaveState {
+        op_id: next_op_id(),
+        path: PathBuf::from(path),
+        reply: None,
+    });
 }
 
 pub fn load_state(path: String) {
-    send_command(EmuCommand::LoadState(PathBuf::from(path)));
+    send_command(EmuCommand::LoadState {
+        op_id: next_op_id(),
+        path: PathBuf::from(path),
+        reply: None,
+    });
+}
+
+pub fn save_state_confirmed(
+    path: String,
+    expected_session_id: u64,
+    timeout_ms: u32,
+) -> StateOpResult {
+    let Some(session) = active_session() else {
+        return StateOpResult::new(
+            0,
+            next_op_id(),
+            StateOpStatus::SessionClosed,
+            "Nenhuma sessão de emulação ativa.",
+        );
+    };
+    if expected_session_id != 0 && session.session_id() != expected_session_id {
+        return StateOpResult::new(
+            session.session_id(),
+            next_op_id(),
+            StateOpStatus::SessionClosed,
+            "Sessão alterada ou encerrada antes do save state.",
+        );
+    }
+    let timeout = Duration::from_millis(if timeout_ms == 0 { 5000 } else { timeout_ms as u64 });
+    session.save_state_sync(PathBuf::from(path), timeout)
+}
+
+pub fn load_state_confirmed(
+    path: String,
+    expected_session_id: u64,
+    timeout_ms: u32,
+) -> StateOpResult {
+    let Some(session) = active_session() else {
+        return StateOpResult::new(
+            0,
+            next_op_id(),
+            StateOpStatus::SessionClosed,
+            "Nenhuma sessão de emulação ativa.",
+        );
+    };
+    if expected_session_id != 0 && session.session_id() != expected_session_id {
+        return StateOpResult::new(
+            session.session_id(),
+            next_op_id(),
+            StateOpStatus::SessionClosed,
+            "Sessão alterada ou encerrada antes de carregar o save state.",
+        );
+    }
+    let timeout = Duration::from_millis(if timeout_ms == 0 { 5000 } else { timeout_ms as u64 });
+    session.load_state_sync(PathBuf::from(path), timeout)
 }
 
 pub fn latest_frame() -> Option<FrameBuffer> {
-    let guard = session_slot().lock().ok()?;
-    let session = guard.as_ref()?;
+    let session = active_session()?;
     let fb = session.framebuffer();
     let read = fb.read().ok()?;
     Some(read.clone())
@@ -330,5 +402,21 @@ mod tests {
         assert_eq!(names, vec!["game1.srm", "gba/game2.sav"]);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn save_and_load_state_without_active_session_return_session_closed() {
+        assert_eq!(current_session_id(), 0);
+        assert!(!can_save_state());
+
+        let save_res = save_state_confirmed("slot1.state".to_string(), 0, 500);
+        assert_eq!(save_res.status, StateOpStatus::SessionClosed);
+        assert_eq!(save_res.session_id, 0);
+        assert!(save_res.op_id > 0);
+
+        let load_res = load_state_confirmed("slot1.state".to_string(), 99, 500);
+        assert_eq!(load_res.status, StateOpStatus::SessionClosed);
+        assert_eq!(load_res.session_id, 0);
+        assert!(load_res.op_id > save_res.op_id);
     }
 }

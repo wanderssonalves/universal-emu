@@ -11,6 +11,7 @@ import 'core/theme/console_branding.dart';
 import 'core/widgets/app_layout.dart';
 import 'features/cores/cores_screen.dart';
 import 'features/home/home_screen.dart';
+import 'features/library/library_persistence.dart';
 import 'features/library/library_screen.dart';
 import 'features/profile/profile_screen.dart';
 import 'features/settings/settings_screen.dart';
@@ -93,8 +94,10 @@ class _HomeShellState extends State<HomeShell> {
   DateTime? _lastDirRepeat;
   int _heldDirBits = 0;
 
-  Set<String> get _allAllowedExtensions =>
-      _catalog.expand((c) => c.extensions).toSet();
+  Set<String> get _allAllowedExtensions => CatalogExtensions.derive(
+        catalogJson: _catalogJson,
+        fallbackCatalog: _catalog,
+      );
 
   static const MethodChannel _dropChannel =
       MethodChannel('universal_emu/drop');
@@ -270,66 +273,11 @@ class _HomeShellState extends State<HomeShell> {
     }
 
     final savedJson = await NativeBridge.instance.loadLibraryJson();
-    final loadedGames = <GameItem>[];
-    if (savedJson != null && savedJson.isNotEmpty) {
-      try {
-        final list = jsonDecode(savedJson) as List<dynamic>;
-        for (final item in list) {
-          loadedGames.add(GameItem.fromJson(item as Map<String, dynamic>));
-        }
-      } catch (_) {}
-    }
-
-    if (loadedGames.isEmpty) {
-      loadedGames.addAll(const [
-        GameItem(
-          id: 'sample-gba-1',
-          title: 'Aventura de Bolso',
-          system: 'Game Boy Advance',
-          coreId: 'mgba',
-          coreName: 'mGBA',
-          genre: 'RPG',
-          accent: Color(0xFF5C6BC0),
-        ),
-        GameItem(
-          id: 'sample-snes-1',
-          title: 'Herói da Espada',
-          system: 'Super Nintendo',
-          coreId: 'snes9x',
-          coreName: 'Snes9x',
-          genre: 'Aventura',
-          accent: Color(0xFF7C4DFF),
-        ),
-        GameItem(
-          id: 'sample-n64-1',
-          title: 'Reino Misterioso',
-          system: 'Nintendo 64',
-          coreId: 'mupen64plus_next',
-          coreName: 'Mupen64Plus-Next',
-          genre: '3D',
-          accent: Color(0xFF26A69A),
-        ),
-        GameItem(
-          id: 'sample-ps1-1',
-          title: 'Aventuras Galácticas',
-          system: 'PlayStation 1',
-          coreId: 'swanstation',
-          coreName: 'SwanStation',
-          genre: 'Sci-Fi',
-          discs: ['Disco 1', 'Disco 2'],
-          accent: Color(0xFF14B8A6),
-        ),
-        GameItem(
-          id: 'sample-nds-1',
-          title: 'Lendas de Cristal',
-          system: 'Nintendo DS',
-          coreId: 'melonds',
-          coreName: 'melonDS',
-          genre: 'Fantasia',
-          accent: Color(0xFFEA580C),
-        ),
-      ]);
-    }
+    final loadResult = await LibraryPersistence.loadFromJson(
+      savedJson,
+      dataRootDir: NativeBridge.instance.dataRootDir,
+    );
+    final loadedGames = loadResult.games;
 
     if (mounted) {
       setState(() {
@@ -340,6 +288,23 @@ class _HomeShellState extends State<HomeShell> {
           ..clear()
           ..addAll(loadedGames);
       });
+      if (loadResult.status == LibraryLoadStatus.corrupt) {
+        final backupInfo = loadResult.backupPath != null
+            ? ' Backup preservado em ${loadResult.backupPath}.'
+            : '';
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 8),
+              content: Text(
+                'library.json estava corrompido e não foi sobrescrito.$backupInfo',
+              ),
+            ),
+          );
+        });
+      }
       // Busca automaticamente capas que ainda estiverem faltando em jogos locais já salvos
       final missingCovers =
           loadedGames.where((g) => g.romPath != null && g.coverPath == null).toList();
@@ -580,7 +545,9 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _pickAndAddRomFiles() async {
-    final paths = await NativeBridge.instance.pickRomFiles();
+    final paths = await NativeBridge.instance.pickRomFiles(
+      allowedExtensions: _allAllowedExtensions,
+    );
     await _importPaths(paths);
   }
 

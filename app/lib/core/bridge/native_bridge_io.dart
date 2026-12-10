@@ -20,6 +20,56 @@ class FrameData {
   });
 }
 
+enum SaveStateStatus {
+  ok,
+  pending,
+  unsupported,
+  diskError,
+  incompatibleState,
+  sessionClosed,
+  coreFailed,
+  timeout;
+
+  static SaveStateStatus fromCode(int code) {
+    switch (code) {
+      case 0:
+        return SaveStateStatus.ok;
+      case 1:
+        return SaveStateStatus.pending;
+      case 2:
+        return SaveStateStatus.unsupported;
+      case 3:
+        return SaveStateStatus.diskError;
+      case 4:
+        return SaveStateStatus.incompatibleState;
+      case 5:
+        return SaveStateStatus.sessionClosed;
+      case 6:
+        return SaveStateStatus.coreFailed;
+      case 7:
+        return SaveStateStatus.timeout;
+      default:
+        return SaveStateStatus.coreFailed;
+    }
+  }
+}
+
+class SaveStateResult {
+  final SaveStateStatus status;
+  final int sessionId;
+  final int opId;
+  final String message;
+
+  const SaveStateResult({
+    required this.status,
+    required this.sessionId,
+    required this.opId,
+    required this.message,
+  });
+
+  bool get isOk => status == SaveStateStatus.ok;
+}
+
 typedef _EmuStartNative = Int32 Function(
   Pointer<Utf8> corePath,
   Pointer<Utf8> romPath,
@@ -47,6 +97,29 @@ typedef _EmuSwapDiscDart = void Function(int discIndex);
 
 typedef _EmuPathVoidNative = Void Function(Pointer<Utf8> path);
 typedef _EmuPathVoidDart = void Function(Pointer<Utf8> path);
+
+typedef _EmuIntVoidNative = Int32 Function();
+typedef _EmuIntVoidDart = int Function();
+
+typedef _EmuU64VoidNative = Uint64 Function();
+typedef _EmuU64VoidDart = int Function();
+
+typedef _EmuStateExNative = Int32 Function(
+  Pointer<Utf8> path,
+  Uint64 expectedSessionId,
+  Uint32 timeoutMs,
+  Pointer<Uint64> outOpId,
+  Pointer<Uint8> outMsg,
+  IntPtr outMsgCap,
+);
+typedef _EmuStateExDart = int Function(
+  Pointer<Utf8> path,
+  int expectedSessionId,
+  int timeoutMs,
+  Pointer<Uint64> outOpId,
+  Pointer<Uint8> outMsg,
+  int outMsgCap,
+);
 
 typedef _EmuCopyFrameNative = Uint64 Function(
   Uint64 lastFrameId,
@@ -181,6 +254,8 @@ class NativeBridge {
   _EmuSwapDiscDart? _swapDisc;
   _EmuPathVoidDart? _saveState;
   _EmuPathVoidDart? _loadState;
+  _EmuIntVoidDart? _canSaveState;
+  _EmuU64VoidDart? _currentSessionId;
   _EmuCopyFrameDart? _copyFrame;
   _EmuTwoStrIntDart? _isCoreInstalled;
   _EmuTwoStrIntDart? _removeCore;
@@ -306,6 +381,15 @@ class NativeBridge {
         _swapDisc = lib.lookupFunction<_EmuSwapDiscNative, _EmuSwapDiscDart>('emu_swap_disc');
         _saveState = lib.lookupFunction<_EmuPathVoidNative, _EmuPathVoidDart>('emu_save_state');
         _loadState = lib.lookupFunction<_EmuPathVoidNative, _EmuPathVoidDart>('emu_load_state');
+        try {
+          _canSaveState =
+              lib.lookupFunction<_EmuIntVoidNative, _EmuIntVoidDart>('emu_can_save_state');
+          _currentSessionId =
+              lib.lookupFunction<_EmuU64VoidNative, _EmuU64VoidDart>('emu_current_session_id');
+        } catch (_) {
+          _canSaveState = null;
+          _currentSessionId = null;
+        }
         _copyFrame = lib.lookupFunction<_EmuCopyFrameNative, _EmuCopyFrameDart>('emu_copy_frame');
         _isCoreInstalled = lib
             .lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>('emu_is_core_installed');
@@ -582,6 +666,16 @@ class NativeBridge {
     _swapDisc?.call(discIndex);
   }
 
+  bool canSaveState() {
+    _ensureLoaded();
+    return (_canSaveState?.call() ?? 0) == 1;
+  }
+
+  int currentSessionId() {
+    _ensureLoaded();
+    return _currentSessionId?.call() ?? 0;
+  }
+
   void saveState(String path) {
     _ensureLoaded();
     final fn = _saveState;
@@ -603,6 +697,92 @@ class NativeBridge {
       fn(ptr);
     } finally {
       calloc.free(ptr);
+    }
+  }
+
+  Future<SaveStateResult> saveStateConfirmed(
+    String path, {
+    int expectedSessionId = 0,
+    int timeoutMs = 5000,
+  }) {
+    _ensureLoaded();
+    if (_lib == null) {
+      return Future.value(const SaveStateResult(
+        status: SaveStateStatus.sessionClosed,
+        sessionId: 0,
+        opId: 0,
+        message: 'Bridge nativa indisponível.',
+      ));
+    }
+    return Isolate.run(
+      () => _stateExCall('emu_save_state_ex', path, expectedSessionId, timeoutMs),
+    );
+  }
+
+  Future<SaveStateResult> loadStateConfirmed(
+    String path, {
+    int expectedSessionId = 0,
+    int timeoutMs = 5000,
+  }) {
+    _ensureLoaded();
+    if (_lib == null) {
+      return Future.value(const SaveStateResult(
+        status: SaveStateStatus.sessionClosed,
+        sessionId: 0,
+        opId: 0,
+        message: 'Bridge nativa indisponível.',
+      ));
+    }
+    return Isolate.run(
+      () => _stateExCall('emu_load_state_ex', path, expectedSessionId, timeoutMs),
+    );
+  }
+
+  static SaveStateResult _stateExCall(
+    String symbol,
+    String path,
+    int expectedSessionId,
+    int timeoutMs,
+  ) {
+    final lib = _openLibrary();
+    if (lib == null) {
+      return const SaveStateResult(
+        status: SaveStateStatus.sessionClosed,
+        sessionId: 0,
+        opId: 0,
+        message: 'Bridge nativa indisponível.',
+      );
+    }
+    final fn = lib.lookupFunction<_EmuStateExNative, _EmuStateExDart>(symbol);
+    final sessFn =
+        lib.lookupFunction<_EmuU64VoidNative, _EmuU64VoidDart>('emu_current_session_id');
+    final pathPtr = path.toNativeUtf8();
+    final opIdPtr = calloc<Uint64>(1);
+    const msgCap = 512;
+    final msgPtr = calloc<Uint8>(msgCap);
+    try {
+      final code = fn(pathPtr, expectedSessionId, timeoutMs, opIdPtr, msgPtr, msgCap);
+      final bytes = msgPtr.asTypedList(msgCap);
+      final zeroIdx = bytes.indexOf(0);
+      final msgLen = zeroIdx < 0 ? msgCap : zeroIdx;
+      final msg = utf8.decode(bytes.sublist(0, msgLen), allowMalformed: true);
+      return SaveStateResult(
+        status: SaveStateStatus.fromCode(code),
+        sessionId: sessFn(),
+        opId: opIdPtr.value,
+        message: msg,
+      );
+    } catch (e) {
+      return SaveStateResult(
+        status: SaveStateStatus.coreFailed,
+        sessionId: 0,
+        opId: 0,
+        message: e.toString(),
+      );
+    } finally {
+      calloc.free(pathPtr);
+      calloc.free(opIdPtr);
+      calloc.free(msgPtr);
     }
   }
 
@@ -635,16 +815,24 @@ class NativeBridge {
     return FrameData(rgba: copy, width: w, height: h, frameId: newId);
   }
 
-  Future<List<String>> pickRomFiles() async {
+  Future<List<String>> pickRomFiles({Set<String>? allowedExtensions}) async {
     if (!Platform.isWindows) return const <String>[];
-    const script = r'''
+    final extPatterns = (allowedExtensions != null && allowedExtensions.isNotEmpty)
+        ? allowedExtensions
+            .map((e) => e.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), ''))
+            .where((e) => e.isNotEmpty)
+            .map((e) => '*.$e')
+            .toSet()
+            .join(';')
+        : '*.gba;*.gb;*.gbc;*.nes;*.sfc;*.smc;*.n64;*.z64;*.v64;*.nds;*.3ds;*.md;*.gen;*.sms;*.gg;*.chd;*.cue;*.iso;*.cso;*.pbp;*.a26;*.a78;*.pce;*.ws;*.wsc;*.ngp;*.ngc;*.nsp;*.xci;*.nca;*.nro;*.wua;*.wux;*.wud;*.rpx;*.pkg;*.sfo;*.sfb;*.self;*.elf;*.bin;*.vpk;*.zip;*.7z';
+    final script = '''
 Add-Type -AssemblyName System.Windows.Forms
-$dlg = New-Object System.Windows.Forms.OpenFileDialog
-$dlg.Title = "Selecionar Jogos (ROMs) - Universal Emu"
-$dlg.Multiselect = $true
-$dlg.Filter = "Todos os Jogos (*.gba;*.gb;*.gbc;*.nes;*.sfc;*.smc;*.n64;*.z64;*.v64;*.nds;*.3ds;*.md;*.gen;*.sms;*.gg;*.chd;*.cue;*.iso;*.cso;*.pbp;*.a26;*.a78;*.pce;*.ws;*.wsc;*.ngp;*.ngc;*.nsp;*.xci;*.wua;*.wux;*.wud;*.rpx;*.pkg;*.sfo;*.sfb;*.self;*.elf;*.bin;*.vpk;*.zip;*.7z)|*.gba;*.gb;*.gbc;*.nes;*.sfc;*.smc;*.n64;*.z64;*.v64;*.nds;*.3ds;*.md;*.gen;*.sms;*.gg;*.chd;*.cue;*.iso;*.cso;*.pbp;*.a26;*.a78;*.pce;*.ws;*.wsc;*.ngp;*.ngc;*.nsp;*.xci;*.wua;*.wux;*.wud;*.rpx;*.pkg;*.sfo;*.sfb;*.self;*.elf;*.bin;*.vpk;*.zip;*.7z|Todos os Arquivos (*.*)|*.*"
-if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-  $dlg.FileNames | ForEach-Object { Write-Output $_ }
+\$dlg = New-Object System.Windows.Forms.OpenFileDialog
+\$dlg.Title = "Selecionar Jogos (ROMs) - Universal Emu"
+\$dlg.Multiselect = \$true
+\$dlg.Filter = "Todos os Jogos ($extPatterns)|$extPatterns|Todos os Arquivos (*.*)|*.*"
+if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+  \$dlg.FileNames | ForEach-Object { Write-Output \$_ }
 }
 ''';
     try {

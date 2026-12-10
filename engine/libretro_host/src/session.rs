@@ -1,16 +1,13 @@
 //! Sessão de emulação em thread dedicada (60 FPS) com comandos lock-free e Save States.
 
 use std::ffi::CString;
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{unbounded, Sender};
-use flate2::read::GzDecoder;
-use flate2::write::GzEncoder;
-use flate2::Compression;
+use crossbeam_channel::{bounded, unbounded, Sender};
 use libloading::Library;
 use thiserror::Error;
 
@@ -23,7 +20,15 @@ use crate::callbacks::{
     video_refresh_callback, CallbackContext,
 };
 use crate::ffi_types::*;
+use crate::state_io::{read_state_validated, write_state_atomic, StateOpResult, StateOpStatus};
 use crate::video::{FrameBuffer, PixelFormat};
+
+static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
+static NEXT_OP_ID: AtomicU64 = AtomicU64::new(1);
+
+pub fn next_op_id() -> u64 {
+    NEXT_OP_ID.fetch_add(1, Ordering::SeqCst)
+}
 
 #[derive(Debug, Error)]
 pub enum HostError {
@@ -52,8 +57,16 @@ pub enum EmuCommand {
     SetFastForward(f32),
     SetVolume(f32),
     SwapDisc(u32),
-    SaveState(PathBuf),
-    LoadState(PathBuf),
+    SaveState {
+        op_id: u64,
+        path: PathBuf,
+        reply: Option<Sender<StateOpResult>>,
+    },
+    LoadState {
+        op_id: u64,
+        path: PathBuf,
+        reply: Option<Sender<StateOpResult>>,
+    },
     Stop,
 }
 
@@ -67,9 +80,12 @@ pub struct SessionConfig {
 }
 
 pub struct CoreSession {
+    session_id: u64,
     cmd_tx: Sender<EmuCommand>,
     framebuffer: Arc<RwLock<FrameBuffer>>,
-    worker: Option<JoinHandle<()>>,
+    can_save_state: Arc<AtomicBool>,
+    pending_save_ops: Arc<AtomicUsize>,
+    worker: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl CoreSession {
@@ -81,15 +97,28 @@ impl CoreSession {
             return Err(HostError::RomNotFound(config.rom_path));
         }
 
+        let session_id = NEXT_SESSION_ID.fetch_add(1, Ordering::SeqCst);
         let (cmd_tx, cmd_rx) = unbounded::<EmuCommand>();
-        let (init_tx, init_rx) = crossbeam_channel::bounded::<Result<(), HostError>>(1);
+        let (init_tx, init_rx) = bounded::<Result<(), HostError>>(1);
         let framebuffer = Arc::new(RwLock::new(FrameBuffer::default()));
         let fb_clone = Arc::clone(&framebuffer);
+        let can_save_state = Arc::new(AtomicBool::new(false));
+        let can_save_clone = Arc::clone(&can_save_state);
+        let pending_save_ops = Arc::new(AtomicUsize::new(0));
+        let pending_clone = Arc::clone(&pending_save_ops);
 
         let worker = thread::Builder::new()
             .name("universal-emu-core".to_string())
             .spawn(move || {
-                let res = run_core_thread(config, fb_clone, cmd_rx, init_tx.clone());
+                let res = run_core_thread(
+                    session_id,
+                    config,
+                    fb_clone,
+                    can_save_clone,
+                    pending_clone,
+                    cmd_rx,
+                    init_tx.clone(),
+                );
                 if let Err(err) = res {
                     let _ = init_tx.send(Err(err));
                 }
@@ -99,9 +128,12 @@ impl CoreSession {
 
         match init_rx.recv() {
             Ok(Ok(())) => Ok(Self {
+                session_id,
                 cmd_tx,
                 framebuffer,
-                worker: Some(worker),
+                can_save_state,
+                pending_save_ops,
+                worker: Mutex::new(Some(worker)),
             }),
             Ok(Err(e)) => {
                 let _ = worker.join();
@@ -114,28 +146,135 @@ impl CoreSession {
         }
     }
 
+    pub fn session_id(&self) -> u64 {
+        self.session_id
+    }
+
+    pub fn can_save_state(&self) -> bool {
+        self.can_save_state.load(Ordering::SeqCst)
+    }
+
     pub fn send(&self, cmd: EmuCommand) {
-        let _ = self.cmd_tx.send(cmd);
+        if matches!(cmd, EmuCommand::SaveState { .. }) {
+            self.pending_save_ops.fetch_add(1, Ordering::SeqCst);
+        }
+        if self.cmd_tx.send(cmd).is_err() {
+            // Se o canal fechou, evita travar o contador de pending_save_ops
+            let _ = self.pending_save_ops.try_update(
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+                |v| Some(v.saturating_sub(1)),
+            );
+        }
+    }
+
+    pub fn save_state_sync(&self, path: PathBuf, timeout: Duration) -> StateOpResult {
+        let op_id = next_op_id();
+        let (reply_tx, reply_rx) = bounded::<StateOpResult>(1);
+        self.pending_save_ops.fetch_add(1, Ordering::SeqCst);
+        if self
+            .cmd_tx
+            .send(EmuCommand::SaveState {
+                op_id,
+                path,
+                reply: Some(reply_tx),
+            })
+            .is_err()
+        {
+            let _ = self.pending_save_ops.try_update(
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+                |v| Some(v.saturating_sub(1)),
+            );
+            return StateOpResult::new(
+                self.session_id,
+                op_id,
+                StateOpStatus::SessionClosed,
+                "Sessão de emulação já encerrada.",
+            );
+        }
+        match reply_rx.recv_timeout(timeout) {
+            Ok(res) => res,
+            Err(crossbeam_channel::RecvTimeoutError::Timeout) => StateOpResult::new(
+                self.session_id,
+                op_id,
+                StateOpStatus::Timeout,
+                "Tempo esgotado aguardando confirmação do save state.",
+            ),
+            Err(crossbeam_channel::RecvTimeoutError::Disconnected) => StateOpResult::new(
+                self.session_id,
+                op_id,
+                StateOpStatus::SessionClosed,
+                "Sessão encerrada antes de concluir o save state.",
+            ),
+        }
+    }
+
+    pub fn load_state_sync(&self, path: PathBuf, timeout: Duration) -> StateOpResult {
+        let op_id = next_op_id();
+        let (reply_tx, reply_rx) = bounded::<StateOpResult>(1);
+        if self
+            .cmd_tx
+            .send(EmuCommand::LoadState {
+                op_id,
+                path,
+                reply: Some(reply_tx),
+            })
+            .is_err()
+        {
+            return StateOpResult::new(
+                self.session_id,
+                op_id,
+                StateOpStatus::SessionClosed,
+                "Sessão de emulação já encerrada.",
+            );
+        }
+        match reply_rx.recv_timeout(timeout) {
+            Ok(res) => res,
+            Err(crossbeam_channel::RecvTimeoutError::Timeout) => StateOpResult::new(
+                self.session_id,
+                op_id,
+                StateOpStatus::Timeout,
+                "Tempo esgotado aguardando carregamento do save state.",
+            ),
+            Err(crossbeam_channel::RecvTimeoutError::Disconnected) => StateOpResult::new(
+                self.session_id,
+                op_id,
+                StateOpStatus::SessionClosed,
+                "Sessão encerrada antes de concluir o carregamento do save state.",
+            ),
+        }
     }
 
     pub fn framebuffer(&self) -> Arc<RwLock<FrameBuffer>> {
         Arc::clone(&self.framebuffer)
     }
 
-    pub fn stop(mut self) {
-        let _ = self.cmd_tx.send(EmuCommand::Stop);
-        if let Some(handle) = self.worker.take() {
-            let _ = handle.join();
+    fn wait_pending_saves(&self, max_wait: Duration) {
+        let deadline = Instant::now() + max_wait;
+        while self.pending_save_ops.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    pub fn shutdown(&self) {
+        self.wait_pending_saves(Duration::from_secs(5));
+        let _ = self.cmd_tx.send(EmuCommand::Stop);
+        if let Ok(mut guard) = self.worker.lock() {
+            if let Some(handle) = guard.take() {
+                let _ = handle.join();
+            }
+        }
+    }
+
+    pub fn stop(self) {
+        self.shutdown();
     }
 }
 
 impl Drop for CoreSession {
     fn drop(&mut self) {
-        let _ = self.cmd_tx.send(EmuCommand::Stop);
-        if let Some(handle) = self.worker.take() {
-            let _ = handle.join();
-        }
+        self.shutdown();
     }
 }
 
@@ -147,9 +286,75 @@ fn sram_path_for(save_dir: &Path, rom_path: &Path) -> PathBuf {
     save_dir.join(format!("{stem}.srm"))
 }
 
+fn execute_save_state<FSz, FSer>(
+    session_id: u64,
+    op_id: u64,
+    path: &Path,
+    serialize_size: FSz,
+    serialize: FSer,
+) -> StateOpResult
+where
+    FSz: FnOnce() -> usize,
+    FSer: FnOnce(&mut [u8]) -> bool,
+{
+    let size = serialize_size();
+    if size == 0 {
+        return StateOpResult::new(
+            session_id,
+            op_id,
+            StateOpStatus::Unsupported,
+            "Este core não suporta Save States.",
+        );
+    }
+
+    let mut buf = vec![0u8; size];
+    if !serialize(&mut buf) {
+        return StateOpResult::new(
+            session_id,
+            op_id,
+            StateOpStatus::CoreFailed,
+            "O core falhou ao serializar o estado atual.",
+        );
+    }
+
+    match write_state_atomic(path, &buf, op_id) {
+        Ok(()) => StateOpResult::new(session_id, op_id, StateOpStatus::Ok, "Save state salvo."),
+        Err(err) => StateOpResult::new(session_id, op_id, err.status(), err.message()),
+    }
+}
+
+fn execute_load_state<FUnset>(
+    session_id: u64,
+    op_id: u64,
+    path: &Path,
+    unserialize: FUnset,
+) -> StateOpResult
+where
+    FUnset: FnOnce(&[u8]) -> bool,
+{
+    let state_bytes = match read_state_validated(path) {
+        Ok(bytes) => bytes,
+        Err(err) => return StateOpResult::new(session_id, op_id, err.status(), err.message()),
+    };
+
+    if !unserialize(&state_bytes) {
+        return StateOpResult::new(
+            session_id,
+            op_id,
+            StateOpStatus::IncompatibleState,
+            "O core recusou carregar este save state (incompatível ou corrompido).",
+        );
+    }
+
+    StateOpResult::new(session_id, op_id, StateOpStatus::Ok, "Save state carregado.")
+}
+
 fn run_core_thread(
+    session_id: u64,
     config: SessionConfig,
     framebuffer: Arc<RwLock<FrameBuffer>>,
+    can_save_state: Arc<AtomicBool>,
+    pending_save_ops: Arc<AtomicUsize>,
     cmd_rx: crossbeam_channel::Receiver<EmuCommand>,
     init_tx: Sender<Result<(), HostError>>,
 ) -> Result<(), HostError> {
@@ -279,6 +484,10 @@ fn run_core_thread(
             &config.rom_path,
         );
 
+        // Consulta suporte a Save States após carregar a ROM
+        let supports_states = retro_serialize_size() > 0;
+        can_save_state.store(supports_states, Ordering::SeqCst);
+
         let _ = init_tx.send(Ok(()));
 
         // 3. Loop principal de 60 FPS (com suporte automático a controles físicos USB/Bluetooth via thread dedicada)
@@ -312,36 +521,33 @@ fn run_core_thread(
                     EmuCommand::SwapDisc(index) => {
                         let _ = swap_disc(index);
                     }
-                    EmuCommand::SaveState(path) => {
-                        let size = retro_serialize_size();
-                        if size > 0 {
-                            let mut buf = vec![0u8; size];
-                            if retro_serialize(buf.as_mut_ptr() as *mut _, size) {
-                                let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
-                                if encoder.write_all(&buf).is_ok() {
-                                    if let Ok(compressed) = encoder.finish() {
-                                        let _ = std::fs::write(path, compressed);
-                                    }
-                                }
-                            }
+                    EmuCommand::SaveState { op_id, path, reply } => {
+                        let res = execute_save_state(
+                            session_id,
+                            op_id,
+                            &path,
+                            || retro_serialize_size(),
+                            |buf| retro_serialize(buf.as_mut_ptr() as *mut _, buf.len()),
+                        );
+                        can_save_state.store(
+                            res.status != StateOpStatus::Unsupported,
+                            Ordering::SeqCst,
+                        );
+                        let _ = pending_save_ops.try_update(
+                            Ordering::SeqCst,
+                            Ordering::SeqCst,
+                            |v| Some(v.saturating_sub(1)),
+                        );
+                        if let Some(tx) = reply {
+                            let _ = tx.send(res);
                         }
                     }
-                    EmuCommand::LoadState(path) => {
-                        if let Ok(raw) = std::fs::read(path) {
-                            let state_bytes = if raw.len() >= 2 && raw[0] == 0x1f && raw[1] == 0x8b
-                            {
-                                let mut decoder = GzDecoder::new(raw.as_slice());
-                                let mut decompressed = Vec::new();
-                                if decoder.read_to_end(&mut decompressed).is_ok() {
-                                    decompressed
-                                } else {
-                                    continue;
-                                }
-                            } else {
-                                raw
-                            };
-                            let _ =
-                                retro_unserialize(state_bytes.as_ptr() as *const _, state_bytes.len());
+                    EmuCommand::LoadState { op_id, path, reply } => {
+                        let res = execute_load_state(session_id, op_id, &path, |bytes| {
+                            retro_unserialize(bytes.as_ptr() as *const _, bytes.len())
+                        });
+                        if let Some(tx) = reply {
+                            let _ = tx.send(res);
                         }
                     }
                     EmuCommand::Stop => running = false,
@@ -349,6 +555,40 @@ fn run_core_thread(
             }
 
             if !running {
+                // Drena quaisquer SaveStates pendentes na fila antes de encerrar;
+                // LoadStates pendentes recebem SessionClosed.
+                while let Ok(cmd) = cmd_rx.try_recv() {
+                    match cmd {
+                        EmuCommand::SaveState { op_id, path, reply } => {
+                            let res = execute_save_state(
+                                session_id,
+                                op_id,
+                                &path,
+                                || retro_serialize_size(),
+                                |buf| retro_serialize(buf.as_mut_ptr() as *mut _, buf.len()),
+                            );
+                            let _ = pending_save_ops.try_update(
+                                Ordering::SeqCst,
+                                Ordering::SeqCst,
+                                |v| Some(v.saturating_sub(1)),
+                            );
+                            if let Some(tx) = reply {
+                                let _ = tx.send(res);
+                            }
+                        }
+                        EmuCommand::LoadState { op_id, reply, .. } => {
+                            if let Some(tx) = reply {
+                                let _ = tx.send(StateOpResult::new(
+                                    session_id,
+                                    op_id,
+                                    StateOpStatus::SessionClosed,
+                                    "Sessão encerrada antes de carregar o save state.",
+                                ));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 break;
             }
 
@@ -503,5 +743,68 @@ unsafe fn init_ra_for_session(
                 log::warn!("[retroachievements] Falha ao carregar jogo: {}", err);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn test_temp_dir(name: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("ue_sess_{name}_{nanos}"))
+    }
+
+    #[test]
+    fn save_state_unsupported_core_returns_unsupported() {
+        let dir = test_temp_dir("unsupported");
+        let path = dir.join("slot1.state");
+        let res = execute_save_state(42, 7, &path, || 0, |_| unreachable!());
+        assert_eq!(res.session_id, 42);
+        assert_eq!(res.op_id, 7);
+        assert_eq!(res.status, StateOpStatus::Unsupported);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn save_state_core_failure_returns_core_failed() {
+        let dir = test_temp_dir("core_fail");
+        let path = dir.join("slot1.state");
+        let res = execute_save_state(10, 11, &path, || 128, |_| false);
+        assert_eq!(res.status, StateOpStatus::CoreFailed);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn save_and_load_state_roundtrip_and_incompatible_rejection() {
+        let dir = test_temp_dir("roundtrip");
+        let path = dir.join("slot1.state");
+        let payload = b"emulator-state-bytes-v1";
+
+        let save_res = execute_save_state(5, 100, &path, || payload.len(), |buf| {
+            buf.copy_from_slice(payload);
+            true
+        });
+        assert_eq!(save_res.status, StateOpStatus::Ok);
+        assert_eq!(save_res.session_id, 5);
+        assert_eq!(save_res.op_id, 100);
+
+        let mut loaded = Vec::new();
+        let load_ok = execute_load_state(5, 101, &path, |bytes| {
+            loaded.extend_from_slice(bytes);
+            true
+        });
+        assert_eq!(load_ok.status, StateOpStatus::Ok);
+        assert_eq!(loaded, payload);
+
+        let load_reject = execute_load_state(5, 102, &path, |_| false);
+        assert_eq!(load_reject.status, StateOpStatus::IncompatibleState);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

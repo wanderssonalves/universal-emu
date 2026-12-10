@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/bridge/native_bridge.dart';
 import '../../../core/profile/player_profile.dart';
@@ -10,6 +11,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/status_badge.dart';
+import 'diagnostic_exporter.dart';
 import 'widgets/ryujinx_controller_config.dart';
 
 enum BiosValidationStatus { valid, missing, invalid }
@@ -2086,12 +2088,157 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       _backingUpSaves ? 'Gerando .zip...' : 'Backup de Saves (.zip)',
                     ),
                   ),
+                  OutlinedButton.icon(
+                    onPressed: _openDiagnosticExportDialog,
+                    icon: const Icon(Icons.bug_report_outlined, size: 16),
+                    label: const Text('Exportar diagnóstico'),
+                  ),
                 ],
               ),
             ],
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _openDiagnosticExportDialog() async {
+    final report = DiagnosticExporter.buildSanitizedReport(
+      bridgeAvailable: NativeBridge.instance.isAvailable,
+      logLevel: _logLevel,
+      globalAspect: _globalAspect,
+      globalFilter: _globalFilter,
+      autoSaveLoad: _autoSaveLoad,
+      vsyncEnabled: _vsyncEnabled,
+      rewindEnabled: _rewindEnabled,
+      hardwareAccel: _hardwareAccel,
+      audioLatencyMs: _audioLatencyMs,
+      audioSampleRate: _audioSampleRate,
+      switchBackend: _switchGraphicsBackend,
+      switchResWidth: _switchResWidth,
+      switchResHeight: _switchResHeight,
+      switchDocked: _switchDocked,
+      switchMotorReady: _switchMotorReady,
+      switchFwVersion: _switchFwVersion,
+      hasProdKeys: _hasProdKeys,
+      hasTitleKeys: _hasTitleKeys,
+      biosStatuses: {
+        for (final b in _biosEntries) b.fileName: b.status.name,
+      },
+      romFolderCount: _romFolders.length,
+    );
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: Radii.mdAll,
+          side: const BorderSide(color: AppColors.border),
+        ),
+        title: Row(
+          children: [
+            const Icon(Icons.bug_report_outlined, color: AppColors.accent),
+            const SizedBox(width: Spacing.sm),
+            Expanded(
+              child: Text(
+                'Exportar diagnóstico (sanitizado)',
+                style: AppTypography.title.copyWith(color: AppColors.text),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 560,
+          height: 380,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Prévia sem nome de usuário, caminhos pessoais, tokens ou chaves.',
+                style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+              ),
+              const SizedBox(height: Spacing.sm),
+              Expanded(
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(Spacing.md),
+                  decoration: BoxDecoration(
+                    color: AppColors.bg,
+                    borderRadius: Radii.smAll,
+                    border: Border.all(color: AppColors.borderSubtle),
+                  ),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      report,
+                      style: AppTypography.mono.copyWith(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Fechar'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: report));
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  behavior: SnackBarBehavior.floating,
+                  content: Text('Diagnóstico sanitizado copiado para a área de transferência.'),
+                ),
+              );
+            },
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text('Copiar'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              try {
+                final ts = DateTime.now()
+                    .toUtc()
+                    .toIso8601String()
+                    .replaceAll(':', '-')
+                    .replaceAll('.', '-');
+                final fileName = 'universal_emu_diagnostico_$ts.txt';
+                final outFile = File(
+                  '${NativeBridge.instance.dataRootDir}${Platform.pathSeparator}$fileName',
+                );
+                await outFile.writeAsString(report, flush: true);
+                if (!ctx.mounted) return;
+                Navigator.pop(ctx);
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    behavior: SnackBarBehavior.floating,
+                    content: Text('Diagnóstico salvo como $fileName.'),
+                  ),
+                );
+              } catch (e) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    behavior: SnackBarBehavior.floating,
+                    content: Text('Falha ao salvar diagnóstico: $e'),
+                  ),
+                );
+              }
+            },
+            icon: const Icon(Icons.save_alt_rounded, size: 16),
+            label: const Text('Salvar .txt'),
+          ),
+        ],
+      ),
     );
   }
 }

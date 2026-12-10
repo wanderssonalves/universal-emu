@@ -14,6 +14,33 @@ class FrameData {
   });
 }
 
+enum SaveStateStatus {
+  ok,
+  pending,
+  unsupported,
+  diskError,
+  incompatibleState,
+  sessionClosed,
+  coreFailed,
+  timeout,
+}
+
+class SaveStateResult {
+  final SaveStateStatus status;
+  final int sessionId;
+  final int opId;
+  final String message;
+
+  const SaveStateResult({
+    required this.status,
+    required this.sessionId,
+    required this.opId,
+    required this.message,
+  });
+
+  bool get isOk => status == SaveStateStatus.ok;
+}
+
 /// Stub seguro para Web (onde `dart:ffi` não existe).
 class NativeBridge {
   NativeBridge._();
@@ -54,11 +81,36 @@ class NativeBridge {
   void setVolume(double volume) {}
   void setFastForward(double multiplier) {}
   void swapDisc(int discIndex) {}
+  bool canSaveState() => false;
+  int currentSessionId() => 0;
   void saveState(String path) {}
   void loadState(String path) {}
+  Future<SaveStateResult> saveStateConfirmed(
+    String path, {
+    int expectedSessionId = 0,
+    int timeoutMs = 5000,
+  }) async =>
+      const SaveStateResult(
+        status: SaveStateStatus.unsupported,
+        sessionId: 0,
+        opId: 0,
+        message: 'Indisponível na Web',
+      );
+  Future<SaveStateResult> loadStateConfirmed(
+    String path, {
+    int expectedSessionId = 0,
+    int timeoutMs = 5000,
+  }) async =>
+      const SaveStateResult(
+        status: SaveStateStatus.unsupported,
+        sessionId: 0,
+        opId: 0,
+        message: 'Indisponível na Web',
+      );
   FrameData? pollFrame() => null;
 
-  Future<List<String>> pickRomFiles() async => const <String>[];
+  Future<List<String>> pickRomFiles({Set<String>? allowedExtensions}) async =>
+      const <String>[];
   Future<String?> pickFolder() async => null;
   Future<String?> pickSingleFile({String title = 'Selecionar arquivo'}) async => null;
   Future<List<String>> scanFolderForRoms(String folderPath, Set<String> extensions) async =>

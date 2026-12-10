@@ -41,6 +41,12 @@ class PlayerScreen extends StatefulWidget {
   final String? corePath;
   final String? romPath;
   final List<String> discs;
+  final bool? initialCanSaveState;
+  final bool initialShowMenu;
+  final Future<SaveStateResult> Function(String path, int expectedSessionId)?
+      onSaveStateOverride;
+  final Future<SaveStateResult> Function(String path, int expectedSessionId)?
+      onLoadStateOverride;
 
   const PlayerScreen({
     super.key,
@@ -50,6 +56,10 @@ class PlayerScreen extends StatefulWidget {
     this.corePath,
     this.romPath,
     this.discs = const <String>['Disco 1'],
+    this.initialCanSaveState,
+    this.initialShowMenu = false,
+    this.onSaveStateOverride,
+    this.onLoadStateOverride,
   });
 
   @override
@@ -76,6 +86,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _showBezel = true;
   bool _emulationStarted = false;
   bool _autoSavedOnExit = false;
+  bool _canSaveState = false;
+  int _sessionId = 0;
+  final Set<int> _busySlots = <int>{};
+  final Map<int, DateTime> _slotSavedAt = <int, DateTime>{};
   String? _toastMessage;
   String? _statusMessage;
   int _thumbVersion = 0;
@@ -99,6 +113,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    _showMenu = widget.initialShowMenu;
+    if (widget.initialCanSaveState != null) {
+      _canSaveState = widget.initialCanSaveState!;
+    }
     _enterFullscreen();
     _bootEmulation();
     _loadCustomBindings();
@@ -276,8 +294,74 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  String _saveStatusMessage(SaveStateResult result, {required bool isSave}) {
+    final action = isSave ? 'salvar' : 'carregar';
+    return switch (result.status) {
+      SaveStateStatus.unsupported =>
+        'Save states não são suportados por este motor. O save interno do jogo continua separado.',
+      SaveStateStatus.diskError =>
+        'Erro de disco ao $action save state.',
+      SaveStateStatus.incompatibleState =>
+        'Save state incompatível ou corrompido.',
+      SaveStateStatus.sessionClosed =>
+        'Sessão encerrada; operação ignorada.',
+      SaveStateStatus.timeout =>
+        'Tempo esgotado ao $action save state.',
+      SaveStateStatus.coreFailed || SaveStateStatus.pending =>
+        result.message.isNotEmpty
+            ? 'Falha ao $action save state: ${result.message}'
+            : 'Falha ao $action save state.',
+      SaveStateStatus.ok =>
+        isSave ? 'Estado salvo' : 'Estado carregado',
+    };
+  }
+
+  bool _isStaleSessionResponse(SaveStateResult result, int expectedSessionId) {
+    if (!mounted) return true;
+    if (expectedSessionId != 0 && _sessionId != expectedSessionId) return true;
+    if (result.sessionId != 0 &&
+        expectedSessionId != 0 &&
+        result.sessionId != expectedSessionId) {
+      return true;
+    }
+    return false;
+  }
+
   Future<void> _saveStateSlot(int slot) async {
-    NativeBridge.instance.saveState(_statePath(slot));
+    if (!_canSaveState) {
+      _showToast(
+        'Save states indisponíveis neste motor. O save interno do jogo continua separado.',
+      );
+      return;
+    }
+    if (_busySlots.contains(slot)) return;
+
+    final expectedSessionId = _sessionId;
+    setState(() => _busySlots.add(slot));
+    final path = _statePath(slot);
+    final result = widget.onSaveStateOverride != null
+        ? await widget.onSaveStateOverride!(path, expectedSessionId)
+        : await NativeBridge.instance.saveStateConfirmed(
+            path,
+            expectedSessionId: expectedSessionId,
+          );
+
+    if (_isStaleSessionResponse(result, expectedSessionId)) return;
+    setState(() => _busySlots.remove(slot));
+
+    if (!result.isOk) {
+      if (result.status == SaveStateStatus.unsupported) {
+        setState(() => _canSaveState = false);
+      }
+      _showToast(_saveStatusMessage(result, isSave: true));
+      return;
+    }
+
+    // Only update timestamp and thumbnail AFTER confirmed save.
+    // Thumbnail failure must NOT invalidate the confirmed save.
+    final savedAt = DateTime.now();
+    setState(() => _slotSavedAt[slot] = savedAt);
+
     if (!kIsWeb && _currentFrame != null) {
       try {
         final byteData =
@@ -287,15 +371,50 @@ class _PlayerScreenState extends State<PlayerScreen> {
           await file.parent.create(recursive: true);
           await file.writeAsBytes(byteData.buffer.asUint8List(), flush: true);
           await FileImage(file).evict();
-          if (mounted) {
+          if (mounted && _sessionId == expectedSessionId) {
             setState(() => _thumbVersion++);
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        // Thumbnail capture failed, but the save state itself succeeded.
+      }
     }
-    if (mounted) {
-      _showToast('Estado salvo no Slot $slot');
+    if (mounted && _sessionId == expectedSessionId) {
+      _showToast('Save state salvo no Slot $slot');
     }
+  }
+
+  Future<void> _loadStateSlot(int slot) async {
+    if (!_canSaveState) {
+      _showToast(
+        'Save states indisponíveis neste motor. O save interno do jogo continua separado.',
+      );
+      return;
+    }
+    if (_busySlots.contains(slot)) return;
+
+    final expectedSessionId = _sessionId;
+    setState(() => _busySlots.add(slot));
+    final path = _statePath(slot);
+    final result = widget.onLoadStateOverride != null
+        ? await widget.onLoadStateOverride!(path, expectedSessionId)
+        : await NativeBridge.instance.loadStateConfirmed(
+            path,
+            expectedSessionId: expectedSessionId,
+          );
+
+    if (_isStaleSessionResponse(result, expectedSessionId)) return;
+    setState(() => _busySlots.remove(slot));
+
+    if (!result.isOk) {
+      if (result.status == SaveStateStatus.unsupported) {
+        setState(() => _canSaveState = false);
+      }
+      _showToast(_saveStatusMessage(result, isSave: false));
+      return;
+    }
+
+    _showToast('Slot $slot carregado');
   }
 
   Future<void> _bootEmulation() async {
@@ -326,6 +445,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
 
     _emulationStarted = true;
+    final sessionId = NativeBridge.instance.currentSessionId();
+    final canSave =
+        widget.initialCanSaveState ?? NativeBridge.instance.canSaveState();
+    setState(() {
+      _sessionId = sessionId;
+      _canSaveState = canSave;
+    });
+
     _frameTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
       if (_paused || _decodingFrame || !mounted) return;
       final frame = NativeBridge.instance.pollFrame();
@@ -337,17 +464,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _pollRetroAchievements();
     });
 
-    Future<void>.delayed(const Duration(milliseconds: 350), () {
-      if (!mounted || !_autoSaveLoad || widget.romPath == null) return;
+    Future<void>.delayed(const Duration(milliseconds: 350), () async {
+      if (!mounted ||
+          !_autoSaveLoad ||
+          !_canSaveState ||
+          widget.romPath == null ||
+          _sessionId != sessionId) {
+        return;
+      }
       if (!kIsWeb && File(_statePath(0)).existsSync()) {
-        NativeBridge.instance.loadState(_statePath(0));
-        _showToast('Quick Resume carregado');
+        final res = await NativeBridge.instance.loadStateConfirmed(
+          _statePath(0),
+          expectedSessionId: sessionId,
+        );
+        if (!_isStaleSessionResponse(res, sessionId) && res.isOk) {
+          _showToast('Quick Resume carregado');
+        }
       }
     });
   }
 
   void _autoSaveQuickResume() {
     if (_autoSaveLoad &&
+        _canSaveState &&
         _emulationStarted &&
         !_autoSavedOnExit &&
         widget.romPath != null) {
@@ -605,9 +744,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  String _formatSlotTimestamp(DateTime dt) {
+    final h = dt.hour.toString().padLeft(2, '0');
+    final m = dt.minute.toString().padLeft(2, '0');
+    final s = dt.second.toString().padLeft(2, '0');
+    return '$h:$m:$s';
+  }
+
   Widget _buildSaveSlotCard(int slot, ConsoleBrand brand) {
     final thumbPath = _thumbPath(slot);
     final hasThumb = !kIsWeb && File(thumbPath).existsSync();
+    final isBusy = _busySlots.contains(slot);
+    final savedAt = _slotSavedAt[slot];
+    final controlsEnabled = _canSaveState && !isBusy;
 
     return Container(
       padding: const EdgeInsets.all(Spacing.sm),
@@ -615,7 +764,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         color: AppColors.surfaceAlt,
         borderRadius: Radii.smAll,
         border: Border.all(
-          color: hasThumb
+          color: (hasThumb || savedAt != null)
               ? AppColors.accent.withValues(alpha: 0.55)
               : AppColors.border,
         ),
@@ -654,13 +803,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Slot $slot',
-                  style: AppTypography.mono.copyWith(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.text,
-                  ),
+                Row(
+                  children: [
+                    Text(
+                      'Slot $slot',
+                      style: AppTypography.mono.copyWith(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.text,
+                      ),
+                    ),
+                    if (savedAt != null) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        _formatSlotTimestamp(savedAt),
+                        style: AppTypography.mono.copyWith(
+                          fontSize: 10.5,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 6),
                 Row(
@@ -673,8 +836,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           minimumSize: const Size(0, 28),
                           textStyle: const TextStyle(fontSize: 11),
                         ),
-                        onPressed: () => _saveStateSlot(slot),
-                        child: Text('Salvar $slot'),
+                        onPressed:
+                            controlsEnabled ? () => _saveStateSlot(slot) : null,
+                        child: Text(isBusy ? '...' : 'Salvar $slot'),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -686,10 +850,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           minimumSize: const Size(0, 28),
                           textStyle: const TextStyle(fontSize: 11),
                         ),
-                        onPressed: () {
-                          NativeBridge.instance.loadState(_statePath(slot));
-                          _showToast('Slot $slot carregado');
-                        },
+                        onPressed:
+                            controlsEnabled ? () => _loadStateSlot(slot) : null,
                         child: Text('Carregar $slot'),
                       ),
                     ),
@@ -1078,6 +1240,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 color: AppColors.text,
                               )),
                           const SizedBox(height: Spacing.sm),
+                          if (!_canSaveState) ...[
+                            Container(
+                              padding: const EdgeInsets.all(Spacing.sm),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceAlt,
+                                borderRadius: Radii.smAll,
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: Text(
+                                'Save states indisponíveis neste motor. O save interno do jogo continua funcionando normalmente de forma separada.',
+                                style: AppTypography.caption
+                                    .copyWith(color: AppColors.textMuted),
+                              ),
+                            ),
+                            const SizedBox(height: Spacing.sm),
+                          ],
                           for (int slot = 1; slot <= 4; slot++) ...[
                             _buildSaveSlotCard(slot, brand),
                             if (slot < 4) const SizedBox(height: Spacing.sm),

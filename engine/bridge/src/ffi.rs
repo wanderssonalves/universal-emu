@@ -1,7 +1,25 @@
 //! Exports C-ABI (`extern "C"`) para chamada direta via `dart:ffi` no Flutter (Windows e Android).
 
 use std::ffi::{c_char, CStr};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::slice;
+
+fn ffi_catch<T, F: FnOnce() -> T>(fallback: T, f: F) -> T {
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or(fallback)
+}
+
+unsafe fn write_c_message(out_msg: *mut u8, out_cap: usize, msg: &str) {
+    if out_msg.is_null() || out_cap == 0 {
+        return;
+    }
+    let bytes = msg.as_bytes();
+    let copy_len = bytes.len().min(out_cap.saturating_sub(1));
+    if copy_len > 0 {
+        let dst = slice::from_raw_parts_mut(out_msg, copy_len);
+        dst.copy_from_slice(&bytes[..copy_len]);
+    }
+    *out_msg.add(copy_len) = 0;
+}
 
 unsafe fn cstr_to_string(ptr: *const c_char) -> Option<String> {
     if ptr.is_null() {
@@ -17,24 +35,26 @@ pub unsafe extern "C" fn emu_start(
     system_dir: *const c_char,
     save_dir: *const c_char,
 ) -> i32 {
-    let (Some(c), Some(r), Some(sys), Some(sav)) = (
-        cstr_to_string(core_path),
-        cstr_to_string(rom_path),
-        cstr_to_string(system_dir),
-        cstr_to_string(save_dir),
-    ) else {
-        return -1;
-    };
+    ffi_catch(-3, || {
+        let (Some(c), Some(r), Some(sys), Some(sav)) = (
+            cstr_to_string(core_path),
+            cstr_to_string(rom_path),
+            cstr_to_string(system_dir),
+            cstr_to_string(save_dir),
+        ) else {
+            return -1;
+        };
 
-    match crate::start_emulation(c, r, sys, sav) {
-        Ok(()) => 0,
-        Err(_) => -2,
-    }
+        match crate::start_emulation(c, r, sys, sav) {
+            Ok(()) => 0,
+            Err(_) => -2,
+        }
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn emu_stop() {
-    crate::stop_emulation();
+    ffi_catch((), || crate::stop_emulation());
 }
 
 #[no_mangle]
@@ -74,16 +94,84 @@ pub extern "C" fn emu_swap_disc(disc_index: u32) {
 
 #[no_mangle]
 pub unsafe extern "C" fn emu_save_state(path: *const c_char) {
-    if let Some(p) = cstr_to_string(path) {
-        crate::save_state(p);
-    }
+    ffi_catch((), || {
+        if let Some(p) = cstr_to_string(path) {
+            crate::save_state(p);
+        }
+    });
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn emu_load_state(path: *const c_char) {
-    if let Some(p) = cstr_to_string(path) {
-        crate::load_state(p);
-    }
+    ffi_catch((), || {
+        if let Some(p) = cstr_to_string(path) {
+            crate::load_state(p);
+        }
+    });
+}
+
+/// Retorna `1` se a sessão ativa suporta Save States (`retro_serialize_size() > 0`), ou `0` caso contrário.
+#[no_mangle]
+pub extern "C" fn emu_can_save_state() -> i32 {
+    ffi_catch(0, || if crate::can_save_state() { 1 } else { 0 })
+}
+
+/// Retorna o `session_id` (> 0) da sessão ativa, ou `0` se não houver sessão ativa.
+#[no_mangle]
+pub extern "C" fn emu_current_session_id() -> u64 {
+    ffi_catch(0, || crate::current_session_id())
+}
+
+/// Salva o estado de forma confirmada (síncrona com timeout) e atômica.
+/// Retorno: `0=Ok`, `2=Unsupported`, `3=DiskError`, `4=IncompatibleState`,
+/// `5=SessionClosed`, `6=CoreFailed`, `7=Timeout`, `-1=InvalidArgs`.
+#[no_mangle]
+pub unsafe extern "C" fn emu_save_state_ex(
+    path: *const c_char,
+    expected_session_id: u64,
+    timeout_ms: u32,
+    out_op_id: *mut u64,
+    out_msg: *mut u8,
+    out_msg_cap: usize,
+) -> i32 {
+    ffi_catch(libretro_host::StateOpStatus::CoreFailed.as_i32(), || {
+        let Some(p) = cstr_to_string(path) else {
+            write_c_message(out_msg, out_msg_cap, "Caminho de save state inválido.");
+            return -1;
+        };
+        let res = crate::save_state_confirmed(p, expected_session_id, timeout_ms);
+        if !out_op_id.is_null() {
+            *out_op_id = res.op_id;
+        }
+        write_c_message(out_msg, out_msg_cap, &res.message);
+        res.status.as_i32()
+    })
+}
+
+/// Carrega o estado de forma confirmada (síncrona com timeout) e validada.
+/// Retorno: `0=Ok`, `2=Unsupported`, `3=DiskError`, `4=IncompatibleState`,
+/// `5=SessionClosed`, `6=CoreFailed`, `7=Timeout`, `-1=InvalidArgs`.
+#[no_mangle]
+pub unsafe extern "C" fn emu_load_state_ex(
+    path: *const c_char,
+    expected_session_id: u64,
+    timeout_ms: u32,
+    out_op_id: *mut u64,
+    out_msg: *mut u8,
+    out_msg_cap: usize,
+) -> i32 {
+    ffi_catch(libretro_host::StateOpStatus::CoreFailed.as_i32(), || {
+        let Some(p) = cstr_to_string(path) else {
+            write_c_message(out_msg, out_msg_cap, "Caminho de save state inválido.");
+            return -1;
+        };
+        let res = crate::load_state_confirmed(p, expected_session_id, timeout_ms);
+        if !out_op_id.is_null() {
+            *out_op_id = res.op_id;
+        }
+        write_c_message(out_msg, out_msg_cap, &res.message);
+        res.status.as_i32()
+    })
 }
 
 /// Copia o último framebuffer RGBA8888 para `out_buf` se `frame_id != last_frame_id`.
@@ -458,11 +546,60 @@ pub unsafe extern "C" fn emu_export_saves_zip(
     save_dir: *const c_char,
     dest_zip_path: *const c_char,
 ) -> i32 {
-    let (Some(src), Some(dst)) = (cstr_to_string(save_dir), cstr_to_string(dest_zip_path)) else {
-        return -1;
-    };
-    match crate::export_saves_zip(src, dst) {
-        Ok(count) => count as i32,
-        Err(_) => -2,
+    ffi_catch(-3, || {
+        let (Some(src), Some(dst)) = (cstr_to_string(save_dir), cstr_to_string(dest_zip_path))
+        else {
+            return -1;
+        };
+        match crate::export_saves_zip(src, dst) {
+            Ok(count) => count as i32,
+            Err(_) => -2,
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CString;
+
+    #[test]
+    fn ffi_catch_prevents_unwind() {
+        let val = ffi_catch(-99, || {
+            panic!("simulated panic across FFI");
+        });
+        assert_eq!(val, -99);
+    }
+
+    #[test]
+    fn ffi_save_and_load_state_ex_handle_closed_session_and_null_path() {
+        unsafe {
+            assert_eq!(emu_can_save_state(), 0);
+            assert_eq!(emu_current_session_id(), 0);
+
+            let mut op_id: u64 = 0;
+            let mut msg = [0u8; 256];
+            let rc_null = emu_save_state_ex(
+                std::ptr::null(),
+                0,
+                500,
+                &mut op_id,
+                msg.as_mut_ptr(),
+                msg.len(),
+            );
+            assert_eq!(rc_null, -1);
+
+            let path = CString::new("slot1.state").unwrap();
+            let rc_closed = emu_save_state_ex(
+                path.as_ptr(),
+                0,
+                500,
+                &mut op_id,
+                msg.as_mut_ptr(),
+                msg.len(),
+            );
+            assert_eq!(rc_closed, libretro_host::StateOpStatus::SessionClosed.as_i32());
+            assert!(op_id > 0);
+        }
     }
 }

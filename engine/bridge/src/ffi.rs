@@ -382,6 +382,17 @@ pub unsafe extern "C" fn emu_launch_standalone(
     let mut cmd = std::process::Command::new(&exe);
     if let Some(parent) = std::path::Path::new(&exe).parent() {
         cmd.current_dir(parent);
+        if exe_lower.contains("rpcs3") {
+            let gui_dir = parent.join("GuiConfigs");
+            let qss_path = gui_dir.join("UniversalEmu.qss");
+            if !qss_path.exists() {
+                let _ = std::fs::create_dir_all(&gui_dir);
+                let _ = std::fs::write(
+                    &qss_path,
+                    include_str!("../../../app/assets/themes/UniversalEmu.qss"),
+                );
+            }
+        }
     }
     if exe_lower.contains("ryujinx") || exe_lower.contains("eden") || exe_lower.contains("yuzu") {
         cmd.arg("--fullscreen").arg(&rom);

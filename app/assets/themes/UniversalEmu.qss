@@ -1,0 +1,79 @@
+/* Universal Emu — Tema Oficial (Obsidian & Gold) para RPCS3 / Qt */
+QWidget {
+    background-color: #11100E;
+    color: #F2EFE9;
+    selection-background-color: #E0A33D;
+    selection-color: #11100E;
+}
+
+QMainWindow, QDialog, QMenuBar, QMenu {
+    background-color: #11100E;
+    color: #F2EFE9;
+    border: 1px solid #2B2823;
+}
+
+QMenu::item:selected, QMenuBar::item:selected {
+    background-color: #E0A33D;
+    color: #11100E;
+    border-radius: 4px;
+}
+
+QPushButton {
+    background-color: #1C1A17;
+    color: #F2EFE9;
+    border: 1px solid #2B2823;
+    border-radius: 6px;
+    padding: 6px 14px;
+}
+
+QPushButton:hover {
+    border-color: #E0A33D;
+    background-color: #24211D;
+}
+
+QPushButton:pressed, QPushButton:default {
+    background-color: #E0A33D;
+    color: #11100E;
+    font-weight: bold;
+}
+
+QLineEdit, QComboBox, QSpinBox, QTextEdit, QPlainTextEdit {
+    background-color: #181614;
+    color: #F2EFE9;
+    border: 1px solid #2B2823;
+    border-radius: 6px;
+    padding: 4px 8px;
+}
+
+QLineEdit:focus, QComboBox:focus {
+    border-color: #E0A33D;
+}
+
+QTabBar::tab {
+    background-color: #181614;
+    color: #9A958C;
+    padding: 8px 16px;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+}
+
+QTabBar::tab:selected {
+    background-color: #24211D;
+    color: #E0A33D;
+    border-bottom: 2px solid #E0A33D;
+}
+
+QScrollBar:vertical, QScrollBar:horizontal {
+    background: #11100E;
+    width: 10px;
+    height: 10px;
+}
+
+QScrollBar::handle {
+    background: #2B2823;
+    border-radius: 5px;
+}
+
+QScrollBar::handle:hover {
+    background: #E0A33D;
+}

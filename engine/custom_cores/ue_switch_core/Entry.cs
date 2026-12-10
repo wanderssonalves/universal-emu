@@ -79,7 +79,7 @@ sealed class Ui : IHostUIHandler {
     public IHostUITheme HostUITheme { get; } = new HeadlessHostUiTheme();
     public bool DisplayInputDialog(SoftwareKeyboardUIArgs args, out string text) { text = ""; return false; }
     public bool DisplayMessageDialog(string title, string message) => false;
-    public bool DisplayMessageDialog(ControllerAppletUIArgs args) => false;
+    public bool DisplayMessageDialog(ControllerAppletUIArgs args) => Entry.AutoAdaptControllerForApplet(args);
     public bool DisplayCabinetDialog(out string text) { text = ""; return false; }
     public void DisplayCabinetMessageDialog() {}
     public IDynamicTextInputHandler CreateDynamicTextInputHandler() => new HeadlessDynamicTextInputHandler();
@@ -164,6 +164,42 @@ public static unsafe class Entry {
     static delegate* unmanaged[Cdecl]<uint, int, ushort, byte> rumbleCb;
 
     public static void Stop() => stopped = true;
+
+    /// Adapta automaticamente o controle quando um jogo (ex.: Pokémon Let's Go,
+    /// Super Mario Party, 1-2-Switch) abre o ControllerApplet por não aceitar Pro Controller.
+    public static bool AutoAdaptControllerForApplet(ControllerAppletUIArgs args) {
+        if (device == null) return false;
+        try {
+            var styles = args.SupportedStyles;
+            if ((styles & NpadStyleTag.Handheld) != 0) {
+                dockedMode = false;
+                controllerProfile = 0;
+                device.System.State.DockedMode = false;
+                activePadMask = -1;
+                RefreshConnectedControllers(1);
+                return true;
+            }
+            if ((styles & NpadStyleTag.JoyRight) != 0) {
+                controllerProfile = 3;
+                activePadMask = -1;
+                RefreshConnectedControllers(1);
+                return true;
+            }
+            if ((styles & NpadStyleTag.JoyLeft) != 0) {
+                controllerProfile = 4;
+                activePadMask = -1;
+                RefreshConnectedControllers(1);
+                return true;
+            }
+            if ((styles & NpadStyleTag.JoyDual) != 0) {
+                controllerProfile = 2;
+                activePadMask = -1;
+                RefreshConnectedControllers(1);
+                return true;
+            }
+        } catch {}
+        return false;
+    }
 
     static bool EnsureFs(string system) {
         if (!Path.IsPathFullyQualified(system)) return false;
@@ -276,6 +312,12 @@ public static unsafe class Entry {
             "joycon_left" => 4,
             _ => dockedMode ? 1 : 0,
         };
+        // Jogos que exigem Handheld ou Joy-Con destacado (ex.: Pokémon Let's Go Pikachu/Eevee)
+        var lowerName = Path.GetFileName(path).ToLowerInvariant();
+        if (lowerName.Contains("let's go") || lowerName.Contains("lets go") || lowerName.Contains("lets_go")) {
+            dockedMode = false;
+            controllerProfile = 0;
+        }
         width = Math.Clamp(cfg.resolutionWidth, 640, 3840);
         height = Math.Clamp(cfg.resolutionHeight, 360, 2160);
         stopped = false;
@@ -319,10 +361,10 @@ public static unsafe class Entry {
                 IntegrityCheckLevel.None,
                 false, MultiplayerMode.Disabled, "", "UTC", 0,
                 Language.AmericanEnglish, RegionCode.USA,
-                cfg.dockedMode, 0, new DirtyHacks(Array.Empty<ulong>())),
+                dockedMode, 0, new DirtyHacks(Array.Empty<ulong>())),
             new HorizonConfig(
                 true, false, "", "",
-                cfg.dockedMode,
+                dockedMode,
                 AspectRatio.Fixed16x9,
                 cfg.enableVsync ? VSyncMode.Switch : VSyncMode.Unbounded,
                 60, TickSource.RealityTickScalar, 1f),

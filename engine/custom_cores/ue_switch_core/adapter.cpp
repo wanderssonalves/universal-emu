@@ -128,10 +128,10 @@ void retro_run() {
     sync_switch_vars();
     SwitchPadInput pads[4]{};
     if (hot_swap_valid) {
-        pads[0].r0 = static_cast<uint8_t>(0x80u | ((hot_swap_profile & 0x07u) << 1) | (hot_swap_docked ? 1u : 0u));
+        pads[0].reserved[0] = static_cast<uint8_t>(0x80u | ((hot_swap_profile & 0x07u) << 1) | (hot_swap_docked ? 1u : 0u));
     }
     if (input(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED)) {
-        pads[0].r1 = 1;
+        pads[0].reserved[1] = 1;
     }
     for (unsigned p = 0; p < 4; ++p) {
         uint16_t mask = 0;

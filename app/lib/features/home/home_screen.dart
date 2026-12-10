@@ -321,7 +321,7 @@ class _HomeCarouselTile extends StatefulWidget {
   State<_HomeCarouselTile> createState() => _HomeCarouselTileState();
 }
 
-class _HomeCarouselTileState extends State<_HomeCarouselTile> {
+class _HomeCarouselTileState extends State<_HomeCarouselTile> with _CoverSize<_HomeCarouselTile> {
   bool _hovered = false;
   bool _focused = false;
 
@@ -332,7 +332,7 @@ class _HomeCarouselTileState extends State<_HomeCarouselTile> {
     final hasCover = !kIsWeb &&
         widget.game.coverPath != null &&
         File(widget.game.coverPath!).existsSync();
-    final cardWidth = widget.wide ? 460.0 : 196.0;
+    final cardWidth = hasCover ? coverWidth(widget.game.coverPath!, 276) : 196.0;
 
     return FocusableActionDetector(
       onShowHoverHighlight: (v) {
@@ -385,19 +385,12 @@ class _HomeCarouselTileState extends State<_HomeCarouselTile> {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        if (hasCover) ...[
-                          Opacity(
-                            opacity: 0.28,
-                            child: Image.file(
-                              File(widget.game.coverPath!),
-                              fit: BoxFit.cover,
-                            ),
-                          ),
+                        if (hasCover)
                           Image.file(
                             File(widget.game.coverPath!),
                             fit: BoxFit.contain,
-                          ),
-                        ]
+                            alignment: Alignment.center,
+                          )
                         else
                           Container(
                             color: AppColors.surfaceAlt,
@@ -408,7 +401,7 @@ class _HomeCarouselTileState extends State<_HomeCarouselTile> {
                               showCode: true,
                             ),
                           ),
-                        if (widget.wide)
+                        if (widget.wide && !hasCover)
                           Positioned(
                             right: 10,
                             bottom: 10,
@@ -509,7 +502,7 @@ class _SeeMoreCardState extends State<_SeeMoreCard> {
         child: GestureDetector(
           onTap: widget.onTap,
           child: Align(
-            alignment: Alignment.topCenter,
+            alignment: Alignment.center,
             child: AnimatedContainer(
               duration: Motion.fast,
               width: 196,
@@ -615,7 +608,7 @@ class _WideHighlightCard extends StatefulWidget {
   State<_WideHighlightCard> createState() => _WideHighlightCardState();
 }
 
-class _WideHighlightCardState extends State<_WideHighlightCard> {
+class _WideHighlightCardState extends State<_WideHighlightCard> with _CoverSize<_WideHighlightCard> {
   bool _hovered = false;
   bool _focused = false;
 
@@ -643,7 +636,7 @@ class _WideHighlightCardState extends State<_WideHighlightCard> {
         child: GestureDetector(
           onTap: widget.onTap,
           child: SizedBox(
-            width: 300,
+            width: hasCover ? coverWidth(widget.game.coverPath!, 158) : 158,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -658,7 +651,7 @@ class _WideHighlightCardState extends State<_WideHighlightCard> {
                 AnimatedContainer(
                   duration: Motion.fast,
                   height: 158,
-                  width: 300,
+                  width: hasCover ? coverWidth(widget.game.coverPath!, 158) : 158,
                   decoration: BoxDecoration(
                     color: AppColors.surfaceAlt,
                     borderRadius: Radii.smAll,
@@ -669,21 +662,10 @@ class _WideHighlightCardState extends State<_WideHighlightCard> {
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: hasCover
-                      ? Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            Opacity(
-                              opacity: 0.26,
-                              child: Image.file(
-                                File(widget.game.coverPath!),
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                            Image.file(
-                              File(widget.game.coverPath!),
-                              fit: BoxFit.contain,
-                            ),
-                          ],
+                      ? Image.file(
+                          File(widget.game.coverPath!),
+                          fit: BoxFit.contain,
+                          alignment: Alignment.center,
                         )
                       : Center(
                           child: ConsoleLogo(brand: brand, size: 42),
@@ -705,5 +687,38 @@ class _WideHighlightCardState extends State<_WideHighlightCard> {
         ),
       ),
     );
+  }
+}
+
+mixin _CoverSize<T extends StatefulWidget> on State<T> {
+  ImageStream? _stream;
+  String? _path;
+  double _ratio = 0.72;
+  late final _listener = ImageStreamListener((image, synchronous) {
+    final ratio = image.image.width / image.image.height;
+    image.dispose();
+    if (!mounted || ratio == _ratio) return;
+    if (synchronous) {
+      _ratio = ratio;
+    } else {
+      setState(() => _ratio = ratio);
+    }
+  }, onError: (Object error, StackTrace? stack) {});
+
+  double coverWidth(String path, double height) {
+    if (_path != path) {
+      _stream?.removeListener(_listener);
+      _path = path;
+      _ratio = 0.72;
+      _stream = FileImage(File(path)).resolve(ImageConfiguration.empty)
+        ..addListener(_listener);
+    }
+    return (height - 2) * _ratio + 2;
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    super.dispose();
   }
 }

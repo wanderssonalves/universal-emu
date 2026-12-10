@@ -367,6 +367,9 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                     std::ptr::null()
                 } else {
                     match CStr::from_ptr(var.key).to_bytes() {
+                        b"ppsspp_backend" => c"opengl".as_ptr(),
+                        b"ppsspp_software_rendering" => c"enabled".as_ptr(),
+                        b"mupen64plus-rdp-plugin" => c"angrylion".as_ptr(),
                         b"cemu_gpu_api" | b"vita3k_backend_renderer" | b"rpcs3_renderer" => c"OpenGL".as_ptr(),
                         b"cemu_next_screen_layout_button" => c"Select + R3".as_ptr(),
                         b"melonds_boot_directly" => c"enabled".as_ptr(),

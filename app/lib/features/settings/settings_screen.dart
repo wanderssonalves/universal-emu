@@ -129,6 +129,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   ];
 
   bool _switchDocked = true;
+  String _switchControllerProfile = 'pro';
   int _switchResWidth = 1280;
   int _switchResHeight = 720;
   bool _switchVsync = true;
@@ -368,6 +369,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if (mounted) {
             setState(() {
               _switchDocked = (m['dockedMode'] as bool?) ?? true;
+              _switchControllerProfile =
+                  (m['controllerProfile'] as String?) ?? (_switchDocked ? 'pro' : 'handheld');
               _switchResWidth = (m['resolutionWidth'] as int?) ?? 1280;
               _switchResHeight = (m['resolutionHeight'] as int?) ?? 720;
               _switchVsync = (m['enableVsync'] as bool?) ?? true;
@@ -416,6 +419,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         } catch (_) {}
       }
       payload['dockedMode'] = _switchDocked;
+      payload['controllerProfile'] = _switchControllerProfile;
       payload['resolutionWidth'] = _switchResWidth;
       payload['resolutionHeight'] = _switchResHeight;
       payload['enableVsync'] = _switchVsync;
@@ -1212,9 +1216,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 value: _switchDocked,
                 onChanged: (v) async {
-                  setState(() => _switchDocked = v);
+                  setState(() {
+                    _switchDocked = v;
+                    if (!v) _switchControllerProfile = 'handheld';
+                  });
                   await _saveSwitchConfig();
                 },
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Tipo de Controle (Switch)',
+                      style: AppTypography.body.copyWith(fontSize: 13.5),
+                    ),
+                  ),
+                  DropdownButton<String>(
+                    value: _switchControllerProfile,
+                    dropdownColor: AppColors.surface,
+                    items: const [
+                      DropdownMenuItem(value: 'handheld', child: Text('Handheld (Portátil)')),
+                      DropdownMenuItem(value: 'pro', child: Text('Pro Controller')),
+                      DropdownMenuItem(value: 'dual_joycon', child: Text('Dual Joy-Con')),
+                      DropdownMenuItem(value: 'joycon_right', child: Text('Joy-Con Direito')),
+                      DropdownMenuItem(value: 'joycon_left', child: Text('Joy-Con Esquerdo')),
+                    ],
+                    onChanged: (val) async {
+                      if (val == null) return;
+                      setState(() {
+                        _switchControllerProfile = val;
+                        if (val == 'handheld') _switchDocked = false;
+                      });
+                      await _saveSwitchConfig();
+                    },
+                  ),
+                ],
               ),
               Row(
                 children: [

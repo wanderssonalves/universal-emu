@@ -16,8 +16,8 @@ use crate::callbacks::{
     audio_sample_batch_callback, audio_sample_callback, clear_context, current_fps,
     environment_callback, get_memory_map_descriptors, input_poll_callback, input_state_callback,
     install_context, notify_hw_context_destroy, notify_hw_context_reset, set_audio_volume,
-    set_system_av_info, swap_disc, update_analog_axes, update_input_bitmask,
-    video_refresh_callback, CallbackContext,
+    set_switch_mode, set_system_av_info, swap_disc, tick_motion_and_touch, trigger_shake_or_touch,
+    update_analog_axes, update_input_bitmask, video_refresh_callback, CallbackContext,
 };
 use crate::ffi_types::*;
 use crate::state_io::{read_state_validated, write_state_atomic, StateOpResult, StateOpStatus};
@@ -57,6 +57,14 @@ pub enum EmuCommand {
     SetFastForward(f32),
     SetVolume(f32),
     SwapDisc(u32),
+    SetSwitchMode {
+        docked: bool,
+        controller_profile: u32,
+    },
+    TriggerShakeOrTouch {
+        shake: bool,
+        touch: bool,
+    },
     SaveState {
         op_id: u64,
         path: PathBuf,
@@ -421,6 +429,13 @@ fn run_core_thread(
             hw_render: None,
             gl_ctx: None,
             memory_map: Vec::new(),
+            switch_docked: true,
+            switch_controller_profile: 1,
+            vars_dirty: false,
+            shake_frames_remaining: 0,
+            touch_frames_remaining: 0,
+            touch_x: 0,
+            touch_y: 0,
         });
 
         // 1. Registrar os 5 callbacks obrigatórios antes de retro_init()
@@ -562,6 +577,19 @@ fn run_core_thread(
                             let _ = tx.send(res);
                         }
                     }
+                    EmuCommand::SetSwitchMode {
+                        docked,
+                        controller_profile,
+                    } => {
+                        set_switch_mode(docked, controller_profile);
+                        if let Some(set_port_device) = retro_set_controller_port_device {
+                            let dev = ((controller_profile.min(4)) << 8) | RETRO_DEVICE_JOYPAD;
+                            set_port_device(0, dev);
+                        }
+                    }
+                    EmuCommand::TriggerShakeOrTouch { shake, touch } => {
+                        trigger_shake_or_touch(shake, touch);
+                    }
                     EmuCommand::Stop => running = false,
                 }
             }
@@ -638,6 +666,7 @@ fn run_core_thread(
             }
 
             retro_run();
+            tick_motion_and_touch();
             retroachievements::do_frame();
 
             let target_fps = (current_fps() * fast_forward as f64).max(1.0);

@@ -67,6 +67,7 @@ public struct VkFrameOut {
 
 sealed class SwitchConfig {
     public bool dockedMode { get; set; } = true;
+    public string controllerProfile { get; set; } = "pro";
     public int resolutionWidth { get; set; } = 1280;
     public int resolutionHeight { get; set; } = 720;
     public bool enableVsync { get; set; } = true;
@@ -148,6 +149,7 @@ public static unsafe class Entry {
     static int width = 1280;
     static int height = 720;
     static bool dockedMode = true;
+    static int controllerProfile = 1; // 0=Handheld, 1=Pro, 2=DualJoyCon, 3=JoyConRight, 4=JoyConLeft
     static int activePadMask = -1;
     static readonly Queue<byte[]> queue = new();
     static readonly ControllerKeys[] keys = [
@@ -267,6 +269,13 @@ public static unsafe class Entry {
         var cfg = LoadConfig(root);
         Ryujinx.HLE.Loaders.Processes.Extensions.PartitionFileSystemExtensions.AutoloadDirs = cfg.autoloadDirs ?? [];
         dockedMode = cfg.dockedMode;
+        controllerProfile = cfg.controllerProfile?.ToLowerInvariant() switch {
+            "handheld" => 0,
+            "dual_joycon" => 2,
+            "joycon_right" => 3,
+            "joycon_left" => 4,
+            _ => dockedMode ? 1 : 0,
+        };
         width = Math.Clamp(cfg.resolutionWidth, 640, 3840);
         height = Math.Clamp(cfg.resolutionHeight, 360, 2160);
         stopped = false;
@@ -335,14 +344,27 @@ public static unsafe class Entry {
         if (mask == activePadMask) return;
         activePadMask = mask;
         var configs = new List<C.InputConfig>(4);
+        var p1Type = controllerProfile switch {
+            0 => C.ControllerType.Handheld,
+            2 => C.ControllerType.JoyconPair,
+            3 => C.ControllerType.JoyconRight,
+            4 => C.ControllerType.JoyconLeft,
+            _ => C.ControllerType.ProController,
+        };
         for (int i = 0; i < 4; i++) {
-            if (i == 0 && !dockedMode) {
+            if (i == 0 && (p1Type == C.ControllerType.Handheld || !dockedMode && controllerProfile == 0)) {
                 configs.Add(new StandardControllerInputConfig {
                     PlayerIndex = C.PlayerIndex.Handheld,
                     ControllerType = C.ControllerType.Handheld,
                     Id = "0"
                 });
-            } else if (i == 0 || (mask & (1 << i)) != 0) {
+            } else if (i == 0) {
+                configs.Add(new StandardControllerInputConfig {
+                    PlayerIndex = C.PlayerIndex.Player1,
+                    ControllerType = p1Type,
+                    Id = "0"
+                });
+            } else if ((mask & (1 << i)) != 0) {
                 configs.Add(new StandardControllerInputConfig {
                     PlayerIndex = (C.PlayerIndex)i,
                     ControllerType = C.ControllerType.ProController,
@@ -422,9 +444,22 @@ public static unsafe class Entry {
             renderer.OutputFramebuffer = checked((int)target);
         }
 
+        // Hot-swap em tempo real de modo Handheld/Docked e perfil de controle
+        if ((rawPads[0].R0 & 0x80) != 0) {
+            bool nextDocked = (rawPads[0].R0 & 0x01) != 0;
+            int nextProfile = (rawPads[0].R0 >> 1) & 0x07;
+            if (nextDocked != dockedMode || nextProfile != controllerProfile) {
+                dockedMode = nextDocked;
+                controllerProfile = nextProfile;
+                try { device.System.State.DockedMode = dockedMode; } catch {}
+                activePadMask = -1;
+            }
+        }
+
         int connectedMask = 1;
         pads.Clear();
         motionPads.Clear();
+        bool p1IsHandheld = controllerProfile == 0;
         for (int p = 0; p < 4; p++) {
             if (p != 0 && rawPads[p].Connected == 0) continue;
             if (p != 0) connectedMask |= 1 << p;
@@ -433,7 +468,7 @@ public static unsafe class Entry {
             for (int i = 0; i < 16; i++) {
                 if ((b & (1 << i)) != 0) mask |= keys[i];
             }
-            var pid = (p == 0 && !dockedMode) ? PlayerIndex.Handheld : (PlayerIndex)p;
+            var pid = (p == 0 && p1IsHandheld) ? PlayerIndex.Handheld : (PlayerIndex)p;
             pads.Add(new GamepadInput {
                 PlayerId = pid,
                 Buttons = mask,

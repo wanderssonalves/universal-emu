@@ -234,6 +234,17 @@ pub fn swap_disc(disc_index: u32) {
     send_command(EmuCommand::SwapDisc(disc_index));
 }
 
+pub fn set_switch_mode(docked: bool, controller_profile: u32) {
+    send_command(EmuCommand::SetSwitchMode {
+        docked,
+        controller_profile: controller_profile.min(4),
+    });
+}
+
+pub fn trigger_shake_or_touch(shake: bool, touch: bool) {
+    send_command(EmuCommand::TriggerShakeOrTouch { shake, touch });
+}
+
 pub fn can_save_state() -> bool {
     active_session()
         .map(|s| s.can_save_state())

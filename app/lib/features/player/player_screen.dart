@@ -83,6 +83,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _decodingFrame = false;
   bool _paused = false;
   bool _showMenu = false;
+  bool _switchDocked = true;
+  int _switchControllerProfile = 1; // 0=Handheld, 1=Pro, 2=DualJoyCon, 3=JoyConRight, 4=JoyConLeft
   double _volume = 1.0;
   double _speed = 1.0;
   int _activeDisc = 0;
@@ -693,6 +695,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
       setState(() => _showMenu = !_showMenu);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.f7 && event is KeyDownEvent) {
+      NativeBridge.instance.triggerShakeOrTouch(shake: true, touch: true);
+      _showToast('Agitar Controle (Shake) / Toque enviado');
       return true;
     }
 
@@ -1320,6 +1327,77 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               ),
                             ],
                           ),
+                          const SizedBox(height: Spacing.sm),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: () {
+                                NativeBridge.instance
+                                    .triggerShakeOrTouch(shake: true, touch: true);
+                                _showToast('Agitar Controle (Shake) / Toque enviado');
+                              },
+                              icon: const Icon(Icons.vibration,
+                                  size: 18, color: AppColors.accent),
+                              label: const Text('Agitar Controle (Shake) / Toque'),
+                            ),
+                          ),
+                          if (widget.coreId == 'ue_switch') ...[
+                            const SizedBox(height: Spacing.md),
+                            SwitchListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                _switchDocked ? 'Modo Docked (TV)' : 'Modo Handheld (Portátil)',
+                                style: AppTypography.title.copyWith(
+                                  fontSize: 13,
+                                  color: AppColors.text,
+                                ),
+                              ),
+                              value: _switchDocked,
+                              onChanged: (v) {
+                                setState(() {
+                                  _switchDocked = v;
+                                  if (!v) _switchControllerProfile = 0;
+                                });
+                                NativeBridge.instance.setSwitchMode(
+                                  docked: _switchDocked,
+                                  controllerProfile: _switchControllerProfile,
+                                );
+                                _showToast(_switchDocked
+                                    ? 'Switch: Modo Docked (hot-swap)'
+                                    : 'Switch: Modo Handheld (hot-swap)');
+                              },
+                            ),
+                            DropdownButtonFormField<int>(
+                              isExpanded: true,
+                              value: _switchControllerProfile,
+                              dropdownColor: AppColors.surface,
+                              decoration: const InputDecoration(
+                                labelText: 'Perfil do Controle (Switch)',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
+                              items: const [
+                                DropdownMenuItem(value: 0, child: Text('Handheld (Portátil)')),
+                                DropdownMenuItem(value: 1, child: Text('Pro Controller')),
+                                DropdownMenuItem(value: 2, child: Text('Dual Joy-Con')),
+                                DropdownMenuItem(value: 3, child: Text('Joy-Con Direito')),
+                                DropdownMenuItem(value: 4, child: Text('Joy-Con Esquerdo')),
+                              ],
+                              onChanged: (val) {
+                                if (val == null) return;
+                                setState(() {
+                                  _switchControllerProfile = val;
+                                  if (val == 0) _switchDocked = false;
+                                });
+                                NativeBridge.instance.setSwitchMode(
+                                  docked: _switchDocked,
+                                  controllerProfile: _switchControllerProfile,
+                                );
+                                _showToast('Perfil de controle atualizado');
+                              },
+                            ),
+                          ],
                           const SizedBox(height: Spacing.sm),
                           SizedBox(
                             width: double.infinity,

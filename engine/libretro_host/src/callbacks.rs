@@ -28,6 +28,15 @@ pub struct CallbackContext {
     pub gl_ctx: Option<GlOffscreen>,
     /// Mapa de memória registrado pelo core para RetroAchievements.
     pub memory_map: Vec<retro_memory_descriptor>,
+    /// Modo Switch (true = Docked, false = Handheld) e perfil de controle (0..=4).
+    pub switch_docked: bool,
+    pub switch_controller_profile: u32,
+    pub vars_dirty: bool,
+    /// Frames restantes de simulação de Shake (acelerômetro/giroscópio) e Toque (pointer).
+    pub shake_frames_remaining: u32,
+    pub touch_frames_remaining: u32,
+    pub touch_x: i16,
+    pub touch_y: i16,
 }
 
 thread_local! {
@@ -91,6 +100,82 @@ pub fn set_audio_volume(volume: f32) {
             ctx.audio.set_volume(volume);
         }
     });
+}
+
+pub fn set_switch_mode(docked: bool, controller_profile: u32) {
+    ACTIVE_CTX.with(|cell| {
+        if let Some(ctx) = cell.borrow_mut().as_mut() {
+            ctx.switch_docked = docked;
+            ctx.switch_controller_profile = controller_profile.min(4);
+            ctx.vars_dirty = true;
+        }
+    });
+}
+
+pub fn trigger_shake_or_touch(shake: bool, touch: bool) {
+    ACTIVE_CTX.with(|cell| {
+        if let Some(ctx) = cell.borrow_mut().as_mut() {
+            if shake {
+                ctx.shake_frames_remaining = 24; // ~400ms de agitação a 60 FPS
+            }
+            if touch {
+                ctx.touch_frames_remaining = 12; // ~200ms de toque central
+                ctx.touch_x = 0;
+                ctx.touch_y = 0;
+            }
+        }
+    });
+}
+
+pub fn tick_motion_and_touch() {
+    ACTIVE_CTX.with(|cell| {
+        if let Some(ctx) = cell.borrow_mut().as_mut() {
+            if ctx.shake_frames_remaining > 0 {
+                ctx.shake_frames_remaining -= 1;
+            }
+            if ctx.touch_frames_remaining > 0 {
+                ctx.touch_frames_remaining -= 1;
+            }
+        }
+    });
+}
+
+#[repr(C)]
+struct RetroSensorInterface {
+    set_sensor_state: unsafe extern "C" fn(c_uint, c_uint, c_uint) -> bool,
+    get_sensor_input: unsafe extern "C" fn(c_uint, c_uint) -> f32,
+}
+
+unsafe extern "C" fn sensor_set_state(_port: c_uint, _action: c_uint, _rate: c_uint) -> bool {
+    true
+}
+
+unsafe extern "C" fn sensor_get_input(port: c_uint, id: c_uint) -> f32 {
+    if port != 0 {
+        return 0.0;
+    }
+    ACTIVE_CTX.with(|cell| {
+        let borrow = cell.borrow();
+        let Some(ctx) = borrow.as_ref() else {
+            return 0.0;
+        };
+        let rem = ctx.shake_frames_remaining;
+        if rem == 0 {
+            // Gravidade padrão em repouso (eixo Y = -1.0 G)
+            return if id == 1 { -1.0 } else { 0.0 };
+        }
+        let phase = (rem as f32) * 1.1;
+        let wave = phase.sin();
+        match id {
+            0 /* ACCEL_X */ => wave * 3.5,
+            1 /* ACCEL_Y */ => -1.0 + wave.cos() * 2.5,
+            2 /* ACCEL_Z */ => wave * 2.0,
+            3 /* GYRO_X */ => wave * 8.0,
+            4 /* GYRO_Y */ => wave.cos() * 6.0,
+            5 /* GYRO_Z */ => wave * 4.0,
+            _ => 0.0,
+        }
+    })
 }
 
 /// Executa a sequência padrão libretro de troca de disco (ejetar -> selecionar índice -> fechar).
@@ -286,6 +371,17 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                         b"cemu_next_screen_layout_button" => c"Select + R3".as_ptr(),
                         b"melonds_boot_directly" => c"enabled".as_ptr(),
                         b"melonds_console_mode" => c"DS".as_ptr(),
+                        b"ue_switch_docked_mode" => {
+                            if ctx.switch_docked { c"docked".as_ptr() } else { c"handheld".as_ptr() }
+                        }
+                        b"ue_switch_controller_profile" => match ctx.switch_controller_profile {
+                            0 => c"handheld".as_ptr(),
+                            1 => c"pro".as_ptr(),
+                            2 => c"dual_joycon".as_ptr(),
+                            3 => c"joycon_right".as_ptr(),
+                            4 => c"joycon_left".as_ptr(),
+                            _ => c"pro".as_ptr(),
+                        },
                         _ => std::ptr::null(),
                     }
                 };
@@ -293,8 +389,18 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
             }
             RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE => {
                 if !data.is_null() {
-                    *(data as *mut bool) = false;
+                    *(data as *mut bool) = ctx.vars_dirty;
+                    ctx.vars_dirty = false;
                 }
+                true
+            }
+            25 /* RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE */ => {
+                if data.is_null() {
+                    return false;
+                }
+                let iface = &mut *(data as *mut RetroSensorInterface);
+                iface.set_sensor_state = sensor_set_state;
+                iface.get_sensor_input = sensor_get_input;
                 true
             }
             RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY | RETRO_ENVIRONMENT_GET_LIBRETRO_PATH => {
@@ -534,6 +640,14 @@ pub unsafe extern "C" fn input_state_callback(
                     0
                 }
             }
+            6 /* RETRO_DEVICE_POINTER */ => match id {
+                0 /* RETRO_DEVICE_ID_POINTER_X */ => ctx.touch_x,
+                1 /* RETRO_DEVICE_ID_POINTER_Y */ => ctx.touch_y,
+                2 /* RETRO_DEVICE_ID_POINTER_PRESSED */ => {
+                    if ctx.touch_frames_remaining > 0 { 1 } else { 0 }
+                }
+                _ => 0,
+            },
             _ => 0,
         }
     })

@@ -6,6 +6,11 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+typedef _EmuSetSwitchModeNative = Void Function(Int32, Uint32);
+typedef _EmuSetSwitchModeDart = void Function(int, int);
+typedef _EmuTriggerShakeNative = Void Function(Int32, Int32);
+typedef _EmuTriggerShakeDart = void Function(int, int);
+
 class FrameData {
   final Uint8List rgba;
   final int width;
@@ -252,6 +257,8 @@ class NativeBridge {
   _EmuSetFloatDart? _setVolume;
   _EmuSetFloatDart? _setFastForward;
   _EmuSwapDiscDart? _swapDisc;
+  _EmuSetSwitchModeDart? _setSwitchMode;
+  _EmuTriggerShakeDart? _triggerShakeOrTouch;
   _EmuPathVoidDart? _saveState;
   _EmuPathVoidDart? _loadState;
   _EmuIntVoidDart? _canSaveState;
@@ -431,6 +438,16 @@ class NativeBridge {
     } catch (_) {
       _canSaveState = null;
       _currentSessionId = null;
+    }
+
+    try {
+      _setSwitchMode = lib.lookupFunction<_EmuSetSwitchModeNative, _EmuSetSwitchModeDart>(
+          'emu_set_switch_mode');
+      _triggerShakeOrTouch = lib.lookupFunction<_EmuTriggerShakeNative, _EmuTriggerShakeDart>(
+          'emu_trigger_shake_or_touch');
+    } catch (_) {
+      _setSwitchMode = null;
+      _triggerShakeOrTouch = null;
     }
 
     try {
@@ -689,6 +706,19 @@ class NativeBridge {
   void swapDisc(int discIndex) {
     _ensureLoaded();
     _swapDisc?.call(discIndex);
+  }
+
+  /// Alterna em tempo real o modo Docked/Handheld e o perfil de controle do Switch:
+  /// 0=Handheld, 1=ProController, 2=DualJoyCon, 3=JoyConRight, 4=JoyConLeft.
+  void setSwitchMode({required bool docked, required int controllerProfile}) {
+    _ensureLoaded();
+    _setSwitchMode?.call(docked ? 1 : 0, controllerProfile.clamp(0, 4));
+  }
+
+  /// Simula gesto de agitar controle (Shake via acelerômetro/giroscópio) e/ou toque na tela.
+  void triggerShakeOrTouch({bool shake = true, bool touch = true}) {
+    _ensureLoaded();
+    _triggerShakeOrTouch?.call(shake ? 1 : 0, touch ? 1 : 0);
   }
 
   bool canSaveState() {

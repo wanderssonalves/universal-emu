@@ -1,5 +1,6 @@
 #include "backend.h"
 #include <cstdio>
+#include <cstring>
 
 namespace {
 retro_environment_t env{};
@@ -12,8 +13,31 @@ retro_hw_render_callback hw{};
 retro_rumble_interface rumble{};
 retro_sensor_interface sensor{};
 bool loaded{}, attached{}, vk_mode{}, has_rumble{}, has_sensor{};
+bool hot_swap_valid{};
+bool hot_swap_docked = true;
+uint8_t hot_swap_profile = 1;
 unsigned video_width = 1280;
 unsigned video_height = 720;
+
+void sync_switch_vars() {
+    if (!env) return;
+    bool updated = false;
+    if (!env(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) || !updated) return;
+    retro_variable var{"ue_switch_docked_mode", nullptr};
+    if (env(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
+        hot_swap_docked = (std::strcmp(var.value, "handheld") != 0);
+        hot_swap_valid = true;
+    }
+    retro_variable pvar{"ue_switch_controller_profile", nullptr};
+    if (env(RETRO_ENVIRONMENT_GET_VARIABLE, &pvar) && pvar.value) {
+        if (std::strcmp(pvar.value, "handheld") == 0) hot_swap_profile = 0;
+        else if (std::strcmp(pvar.value, "pro") == 0) hot_swap_profile = 1;
+        else if (std::strcmp(pvar.value, "dual_joycon") == 0) hot_swap_profile = 2;
+        else if (std::strcmp(pvar.value, "joycon_right") == 0) hot_swap_profile = 3;
+        else if (std::strcmp(pvar.value, "joycon_left") == 0) hot_swap_profile = 4;
+        hot_swap_valid = true;
+    }
+}
 
 void detach() {
     if (attached) switch_detach_gl();
@@ -101,7 +125,14 @@ void retro_run() {
     }
     if (!attached) return;
     poll();
+    sync_switch_vars();
     SwitchPadInput pads[4]{};
+    if (hot_swap_valid) {
+        pads[0].r0 = static_cast<uint8_t>(0x80u | ((hot_swap_profile & 0x07u) << 1) | (hot_swap_docked ? 1u : 0u));
+    }
+    if (input(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED)) {
+        pads[0].r1 = 1;
+    }
     for (unsigned p = 0; p < 4; ++p) {
         uint16_t mask = 0;
         for (unsigned i = 0; i < 16; ++i)

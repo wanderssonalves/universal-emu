@@ -81,6 +81,8 @@ class NativeBridge {
   void setVolume(double volume) {}
   void setFastForward(double multiplier) {}
   void swapDisc(int discIndex) {}
+  void setSwitchMode({required bool docked, required int controllerProfile}) {}
+  void triggerShakeOrTouch({bool shake = true, bool touch = true}) {}
   bool canSaveState() => false;
   int currentSessionId() => 0;
   void saveState(String path) {}

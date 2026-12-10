@@ -93,6 +93,20 @@ pub extern "C" fn emu_swap_disc(disc_index: u32) {
 }
 
 #[no_mangle]
+pub extern "C" fn emu_set_switch_mode(docked: i32, controller_profile: u32) {
+    ffi_catch((), || {
+        crate::set_switch_mode(docked != 0, controller_profile);
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn emu_trigger_shake_or_touch(shake: i32, touch: i32) {
+    ffi_catch((), || {
+        crate::trigger_shake_or_touch(shake != 0, touch != 0);
+    });
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn emu_save_state(path: *const c_char) {
     ffi_catch((), || {
         if let Some(p) = cstr_to_string(path) {

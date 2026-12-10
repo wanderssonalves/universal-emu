@@ -1,4 +1,9 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/bridge/native_bridge.dart';
 import '../../core/theme/app_theme.dart';
@@ -189,16 +194,16 @@ class LibraryScreen extends StatefulWidget {
     if (standaloneExe != null &&
         standaloneExe.isNotEmpty &&
         game.romPath != null) {
-      final ok =
-          NativeBridge.instance.launchStandalone(standaloneExe, game.romPath!);
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text(
-              ok
-                  ? 'Abrindo "${game.title}" no launcher ${brand.deviceName}...'
-                  : 'Não foi possível abrir o executável configurado em Ajustes.',
+        await Navigator.of(context).push(
+          PageRouteBuilder<void>(
+            opaque: true,
+            transitionDuration: const Duration(milliseconds: 180),
+            pageBuilder: (_, __, ___) => _StandaloneLoadingScreen(
+              game: game,
+              brand: brand,
+              exePath: standaloneExe,
+              romPath: game.romPath!,
             ),
           ),
         );
@@ -590,6 +595,166 @@ class _ViewModeIcon extends StatelessWidget {
             color: selected ? AppColors.accent : AppColors.textMuted,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Tela de carregamento em tela cheia sobreposta durante o boot de jogos pesados,
+/// ocultando a interface inicial do emulador até o jogo assumir a tela cheia.
+class _StandaloneLoadingScreen extends StatefulWidget {
+  final GameItem game;
+  final ConsoleBrand brand;
+  final String exePath;
+  final String romPath;
+
+  const _StandaloneLoadingScreen({
+    required this.game,
+    required this.brand,
+    required this.exePath,
+    required this.romPath,
+  });
+
+  @override
+  State<_StandaloneLoadingScreen> createState() =>
+      _StandaloneLoadingScreenState();
+}
+
+class _StandaloneLoadingScreenState extends State<_StandaloneLoadingScreen> {
+  static const MethodChannel _windowChannel =
+      MethodChannel('universal_emu/window');
+  Timer? _autoDismissTimer;
+  String _status = 'Iniciando jogo...';
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _boot();
+  }
+
+  Future<void> _boot() async {
+    try {
+      await _windowChannel.invokeMethod<bool>('setFullscreen', true);
+    } catch (_) {}
+
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    if (!mounted) return;
+
+    final ok = NativeBridge.instance
+        .launchStandalone(widget.exePath, widget.romPath);
+    if (!mounted) return;
+
+    if (!ok) {
+      setState(() {
+        _failed = true;
+        _status = 'Não foi possível iniciar este jogo.';
+      });
+      return;
+    }
+
+    setState(() => _status = 'Carregando shaders e entrando em tela cheia...');
+    _autoDismissTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) Navigator.of(context).pop();
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoDismissTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cover = widget.game.coverPath;
+    final hasCover = !kIsWeb && cover != null && cover.isNotEmpty && File(cover).existsSync();
+
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (hasCover)
+            Opacity(
+              opacity: 0.16,
+              child: Image.file(
+                File(cover),
+                fit: BoxFit.cover,
+              ),
+            ),
+          Container(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: Alignment.center,
+                radius: 0.9,
+                colors: [
+                  AppColors.bg.withValues(alpha: 0.55),
+                  AppColors.bg.withValues(alpha: 0.96),
+                ],
+              ),
+            ),
+          ),
+          Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (hasCover)
+                  ClipRRect(
+                    borderRadius: Radii.mdAll,
+                    child: Image.file(
+                      File(cover),
+                      width: 170,
+                      height: 230,
+                      fit: BoxFit.cover,
+                    ),
+                  )
+                else
+                  ConsoleLogo(brand: widget.brand, size: 84, showCode: true),
+                const SizedBox(height: Spacing.xl),
+                Text(
+                  widget.game.title,
+                  textAlign: TextAlign.center,
+                  style: AppTypography.h2.copyWith(
+                    color: AppColors.text,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: Spacing.xs),
+                Text(
+                  widget.brand.deviceName,
+                  style: AppTypography.mono.copyWith(
+                    fontSize: 12,
+                    color: AppColors.accent,
+                  ),
+                ),
+                const SizedBox(height: Spacing.xl),
+                if (!_failed) ...[
+                  const SizedBox(
+                    width: 240,
+                    child: LinearProgressIndicator(
+                      color: AppColors.accent,
+                      backgroundColor: AppColors.surfaceAlt,
+                      minHeight: 4,
+                    ),
+                  ),
+                  const SizedBox(height: Spacing.md),
+                ],
+                Text(
+                  _status,
+                  style: AppTypography.caption.copyWith(
+                    color: _failed ? AppColors.danger : AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(height: Spacing.xl),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(_failed ? 'Voltar' : 'Ocultar tela de carregamento'),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

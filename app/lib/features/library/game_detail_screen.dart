@@ -223,43 +223,82 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                       ),
                     ),
                   ),
-                  // Título + Sistema no rodapé do Hero
+                  // Cartaz completo + Título + Sistema no rodapé do Hero
                   Positioned(
                     left: Spacing.xxl,
                     right: Spacing.xxl,
                     bottom: Spacing.lg,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: Spacing.sm,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface.withValues(alpha: 0.85),
-                            borderRadius: Radii.xsAll,
-                            border: Border.all(color: AppColors.border),
-                          ),
-                          child: Text(
-                            '${brand.deviceCode} • ${brand.deviceName}',
-                            style: AppTypography.mono.copyWith(
-                              fontSize: 10.5,
-                              color: AppColors.accent,
-                              fontWeight: FontWeight.w600,
+                        if (hasCover) ...[
+                          Container(
+                            width: 140,
+                            height: 188,
+                            decoration: BoxDecoration(
+                              color: AppColors.surface,
+                              borderRadius: Radii.mdAll,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.16),
+                              ),
+                              boxShadow: Elevation.level3,
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Opacity(
+                                  opacity: 0.28,
+                                  child: Image.file(
+                                    File(widget.game.coverPath!),
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                                Image.file(
+                                  File(widget.game.coverPath!),
+                                  fit: BoxFit.contain,
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                        const SizedBox(height: Spacing.sm),
-                        Text(
-                          widget.game.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.h1.copyWith(
-                            fontSize: 32,
-                            height: 1.1,
-                            fontWeight: FontWeight.w700,
+                          const SizedBox(width: Spacing.xl),
+                        ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: Spacing.sm,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.surface.withValues(alpha: 0.85),
+                                  borderRadius: Radii.xsAll,
+                                  border: Border.all(color: AppColors.border),
+                                ),
+                                child: Text(
+                                  '${brand.deviceCode} • ${brand.deviceName}',
+                                  style: AppTypography.mono.copyWith(
+                                    fontSize: 10.5,
+                                    color: AppColors.accent,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: Spacing.sm),
+                              Text(
+                                widget.game.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.h1.copyWith(
+                                  fontSize: 32,
+                                  height: 1.1,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],

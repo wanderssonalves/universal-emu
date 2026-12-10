@@ -385,11 +385,19 @@ class _HomeCarouselTileState extends State<_HomeCarouselTile> {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        if (hasCover)
+                        if (hasCover) ...[
+                          Opacity(
+                            opacity: 0.28,
+                            child: Image.file(
+                              File(widget.game.coverPath!),
+                              fit: BoxFit.cover,
+                            ),
+                          ),
                           Image.file(
                             File(widget.game.coverPath!),
-                            fit: BoxFit.cover,
-                          )
+                            fit: BoxFit.contain,
+                          ),
+                        ]
                         else
                           Container(
                             color: AppColors.surfaceAlt,
@@ -661,9 +669,21 @@ class _WideHighlightCardState extends State<_WideHighlightCard> {
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: hasCover
-                      ? Image.file(
-                          File(widget.game.coverPath!),
-                          fit: BoxFit.cover,
+                      ? Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Opacity(
+                              opacity: 0.26,
+                              child: Image.file(
+                                File(widget.game.coverPath!),
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            Image.file(
+                              File(widget.game.coverPath!),
+                              fit: BoxFit.contain,
+                            ),
+                          ],
                         )
                       : Center(
                           child: ConsoleLogo(brand: brand, size: 42),

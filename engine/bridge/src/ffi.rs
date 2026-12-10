@@ -388,6 +388,18 @@ pub unsafe extern "C" fn emu_launch_standalone(
     }
     if let Some(parent) = std::path::Path::new(&exe).parent() {
         cmd.current_dir(parent);
+        if exe_lower.contains("ryujinx") || exe_lower.contains("eden") {
+            let cfg_path = parent.join("portable").join("Config.json");
+            if let Ok(raw) = std::fs::read_to_string(&cfg_path) {
+                let updated = raw
+                    .replace("\"show_console\": true", "\"show_console\": false")
+                    .replace("\"show_confirm_exit\": true", "\"show_confirm_exit\": false")
+                    .replace("\"check_updates_on_start\": true", "\"check_updates_on_start\": false");
+                if updated != raw {
+                    let _ = std::fs::write(&cfg_path, updated);
+                }
+            }
+        }
         if exe_lower.contains("rpcs3") {
             let gui_dir = parent.join("GuiConfigs");
             let qss_path = gui_dir.join("UniversalEmu.qss");

@@ -13,6 +13,7 @@ import 'features/cores/cores_screen.dart';
 import 'features/home/home_screen.dart';
 import 'features/library/library_persistence.dart';
 import 'features/library/library_screen.dart';
+import 'features/player/player_screen.dart';
 import 'features/profile/profile_screen.dart';
 import 'features/settings/settings_screen.dart';
 
@@ -141,11 +142,14 @@ class _HomeShellState extends State<HomeShell> {
       setState(() => _controllerConnected = connected);
     }
 
-    // Não intercepta navegação da UI enquanto PlayerScreen ou diálogo estiver aberto
-    if (!(ModalRoute.of(context)?.isCurrent ?? true)) {
+    // Não intercepta navegação da UI enquanto PlayerScreen estiver aberto.
+    // Em rotas empilhadas como GameDetailScreen e diálogos, continua navegando!
+    if (PlayerScreen.isActive) {
       _prevGamepadState = state;
       return;
     }
+
+    final isRootRoute = ModalRoute.of(context)?.isCurrent ?? true;
 
     bool edge(int bit) =>
         ((state & (1 << bit)) != 0) && ((_prevGamepadState & (1 << bit)) == 0);
@@ -185,11 +189,11 @@ class _HomeShellState extends State<HomeShell> {
 
     _prevGamepadState = state;
 
-    if (startEdge) {
+    if (startEdge && isRootRoute) {
       setState(() => _quickMenuOpen = !_quickMenuOpen);
       return;
     }
-    if (selectEdge) {
+    if (selectEdge && isRootRoute) {
       final next = (_section.index + 1) % AppSection.values.length;
       setState(() {
         _quickMenuOpen = false;
@@ -197,8 +201,8 @@ class _HomeShellState extends State<HomeShell> {
       });
       return;
     }
-    if (l1Edge) _cycleTabs(-1);
-    if (r1Edge) _cycleTabs(1);
+    if (l1Edge && isRootRoute) _cycleTabs(-1);
+    if (r1Edge && isRootRoute) _cycleTabs(1);
     if (upEdge || repeatDir(4)) _moveFocus(TraversalDirection.up);
     if (downEdge || repeatDir(5)) _moveFocus(TraversalDirection.down);
     if (leftEdge || repeatDir(6)) _moveFocus(TraversalDirection.left);
@@ -232,6 +236,11 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _navigateBack() {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.maybePop();
+      return;
+    }
     if (_quickMenuOpen) {
       setState(() => _quickMenuOpen = false);
       return;
@@ -240,8 +249,6 @@ class _HomeShellState extends State<HomeShell> {
       setState(() => _section = AppSection.library);
       return;
     }
-    final navigator = Navigator.of(context);
-    if (navigator.canPop()) navigator.maybePop();
   }
 
   /// Verdadeiro quando o foco está dentro de um campo de texto. Nesse caso os

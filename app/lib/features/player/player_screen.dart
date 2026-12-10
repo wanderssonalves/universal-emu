@@ -35,6 +35,9 @@ enum FilterMode { crisp, crtScanlines, lcdGrid }
 
 /// Tela de emulação com Padrão de Aparência Unificado + loop real de vídeo 60 FPS via `NativeBridge`.
 class PlayerScreen extends StatefulWidget {
+  /// Verdadeiro enquanto uma sessão de emulação (PlayerScreen) estiver ativa.
+  static bool isActive = false;
+
   final String gameTitle;
   final String system;
   final String coreId;
@@ -113,6 +116,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    PlayerScreen.isActive = true;
     _showMenu = widget.initialShowMenu;
     if (widget.initialCanSaveState != null) {
       _canSaveState = widget.initialCanSaveState!;
@@ -889,6 +893,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    PlayerScreen.isActive = false;
     HardwareKeyboard.instance.removeHandler(_onHardwareKeyEvent);
     _frameTimer?.cancel();
     _raTimer?.cancel();

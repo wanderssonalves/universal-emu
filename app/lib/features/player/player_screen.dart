@@ -1010,7 +1010,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
             RawImage(
               image: _currentFrame,
               fit: isWidescreenFill ? BoxFit.fill : BoxFit.contain,
-              filterQuality: FilterQuality.none,
+              filterQuality: _aspect == AspectMode.pixelPerfect
+                  ? FilterQuality.none
+                  : FilterQuality.medium,
             )
           else
             Center(

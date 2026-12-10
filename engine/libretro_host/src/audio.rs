@@ -162,12 +162,19 @@ impl AudioRing {
         (sample * self.volume).clamp(i16::MIN as f32, i16::MAX as f32) as i16
     }
 
-    /// Recebe 1 frame estéreo na taxa do core e reamostra linearmente para a taxa do dispositivo.
+    /// Recebe 1 frame estéreo na taxa do core e reamostra com controle dinâmico de taxa (DRC)
+    /// para evitar estalos, drift e áudio robótico.
     #[inline]
     pub fn push_sample(&mut self, left: i16, right: i16) {
         let cur_l = left as f32;
         let cur_r = right as f32;
-        let ratio = self.input_sample_rate / self.output_sample_rate;
+
+        // Controle dinâmico suave de taxa (~±0.5%) mantendo o buffer perto de 25% (~120ms)
+        let cap = self.producer.capacity().get().max(1) as f64;
+        let occ = self.producer.occupied_len() as f64;
+        let fill = occ / cap;
+        let drc = 1.0 + ((fill - 0.22).clamp(-0.25, 0.25)) * 0.02;
+        let ratio = (self.input_sample_rate / self.output_sample_rate) * drc;
 
         while self.frac_pos < 1.0 {
             let t = self.frac_pos as f32;

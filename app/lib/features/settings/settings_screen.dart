@@ -1909,28 +1909,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   await _saveSettings();
                 },
               ),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Velocidade Fast-Forward: ${_fastForwardSpeed.toStringAsFixed(1)}x',
-                      style: AppTypography.body.copyWith(fontSize: 13),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 240,
-                    child: Slider(
-                      value: _fastForwardSpeed,
-                      min: 1.5,
-                      max: 8.0,
-                      divisions: 13,
-                      activeColor: AppColors.accent,
-                      onChanged: (v) => setState(() => _fastForwardSpeed = v),
-                      onChangeEnd: (_) => _saveSettings(),
-                    ),
-                  ),
-                ],
-              ),
             ],
           ),
         ),

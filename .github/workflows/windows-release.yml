@@ -1,0 +1,54 @@
+name: Windows release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.2'
+          channel: stable
+      - run: cargo test --workspace --locked
+        working-directory: engine
+      - run: cargo build --release --locked -p bridge
+        working-directory: engine
+      - run: flutter pub get
+        working-directory: app
+      - run: flutter test
+        working-directory: app
+      - run: flutter build windows --release
+        working-directory: app
+      - run: ./installer/package_release.ps1 -SkipCores -OutputDir "$PWD/dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/*.zip
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: package
+      - name: Publish Windows update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="windows-${GITHUB_SHA}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" package/*.zip --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" package/*.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Windows x64 · ${GITHUB_SHA:0:7}" --notes "Atualização do aplicativo e da bridge. Os motores são distribuídos separadamente."
+          fi

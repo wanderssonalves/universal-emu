@@ -16,6 +16,8 @@ import 'features/home/home_screen.dart';
 import 'features/library/game_detail_screen.dart';
 import 'features/library/library_persistence.dart';
 import 'features/library/library_screen.dart';
+import 'features/library/rom_archive.dart';
+import 'features/library/rom_inspector.dart';
 import 'features/player/player_screen.dart';
 import 'features/profile/profile_screen.dart';
 import 'features/settings/settings_screen.dart';
@@ -82,7 +84,7 @@ class _HomeShellState extends State<HomeShell> {
     CoreItem(id: 'mednafen_vb', name: 'Beetle VB', system: 'Virtual Boy', extensions: ['vb', 'vboy'], requiresBios: false, version: 'v1.29'),
     CoreItem(id: 'ue_ps3', name: 'RPCS3', system: 'PlayStation 3', extensions: ['iso', 'pkg', 'bin', 'sfo', 'sfb', 'self', 'elf'], requiresBios: true, version: 'libretro'),
     CoreItem(id: 'ue_vita', name: 'Vita3K', system: 'PlayStation Vita', extensions: ['vpk', 'zip', 'pkg', 'bin'], requiresBios: true, version: 'libretro'),
-    CoreItem(id: 'ue_wiiu', name: 'Cemu', system: 'Wii U', extensions: ['wua', 'wux', 'wud', 'rpx'], requiresBios: false, version: 'libretro'),
+    CoreItem(id: 'ue_wiiu', name: 'Cemu', system: 'Wii U', extensions: ['wua', 'wux', 'wud', 'rpx', 'tmd'], requiresBios: false, version: 'libretro'),
     CoreItem(id: 'ue_switch', name: 'Universal Switch', system: 'Nintendo Switch', extensions: ['nro', 'nsp', 'xci', 'nca'], requiresBios: true, version: 'libretro'),
   ];
 
@@ -98,10 +100,12 @@ class _HomeShellState extends State<HomeShell> {
   DateTime? _lastDirRepeat;
   int _heldDirBits = 0;
 
+  bool _importing = false;
+
   Set<String> get _allAllowedExtensions => CatalogExtensions.derive(
         catalogJson: _catalogJson,
         fallbackCatalog: _catalog,
-      );
+      )..addAll(RomInspector.archiveExtensions);
 
   static const MethodChannel _dropChannel =
       MethodChannel('universal_emu/drop');
@@ -497,11 +501,23 @@ class _HomeShellState extends State<HomeShell> {
     await NativeBridge.instance.saveLibraryJson(encoded);
   }
 
-  Future<CoreItem?> _detectCoreForFile(String path) async {
-    final lower = path.toLowerCase();
-    final dot = lower.lastIndexOf('.');
-    final ext = dot >= 0 ? lower.substring(dot + 1) : '';
-    final matches = _catalog.where((c) => c.extensions.contains(ext)).toList();
+  Future<CoreItem?> _detectCoreForFile(String path, RomInspection inspection) async {
+    final ext = RomInspector.extension(path);
+    if (inspection.coreId != null) {
+      return _catalog.firstWhere((core) => core.id == inspection.coreId);
+    }
+    final extensionsByCore = <String, Set<String>>{};
+    final catalogData = _catalogJson.isEmpty ? null : jsonDecode(_catalogJson);
+    if (catalogData is Map && catalogData['cores'] is List) {
+      for (final entry in catalogData['cores'] as List) {
+        if (entry is Map && entry['id'] is String && entry['extensions'] is List) {
+          extensionsByCore[entry['id'] as String] =
+              (entry['extensions'] as List).whereType<String>().toSet();
+        }
+      }
+    }
+    final matches = _catalog.where((core) => core.extensions.contains(ext) ||
+        (extensionsByCore[core.id]?.contains(ext) ?? false)).toList();
     if (matches.isEmpty || !mounted) return null;
     if (matches.length == 1) return matches.single;
     return showDialog<CoreItem>(
@@ -521,7 +537,16 @@ class _HomeShellState extends State<HomeShell> {
 
   String _cleanTitleFromPath(String path) {
     final sep = path.replaceAll('/', '\\');
-    final fileName = sep.split('\\').last;
+    final components = sep.split('\\');
+    final fileName = components.last;
+    if (fileName.toLowerCase() == 'title.tmd' && components.length > 1) {
+      final package = components[components.length - 2];
+      return package
+          .split(RegExp(r'\.(?:USA|EUR|JPN|KOR)\.', caseSensitive: false))
+          .first
+          .replaceAll(RegExp(r'[._]'), ' ')
+          .trim();
+    }
     final dot = fileName.lastIndexOf('.');
     final stem = dot > 0 ? fileName.substring(0, dot) : fileName;
     return stem.replaceAll('_', ' ').trim();
@@ -546,13 +571,148 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<int> _importPaths(List<String> paths) async {
-    if (paths.isEmpty) return 0;
+    if (paths.isEmpty || _importing) return 0;
+    _importing = true;
+    try {
+      return await _addImportPaths(paths);
+    } finally {
+      _importing = false;
+    }
+  }
 
+  Future<int> _addImportPaths(List<String> paths) async {
+    final skipped = <String>[];
+    final inspected = <String, RomInspection>{};
+    final trackPaths = <String>{};
+    final extensions = _allAllowedExtensions;
+    final storage = Directory('${NativeBridge.instance.dataRootDir}'
+        '${Platform.pathSeparator}roms${Platform.pathSeparator}imported');
+
+    Future<void> collect(String path) async {
+      if (!extensions.contains(RomInspector.extension(path)) ||
+          RomInspector.isSupportFile(path)) return;
+      try {
+        final inspection = await RomInspector.inspect(path);
+        inspected[path] = inspection;
+        for (final track in inspection.tracks) {
+          trackPaths.add(await RomInspector.pathKey(track.path));
+        }
+      } on FormatException catch (error) {
+        skipped.add('${RomInspector.fileName(path)}: ${error.message}');
+      } on FileSystemException {
+        skipped.add('${RomInspector.fileName(path)}: arquivo indisponível.');
+      }
+    }
+
+    final uniquePaths = paths.toSet().toList();
+    for (var i = 0; i < uniquePaths.length; i++) {
+      if (!mounted) return 0;
+      final path = uniquePaths[i];
+      if (!RomInspector.archiveExtensions.contains(RomInspector.extension(path)) ||
+          RomInspector.isSupportFile(path)) {
+        await collect(path);
+        continue;
+      }
+
+      final extraction = RomArchiveExtraction();
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.removeCurrentSnackBar();
+      final progress = messenger.showSnackBar(SnackBar(
+        duration: const Duration(days: 1),
+        content: Row(children: [
+          const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+          const SizedBox(width: 12),
+          Expanded(child: Text('Extraindo ${i + 1}/${uniquePaths.length} · '
+              '${RomInspector.fileName(path)}')),
+        ]),
+        action: SnackBarAction(label: 'Cancelar', onPressed: extraction.cancel),
+      ));
+      try {
+        final before = inspected.length;
+        final folder = await extraction.extract(path, storage);
+        final extracted = await folder.list(recursive: true, followLinks: false)
+            .where((entry) => entry is File).map((entry) => entry.path).toList();
+        final hasVitaManifest = extracted.any((file) => file.replaceAll('\\', '/')
+            .toLowerCase().endsWith('/sce_sys/param.sfo'));
+        if (hasVitaManifest && RomInspector.extension(path) == 'zip') {
+          inspected[path] = const RomInspection(coreId: 'ue_vita');
+          continue;
+        }
+        if (extracted.length > 1 && extracted.every((file) =>
+            const {'bin', 'rom'}.contains(RomInspector.extension(file))) &&
+            const {'zip', '7z'}.contains(RomInspector.extension(path))) {
+          inspected[path] = const RomInspection(coreId: 'fbneo');
+          continue;
+        }
+        for (final file in extracted) {
+          if (RomInspector.archiveExtensions.contains(RomInspector.extension(file))) continue;
+          await collect(file);
+        }
+        if (inspected.length == before) {
+          final hasWiiUContents = extracted.any((file) =>
+              const {'app', 'h3'}.contains(RomInspector.extension(file)));
+          final reason = hasWiiUContents
+              ? 'Pacote Wii U de instalação .app/.h3 sem title.tmd válido. Importe o pacote completo ou um arquivo .wua, .wud, .wux ou .rpx.'
+              : 'Nenhum jogo reconhecido no pacote.';
+          skipped.add('${RomInspector.fileName(path)}: $reason');
+        }
+      } on RomArchiveCancelled {
+        break;
+      } on FormatException catch (error) {
+        skipped.add('${RomInspector.fileName(path)}: ${error.message}');
+      } on FileSystemException {
+        skipped.add('${RomInspector.fileName(path)}: verifique o espaço livre e as permissões.');
+      } finally {
+        if (mounted) progress.close();
+      }
+    }
+
+    final existingPaths = <String>{};
+    final pathsByName = <String, List<String>>{};
+    Future<void> recordPath(String path, [String? key]) async {
+      existingPaths.add(key ?? await RomInspector.pathKey(path));
+      final name = RomInspector.fileName(path).toLowerCase();
+      (pathsByName[name] ??= []).add(path);
+    }
+
+    for (final game in _games) {
+      if (game.romPath case final String path) await recordPath(path);
+    }
     final added = <GameItem>[];
-    for (final path in paths) {
-      final core = await _detectCoreForFile(path);
+    for (final entry in inspected.entries) {
+      final path = entry.key;
+      final key = await RomInspector.pathKey(path);
+      if (trackPaths.contains(key) || existingPaths.contains(key)) continue;
+      final name = RomInspector.fileName(path).toLowerCase();
+      var duplicate = false;
+      for (final previous in pathsByName[name] ?? const <String>[]) {
+        if (!await RomInspector.sameContent(path, previous)) continue;
+        // A byte-identical descriptor may point at different data tracks.
+        if (entry.value.tracks.isNotEmpty) {
+          try {
+            final original = await RomInspector.inspect(previous);
+            if (original.tracks.length != entry.value.tracks.length) continue;
+            var matchingTracks = true;
+            for (var i = 0; i < original.tracks.length; i++) {
+              if (!await RomInspector.sameContent(
+                  original.tracks[i].path, entry.value.tracks[i].path)) {
+                matchingTracks = false;
+                break;
+              }
+            }
+            if (!matchingTracks) continue;
+          } on Exception {
+            continue;
+          }
+        }
+        duplicate = true;
+        break;
+      }
+      if (duplicate) continue;
+      final core = await _detectCoreForFile(path, entry.value);
       if (!mounted) return 0;
       if (core == null) continue;
+      await recordPath(path, key);
       final brand = ConsoleBranding.of(core.id);
       final title = _cleanTitleFromPath(path);
       final id = 'rom-${path.hashCode.abs()}';
@@ -579,31 +739,31 @@ class _HomeShellState extends State<HomeShell> {
       );
     }
 
-    if (added.isEmpty || !mounted) return 0;
-    setState(() {
-      _games.removeWhere((g) => g.romPath == null);
-      for (final g in added) {
-        _games.removeWhere((existing) => existing.romPath == g.romPath);
-        _games.insert(0, g);
-      }
-    });
-    await _persistGames();
+    if (!mounted) return 0;
+    if (added.isNotEmpty) {
+      setState(() {
+        _games.removeWhere((g) => g.romPath == null);
+        _games.insertAll(0, added.reversed);
+      });
+      await _persistGames();
+    }
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
           content: Text(
-            added.length == 1
-                ? '"${added.first.title}" adicionado! Buscando capa oficial...'
-                : '${added.length} jogos adicionados! Buscando capas oficiais...',
+            '${added.length} jogo(s) adicionado(s).'
+            '${skipped.isEmpty ? '' : ' ${skipped.length} arquivo(s) ignorado(s): ${skipped.first}'}',
           ),
         ),
       );
     }
 
-    _fetchCoversInBackground(added);
-    _syncLibraryMilestones();
+    if (added.isNotEmpty) {
+      _fetchCoversInBackground(added);
+      _syncLibraryMilestones();
+    }
     return added.length;
   }
 

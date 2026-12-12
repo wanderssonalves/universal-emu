@@ -303,7 +303,7 @@
       "name": "Cemu",
       "system": "Wii U",
       "backend": "libretro",
-      "extensions": ["wua", "wux", "wud", "rpx"],
+      "extensions": ["wua", "wux", "wud", "rpx", "tmd"],
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/cemu_libretro.dll.zip"

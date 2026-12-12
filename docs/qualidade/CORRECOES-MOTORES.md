@@ -1,0 +1,25 @@
+# Correções e integração no Windows
+
+## Correções verificadas
+
+| Área | Falha ou lacuna | Correção e evidência |
+| --- | --- | --- |
+| Dolphin Wii | O encerramento bloqueava depois de `retro_deinit` e da limpeza do contexto. | A bridge mantém uma referência por DLL Dolphin no Windows para evitar o descarregamento entre sessões. Foram 10 encerramentos no mesmo processo, de 182 a 476 ms, seguidos da abertura de outro core. |
+| Dolphin GameCube | A pasta `Sys` parcial deixava Need for Speed em um frame preto. Os logs indicaram especificamente falta da fonte GameCube. | Os dados oficiais Libretro foram adicionados ao diretório de BIOS preservando os existentes. A mesma DLL e a mesma ISO NKit entregaram 305 frames visíveis; DolphinTool também verificou a ISO integral. |
+| LRPS2 | A interface mostrava código genérico ao faltar BIOS. | A ABI existente foi preservada e ganhou uma função que retorna diagnóstico textual por chamada. Black reproduziu a mensagem com a pasta de BIOS e o nome de exemplo. A inicialização do jogo continua dependente de uma BIOS válida. |
+| Importação | O fluxo aceitava extensões sem verificar a assinatura e podia substituir metadados ao reimportar. | Inspeção de assinatura, validação de ISO e referências CUE/GDI, extração em staging, verificação de CRC pelo extrator e comparação de conteúdo para duplicatas. A barra mostra o item em extração e permite cancelar. Pacote RAR real de Wii U e amostra 7z válida foram extraídos. Os dois arquivos corrompidos foram rejeitados. |
+| Cemu Wii U | Pacotes com `title.tmd` ficavam fora da importação. | O catálogo e o importador reconhecem o TMD acompanhado pelo ticket e pelos conteúdos exigidos. Cemu 2.6 abriu o pacote local Super Mario 3D World com Vulkan. O libretro emitiu apenas frames pretos nesse teste, portanto a instalação usa o executável Cemu para esse jogo. |
+| RPCS3 | A pasta `dev_flash` estava vazia e o runtime relatava firmware ausente. | O firmware local 4.93 foi aceito pelo instalador RPCS3 e o executável x64 carregou o EBOOT de GTA: San Andreas em modo headless. |
+| Vita3K | O executável do Desktop era ARM64 e a chamada passava caminho de arquivo em `-r`, opção reservada ao ID instalado. | A instalação x64 executou o instalador de firmware local 3.74 e importou o VPK de teste ao receber o caminho como argumento posicional. A execução interativa do homebrew segue pendente. |
+| Nintendo 64 e PSP | A bridge antiga da instalação não continha os parâmetros de renderização. | A atualização do Desktop incorporou `f5f38c3`. Probes com a bridge revisada confirmaram vídeo, pausa, retomada, reset, save/load em diretório isolado e parada em ambos. PPSSPP OpenGL acelerado não entregou frames no teste, e Angrylion continua o padrão do N64. |
+| Capas da Home | As duas linhas locais divergiam no enquadramento e na visibilidade dos títulos. | A atualização integrou as alterações de `9db914c` com o recorte mais recente. O Desktop exibiu as fileiras e as capas no perfil atual. |
+
+O Flutter obteve as dependências, passou os 19 testes e compilou a versão Windows release. A análise estática não reportou erros, mas manteve avisos e informações. `cargo check`, `cargo test` e o Clippy foram executados. Os 28 testes Rust passaram e o Clippy reportou avisos. Nenhum motor customizado teve código alterado nesta rodada.
+
+Foram auditadas 27 DLLs instaladas. A tabela registra nove áreas com correção ou mitigação comprovada. Seis sintomas continuam em aberto: boot do PS2 sem BIOS, arquivo Dreamcast corrompido, arquivo Saturn inválido, aceleração N64, aceleração PSP e renderização pelo Cemu libretro.
+
+Um título foi acrescentado à biblioteca, Super Mario 3D World, levando-a de 22 a 23 entradas. O cadastro foi atualizado atomicamente e todas as entradas anteriores foram comparadas campo a campo. Foram restaurados o Quick Resume anterior de Pac-Man, o XP e o tempo de jogo atribuídos pela rodada de teste. A verificação dos 32 saves preexistentes no perfil encontrou os mesmos hashes do backup. O perfil e a instalação receberam backups separados.
+
+O atalho habitual aponta para a build atualizada. O SHA-256 da bridge instalada, da bridge empacotada pelo build local do Flutter e da bridge compilada em Rust é `165AED3D55DE25B81A7ED556C227CE4F1FCB747568A109EE96E3E48C503117D5`.
+
+O processo de publicação para o GitHub começa com o push à `main` e produz o ZIP portátil de Windows x64. O resultado é disponibilizado no [workflow do Windows](https://github.com/wanderssonalves/universal-emu/actions/workflows/windows-release.yml).

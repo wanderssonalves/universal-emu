@@ -184,10 +184,94 @@ fn non_empty_dir(path: &Path) -> bool {
             .unwrap_or(false)
 }
 
+fn ps2_bios_has_rom_directory(path: &Path) -> bool {
+    let Ok(metadata) = path.metadata() else {
+        return false;
+    };
+    if !metadata.is_file() || !(0x400000..=0x800000).contains(&metadata.len()) {
+        return false;
+    }
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let mut entries = bytes.chunks_exact(16);
+    let Some(reset) = entries.position(|entry| entry.starts_with(b"RESET\0")) else {
+        return false;
+    };
+    let mut file_offset = 0usize;
+    for entry in bytes[reset * 16..].chunks_exact(16) {
+        if entry[0] == 0 {
+            break;
+        }
+        let size = u32::from_le_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
+        if entry.starts_with(b"ROMVER\0") {
+            return size >= 14
+                && bytes
+                    .get(file_offset..file_offset + 14)
+                    .is_some_and(|version| {
+                        version[..4].iter().all(u8::is_ascii_digit)
+                            && version[6..].iter().all(u8::is_ascii_digit)
+                    });
+        }
+        file_offset = file_offset.saturating_add(size.saturating_add(15) & !15);
+        if file_offset > bytes.len() {
+            break;
+        }
+    }
+    false
+}
+
 /// Diagnostica se os arquivos de BIOS/firmware esperados por um core estão presentes em `system_dir`.
 pub fn diagnose_core_firmware(core_id: &str, system_dir: &Path) -> CoreFirmwareDiagnostic {
     let sys_display = system_dir.display();
     match core_id {
+        "pcsx2" | "lrps2" => {
+            let bios_dir = system_dir.join("pcsx2").join("bios");
+            let entries = std::fs::read_dir(&bios_dir);
+            let mut found = Vec::new();
+            let mut invalid = false;
+            let mut unreadable = false;
+            match entries {
+                Ok(entries) => {
+                    for entry in entries {
+                        let Ok(entry) = entry else {
+                            unreadable = true;
+                            continue;
+                        };
+                        if ps2_bios_has_rom_directory(&entry.path()) {
+                            found.push(entry.file_name().to_string_lossy().into_owned());
+                        } else if entry.path().extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bin")) {
+                            invalid = true;
+                        }
+                    }
+                }
+                Err(error) => unreadable = error.kind() != io::ErrorKind::NotFound,
+            }
+            found.sort_unstable();
+            let ready = !found.is_empty();
+            let dir = bios_dir.display();
+            let message = if ready {
+                format!("BIOS de PS2 detectada em '{dir}' ({}).", found.join(", "))
+            } else if unreadable {
+                format!("O LRPS2 não conseguiu ler a pasta de BIOS '{dir}'. Verifique as permissões da pasta.")
+            } else if invalid {
+                format!("A BIOS de PS2 em '{dir}' está incompleta ou incompatível. Use um dump extraído de 4 MiB, como SCPH-70012.bin.")
+            } else {
+                format!("BIOS de PS2 ausente. Coloque um dump extraído de 4 MiB, como SCPH-70012.bin, em '{dir}'.")
+            };
+            let expected = "pcsx2/bios/SCPH-70012.bin (nome de exemplo)".to_string();
+            CoreFirmwareDiagnostic {
+                core_id: core_id.to_string(),
+                backend_name: "pcsx2".to_string(),
+                system: "PlayStation 2".to_string(),
+                ready,
+                required: true,
+                expected_files: vec![expected.clone()],
+                found_files: found,
+                missing_files: if ready { Vec::new() } else { vec![expected] },
+                message,
+            }
+        }
         "ue_ps3" | "rpcs3" => {
             let candidates = [
                 ("PS3UPDAT.PUP", system_dir.join("PS3UPDAT.PUP"), false),
@@ -354,6 +438,36 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ue_bios_test_{name}_{nanos}"));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn lrps2_diagnostic_checks_bios_location_and_rom_directory() {
+        let dir = temp_dir("lrps2");
+        let bios_dir = dir.join("pcsx2").join("bios");
+        fs::create_dir_all(&bios_dir).unwrap();
+        let bios = bios_dir.join("console-dump.bin");
+        let mut bytes = vec![0; 0x400000];
+
+        let missing = diagnose_core_firmware("pcsx2", &dir);
+        assert!(!missing.ready);
+        assert!(missing.message.contains("SCPH-70012.bin"));
+        assert!(missing.message.contains(&bios_dir.display().to_string()));
+
+        fs::write(&bios, &bytes).unwrap();
+        let invalid = diagnose_core_firmware("pcsx2", &dir);
+        assert!(!invalid.ready);
+        assert!(invalid.message.contains("incompleta ou incompatível"));
+
+        bytes[16..30].copy_from_slice(b"0200AC20040614");
+        bytes[32..37].copy_from_slice(b"RESET");
+        bytes[44] = 16;
+        bytes[48..54].copy_from_slice(b"ROMVER");
+        bytes[60] = 14;
+        fs::write(&bios, &bytes).unwrap();
+        let found = diagnose_core_firmware("lrps2", &dir);
+        assert!(found.ready);
+        assert_eq!(found.found_files, ["console-dump.bin"]);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

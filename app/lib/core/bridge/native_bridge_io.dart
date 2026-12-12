@@ -93,6 +93,22 @@ typedef _EmuStartDart = int Function(
   Pointer<Utf8> systemDir,
   Pointer<Utf8> saveDir,
 );
+typedef _EmuStartWithErrorNative = Int32 Function(
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+  Size,
+);
+typedef _EmuStartWithErrorDart = int Function(
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+  Pointer<Utf8>,
+  int,
+);
 
 typedef _EmuVoidNative = Void Function();
 typedef _EmuVoidDart = void Function();
@@ -630,7 +646,7 @@ class NativeBridge {
   }
 
   // Serializa abertura e fechamento, inclusive se o jogador sair durante o boot.
-  Future<int> startEmulation({
+  Future<({int code, String? message})> startEmulation({
     required String corePath,
     required String romPath,
   }) {
@@ -640,26 +656,42 @@ class NativeBridge {
     final saves = savesDir;
     final result = _sessionQueue.then((_) => Isolate.run(
       () => _startCore(corePath, romPath, system, saves),
-    )).catchError((Object _) => -1);
+    )).catchError((Object error) => (code: -1, message: 'Falha ao abrir a bridge: $error'));
     _sessionQueue = result.then<void>((_) {});
     return result;
   }
 
-  static int _startCore(String corePath, String romPath, String system, String saves) {
+  static ({int code, String? message}) _startCore(
+    String corePath,
+    String romPath,
+    String system,
+    String saves,
+  ) {
     final lib = _openLibrary();
-    if (lib == null) return -1;
-    final fn = lib.lookupFunction<_EmuStartNative, _EmuStartDart>('emu_start');
+    if (lib == null) return (code: -1, message: 'Bridge de emulação indisponível.');
     final corePtr = corePath.toNativeUtf8();
     final romPtr = romPath.toNativeUtf8();
     final sysPtr = system.toNativeUtf8();
     final savPtr = saves.toNativeUtf8();
+    const messageCapacity = 4096;
+    final messagePtr = calloc<Uint8>(messageCapacity).cast<Utf8>();
     try {
-      return fn(corePtr, romPtr, sysPtr, savPtr);
+      if (lib.providesSymbol('emu_start_with_error')) {
+        final fn = lib.lookupFunction<_EmuStartWithErrorNative, _EmuStartWithErrorDart>(
+          'emu_start_with_error',
+        );
+        final code = fn(corePtr, romPtr, sysPtr, savPtr, messagePtr, messageCapacity);
+        final message = messagePtr.toDartString();
+        return (code: code, message: message.isEmpty ? null : message);
+      }
+      final fn = lib.lookupFunction<_EmuStartNative, _EmuStartDart>('emu_start');
+      return (code: fn(corePtr, romPtr, sysPtr, savPtr), message: null);
     } finally {
       calloc.free(corePtr);
       calloc.free(romPtr);
       calloc.free(sysPtr);
       calloc.free(savPtr);
+      calloc.free(messagePtr);
     }
   }
 

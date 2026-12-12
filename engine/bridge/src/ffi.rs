@@ -35,6 +35,19 @@ pub unsafe extern "C" fn emu_start(
     system_dir: *const c_char,
     save_dir: *const c_char,
 ) -> i32 {
+    emu_start_with_error(core_path, rom_path, system_dir, save_dir, std::ptr::null_mut(), 0)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn emu_start_with_error(
+    core_path: *const c_char,
+    rom_path: *const c_char,
+    system_dir: *const c_char,
+    save_dir: *const c_char,
+    out_msg: *mut u8,
+    out_cap: usize,
+) -> i32 {
+    write_c_message(out_msg, out_cap, "");
     ffi_catch(-3, || {
         let (Some(c), Some(r), Some(sys), Some(sav)) = (
             cstr_to_string(core_path),
@@ -45,9 +58,25 @@ pub unsafe extern "C" fn emu_start(
             return -1;
         };
 
-        match crate::start_emulation(c, r, sys, sav) {
+        let core_id = std::path::Path::new(&c)
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .map(|stem| stem.trim_end_matches("_libretro").to_ascii_lowercase());
+        match crate::start_emulation(c, r, sys.clone(), sav) {
             Ok(()) => 0,
-            Err(_) => -2,
+            Err(error) => {
+                if !out_msg.is_null() && out_cap > 0 {
+                    if let Some(id @ ("pcsx2" | "lrps2")) = core_id.as_deref() {
+                        let diagnostic = crate::diagnose_core_firmware(id.to_string(), sys);
+                        if !diagnostic.ready {
+                            write_c_message(out_msg, out_cap, &diagnostic.message);
+                            return -2;
+                        }
+                    }
+                    write_c_message(out_msg, out_cap, &error);
+                }
+                -2
+            }
         }
     })
 }

@@ -58,11 +58,11 @@ class NativeBridge {
   Future<bool> installCore(String catalogJson, String coreId) async => false;
   bool removeCore(String coreId) => false;
 
-  Future<int> startEmulation({
+  Future<({int code, String? message})> startEmulation({
     required String corePath,
     required String romPath,
   }) async =>
-      -1;
+      (code: -1, message: null);
 
   bool launchStandalone(String exePath, String romPath) => false;
   Future<String?> fetchCover(String system, String title, String cacheKey) async => null;

@@ -452,7 +452,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (widget.system.isNotEmpty) {
       NativeBridge.instance.setNextSystem(widget.system);
     }
-    final code = await NativeBridge.instance.startEmulation(
+    final (code: code, message: message) = await NativeBridge.instance.startEmulation(
       corePath: corePath,
       romPath: romPath,
     );
@@ -460,9 +460,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (!mounted) return;
     if (code != 0) {
       setState(() {
-        _statusMessage = widget.coreId == 'ue_wiiu' || widget.coreId == 'cemu'
+        _statusMessage = message ?? (widget.coreId == 'ue_wiiu' || widget.coreId == 'cemu'
             ? 'Falha ao iniciar o Cemu. Verifique o jogo e o suporte a OpenGL 4.5.'
-            : 'Não foi possível iniciar o jogo (código $code).\nVerifique se o core está baixado e se a BIOS/firmware necessária está em:\n${NativeBridge.instance.biosDir}';
+            : 'Não foi possível iniciar o jogo (código $code).\nVerifique se o core está baixado e se a BIOS/firmware necessária está em:\n${NativeBridge.instance.biosDir}');
       });
       return;
     }

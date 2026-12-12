@@ -460,7 +460,9 @@ pub unsafe extern "C" fn emu_launch_standalone(
     } else if exe_lower.contains("rpcs3") {
         cmd.arg("--no-gui").arg(&rom);
     } else if exe_lower.contains("vita3k") {
-        cmd.arg("--fullscreen").arg("-r").arg(&rom);
+        // Vita3K takes a content path as a positional argument. Its -r
+        // option takes an already installed title ID.
+        cmd.arg("--fullscreen").arg(&rom);
     } else {
         cmd.arg(&rom);
     }

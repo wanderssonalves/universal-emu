@@ -26,6 +26,35 @@ use crate::video::{FrameBuffer, PixelFormat};
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_OP_ID: AtomicU64 = AtomicU64::new(1);
 
+unsafe fn load_core_library(path: &Path) -> Result<Arc<Library>, libloading::Error> {
+    #[cfg(target_os = "windows")]
+    if path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("dolphin_libretro.dll"))
+    {
+        use std::collections::HashMap;
+        use std::sync::OnceLock;
+
+        // Some Dolphin builds finish libretro teardown but hang in FreeLibrary.
+        // Keep one reference per DLL and reuse its code across sessions.
+        static DOLPHIN_LIBRARIES: OnceLock<Mutex<HashMap<PathBuf, Arc<Library>>>> = OnceLock::new();
+        let mut libraries = DOLPHIN_LIBRARIES
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let key = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        if let Some(library) = libraries.get(&key) {
+            return Ok(Arc::clone(library));
+        }
+        let library = Arc::new(Library::new(path)?);
+        libraries.insert(key, Arc::clone(&library));
+        return Ok(library);
+    }
+
+    Library::new(path).map(Arc::new)
+}
+
 pub fn next_op_id() -> u64 {
     NEXT_OP_ID.fetch_add(1, Ordering::SeqCst)
 }
@@ -367,7 +396,7 @@ fn run_core_thread(
     init_tx: Sender<Result<(), HostError>>,
 ) -> Result<(), HostError> {
     unsafe {
-        let lib = Library::new(&config.core_path)
+        let lib = load_core_library(&config.core_path)
             .map_err(|e| HostError::LibraryLoad(e.to_string()))?;
 
         macro_rules! sym {

@@ -362,7 +362,7 @@ class _HomeCarouselTileState extends State<_HomeCarouselTile> with _CoverSize<_H
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 AnimatedScale(
-                  scale: (_hovered || _focused) ? 1.03 : 1.0,
+                  scale: (_hovered || _focused) ? 0.99 : 1.0,
                   duration: Motion.fast,
                   curve: Motion.standard,
                   child: AnimatedContainer(
@@ -373,7 +373,7 @@ class _HomeCarouselTileState extends State<_HomeCarouselTile> with _CoverSize<_H
                     decoration: BoxDecoration(
                       color: AppColors.surfaceAlt,
                       borderRadius: Radii.smAll,
-                      border: Border.all(
+                      border: Border.all(strokeAlign: BorderSide.strokeAlignOutside,
                         color: active ? AppColors.accent : AppColors.borderSubtle,
                         width: (_focused || _hovered) ? 2 : 1,
                       ),
@@ -439,7 +439,7 @@ class _HomeCarouselTileState extends State<_HomeCarouselTile> with _CoverSize<_H
                   ),
                 ),
                 const SizedBox(height: 10),
-                if (widget.wide || _hovered || _focused) ...[
+                ...[
                   Text(
                     widget.game.title,
                     maxLines: 1,
@@ -511,7 +511,7 @@ class _SeeMoreCardState extends State<_SeeMoreCard> {
               decoration: BoxDecoration(
                 color: active ? AppColors.surfaceAlt : AppColors.surface,
                 borderRadius: Radii.smAll,
-                border: Border.all(
+                border: Border.all(strokeAlign: BorderSide.strokeAlignOutside,
                   color: active ? AppColors.accent : AppColors.borderSubtle,
                   width: active ? 2 : 1,
                 ),
@@ -641,7 +641,7 @@ class _WideHighlightCardState extends State<_WideHighlightCard> with _CoverSize<
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  widget.tag.toLowerCase(),
+                  widget.tag.toUpperCase(),
                   style: AppTypography.caption.copyWith(
                     color: AppColors.textMuted,
                     fontSize: 11,
@@ -655,7 +655,7 @@ class _WideHighlightCardState extends State<_WideHighlightCard> with _CoverSize<
                   decoration: BoxDecoration(
                     color: AppColors.surfaceAlt,
                     borderRadius: Radii.smAll,
-                    border: Border.all(
+                    border: Border.all(strokeAlign: BorderSide.strokeAlignOutside,
                       color: active ? AppColors.accent : AppColors.borderSubtle,
                       width: active ? 2 : 1,
                     ),
@@ -713,7 +713,7 @@ mixin _CoverSize<T extends StatefulWidget> on State<T> {
       _stream = FileImage(File(path)).resolve(ImageConfiguration.empty)
         ..addListener(_listener);
     }
-    return (height - 2) * _ratio + 2;
+    return height * _ratio;
   }
 
   @override

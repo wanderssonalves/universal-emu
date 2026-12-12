@@ -388,8 +388,8 @@ class _HomeCarouselTileState extends State<_HomeCarouselTile> with _CoverSize<_H
                         if (hasCover)
                           Image.file(
                             File(widget.game.coverPath!),
-                            fit: BoxFit.contain,
-                            alignment: Alignment.center,
+                            fit: BoxFit.cover,
+                            alignment: Alignment.topCenter,
                           )
                         else
                           Container(
@@ -664,8 +664,8 @@ class _WideHighlightCardState extends State<_WideHighlightCard> with _CoverSize<
                   child: hasCover
                       ? Image.file(
                           File(widget.game.coverPath!),
-                          fit: BoxFit.contain,
-                          alignment: Alignment.center,
+                          fit: BoxFit.cover,
+                          alignment: Alignment.topCenter,
                         )
                       : Center(
                           child: ConsoleLogo(brand: brand, size: 42),

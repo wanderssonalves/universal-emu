@@ -244,21 +244,9 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                               boxShadow: Elevation.level3,
                             ),
                             clipBehavior: Clip.antiAlias,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                Opacity(
-                                  opacity: 0.28,
-                                  child: Image.file(
-                                    File(widget.game.coverPath!),
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
-                                Image.file(
-                                  File(widget.game.coverPath!),
-                                  fit: BoxFit.contain,
-                                ),
-                              ],
+                            child: Image.file(
+                              File(widget.game.coverPath!),
+                              fit: BoxFit.cover,
                             ),
                           ),
                           const SizedBox(width: Spacing.xl),

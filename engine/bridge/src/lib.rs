@@ -2,7 +2,7 @@
 
 pub mod ffi;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -177,6 +177,41 @@ pub fn fetch_cover(
 
 // --- Sessão de Emulação ---
 
+fn check_dolphin_system_files(rom_path: &Path, system_dir: &Path) -> Result<(), String> {
+    use std::io::Read;
+
+    let mut header = [0; 32];
+    let is_gamecube = std::fs::File::open(rom_path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .is_ok()
+        && header[0x1c..] == [0xc2, 0x33, 0x9f, 0x3d];
+    if !is_gamecube {
+        return Ok(());
+    }
+
+    let sys = system_dir.join("dolphin-emu").join("Sys");
+    let missing: Vec<_> = [
+        "GC/font_western.bin",
+        "GC/font_japanese.bin",
+        "codehandler.bin",
+    ]
+    .into_iter()
+    .filter(|name| {
+        !sys.join(name)
+            .metadata()
+            .is_ok_and(|file| file.is_file() && file.len() > 0)
+    })
+    .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "Arquivos de sistema do Dolphin ausentes ou vazios ({}). Extraia a pasta dolphin-emu/Sys do pacote oficial Dolphin.zip do Libretro para '{}'.",
+        missing.join(", "),
+        system_dir.display()
+    ))
+}
+
 pub fn start_emulation(
     core_path: String,
     rom_path: String,
@@ -184,10 +219,24 @@ pub fn start_emulation(
     save_dir: String,
 ) -> Result<(), String> {
     let console_id = NEXT_CONSOLE_ID.swap(0, std::sync::atomic::Ordering::SeqCst);
+    let core_path = PathBuf::from(core_path);
+    let rom_path = PathBuf::from(rom_path);
+    let system_dir = PathBuf::from(system_dir);
+    let is_dolphin = core_path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| {
+            stem.eq_ignore_ascii_case("dolphin_libretro")
+                || stem.eq_ignore_ascii_case("dolphin_libretro_android")
+        });
+    if is_dolphin {
+        check_dolphin_system_files(&rom_path, &system_dir)?;
+    }
+
     let session = CoreSession::start(SessionConfig {
-        core_path: PathBuf::from(core_path),
-        rom_path: PathBuf::from(rom_path),
-        system_dir: PathBuf::from(system_dir),
+        core_path,
+        rom_path,
+        system_dir,
         save_dir: PathBuf::from(save_dir),
         console_id,
     })
@@ -381,6 +430,44 @@ mod tests {
     use super::*;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn dolphin_diagnostic_requires_nonempty_system_assets() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("ue_bridge_dolphin_{nanos}"));
+        let sys = root.join("dolphin-emu/Sys");
+        let gamecube = root.join("game.nkit.iso");
+        let wii = root.join("wii.nkit.iso");
+        fs::create_dir_all(sys.join("GC")).unwrap();
+        let mut header = [0; 32];
+        header[0x1c..].copy_from_slice(&[0xc2, 0x33, 0x9f, 0x3d]);
+        fs::write(&gamecube, header).unwrap();
+        header[0x1c..].fill(0);
+        header[0x18..0x1c].copy_from_slice(&[0x5d, 0x1c, 0x9e, 0xa3]);
+        fs::write(&wii, header).unwrap();
+        fs::write(sys.join("GC/font_japanese.bin"), b"font").unwrap();
+        fs::write(sys.join("GC/font_western.bin"), []).unwrap();
+        fs::write(sys.join("codehandler.bin"), b"code").unwrap();
+
+        let error = start_emulation(
+            "dolphin_libretro.dll".to_owned(),
+            gamecube.to_string_lossy().into_owned(),
+            root.to_string_lossy().into_owned(),
+            "unused".to_owned(),
+        )
+        .unwrap_err();
+        assert!(error.contains("GC/font_western.bin"));
+        assert!(error.contains("Dolphin.zip"));
+        assert!(!error.contains("GC/font_japanese.bin"));
+        assert!(check_dolphin_system_files(&wii, &root).is_ok());
+
+        fs::write(sys.join("GC/font_western.bin"), b"font").unwrap();
+        assert!(check_dolphin_system_files(&gamecube, &root).is_ok());
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn export_saves_zip_archives_nested_files() {

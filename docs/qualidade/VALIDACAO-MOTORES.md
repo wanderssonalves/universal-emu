@@ -1,6 +1,15 @@
 # Validação dos motores no Windows x64
 
-Rodada de 12 de dezembro de 2026. Os 27 motores do catálogo foram encontrados na instalação Desktop. Todos são PE x64, carregaram com as dependências presentes nesta máquina, exportam os 20 símbolos obrigatórios inspecionados e retornaram `retro_api_version = 1`. Esse teste cobre a carga do binário. Os resultados de jogo estão na [matriz de gameplay](TESTES-GAMEPLAY.md).
+## Retomada de 13 de dezembro de 2026
+
+As 27 DLLs x64 carregaram e responderam com API libretro 1. Os catálogos da raiz, do Flutter e do Desktop são idênticos. O teste de preservação de framebuffer WGL passou. Esses resultados não certificam aceleração no N64 ou PSP.
+
+Na bridge release, 13 motores receberam 17 jogos do perfil. Houve vídeo com imagens distintas e saída normal em 16 jogos de 12 motores. Black retornou -2. Nenhum jogo recebeu classificação funcional com base nessa amostra. A automação da janela instalada foi recusada. Continuam pendentes a interação real, o áudio, o teste de tela cheia, a troca de foco e as sessões de 30 minutos.
+
+O backup anterior aos testes contém 5.753 arquivos. Todos os hashes SHA-256 do perfil coincidiram na segunda leitura. A instalação teve 2.715 arquivos copiados sem falha. Os 23 registros tinham caminhos únicos e capas presentes. Nenhum cadastro novo nesta retomada.
+
+## Rodada de 12 de dezembro de 2026
+Os 27 motores do catálogo foram encontrados na instalação Desktop. Todos são PE x64, carregaram com as dependências presentes nesta máquina, exportam os 20 símbolos obrigatórios inspecionados e retornaram `retro_api_version = 1`. Esse teste cobre a carga do binário. Os resultados de jogo estão na [matriz de gameplay](TESTES-GAMEPLAY.md).
 
 | Binário no Desktop | Motor do catálogo | Carga e ABI |
 | --- | --- | --- |

@@ -9,3 +9,12 @@
 | PlayStation 3 | O PUP local foi aceito pelo RPCS3. O boot headless confirmou firmware 4.93, detectou a ISO, o serial BLUS31584 e carregou `PS3_GAME/USRDIR/EBOOT.BIN`. | Validação gráfica na interface e teste de saves pendentes. |
 | Wii U | `7z t` aprovou o RAR e o Cemu independente abriu o `title.tmd` local com Vulkan. | A validação de gameplay, controle e saves continua pendente. |
 | PlayStation Vita | O executável ARM64 foi preservado em backup. A instalação Desktop agora usa Vita3K x64. A CLI instalou o firmware local 3.74 e gerou `vs0` e `os0`. | Teste completo de execução com título compatível na interface. |
+
+## Reconferência de 13 de dezembro de 2026
+
+- **PS2** — A pasta de BIOS continua vazia. A busca por imagens de 4 MiB nos diretórios de emulação, downloads e testes anteriores não encontrou um dump de PS2.
+- **Dreamcast** — O novo teste com `7z t` reproduziu os dois erros de dados (código 2). O índice do 7-Zip declara 1.185.760.800 bytes para a faixa 3. A cópia extraída tem 247.974.328 bytes e falta o descritor GDI de 234 bytes. As faixas 1 e 2 têm os tamanhos declarados. Não foi localizada outra cópia de Sonic Adventure 2.
+- **Saturn** — O único arquivo de Sonic R localizado tem 8.484 bytes e começa com `<!DOCTYPE HTML>`.
+- **PS3** — O arquivo ainda se chama `PS3UPDAT.adding`. A assinatura é `SCEUF` e o tamanho de 206.197.916 bytes corresponde à soma dos tamanhos de cabeçalho e dados declarados. Isso não verifica a integridade criptográfica. O arquivo `dev_flash/vsh/etc/version.txt` indica 4.93 tanto no perfil quanto no RPCS3 do Desktop.
+- **Vita** — As pastas `os0` e `vs0` estão presentes no perfil. O teste de integridade com `7z t` passou nos 12 arquivos de `vitaforge.vpk`. O pacote está disponível para testar a execução do homebrew.
+- **Switch** — Os caminhos cadastrados de Let's Go Pikachu e Brilliant Diamond (NSP), Sword e Scarlet (XCI) existem. O nome do arquivo de Sword menciona atualização e DLCs, mas a ativação desses conteúdos exige validação no motor. O pacote `Shield Beta Eng.rar` contém modificações para RomFS sem imagem de jogo identificada.

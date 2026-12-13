@@ -1,6 +1,14 @@
 # Correções e integração no Windows
 
-## Correções verificadas
+## Retomada de 13/12/2026
+
+- O importador lê o tamanho de volume ISO 9660 em ambas as ordens de bytes e rejeita volumes truncados ou com descritores inconsistentes. Cinco ISOs reais mantiveram a identificação. Uma cópia reduzida a 64 KiB foi rejeitada. Esse teste não substitui a validação de todo o conteúdo.
+- A bridge agora aceita o comando experimental de sensores definido no cabeçalho libretro e o valor legado 25. A seleção do Nunchuk usa a assinatura Wii e o prefixo RMG do disco. A tabela de controles da DLL local associa WiiMote + Nunchuk ao ID 769. O teste unitário cobre o movimento simulado. O ponteiro e a movimentação em jogo continuam pendentes.
+- Rust passou em check, 30 testes ativos e build release. Clippy concluiu com avisos. Dois testes adicionais passaram individualmente, carga das DLLs e framebuffer OpenGL. O Flutter usou uma cópia local do SDK, cache offline e o snapshot da ferramenta via Dart. Os 19 testes e a compilação Windows passaram. A análise reportou 46 informações e um aviso sobre showLabel.
+- SHA-256 da bridge release e da cópia no build Flutter corresponde a B292C6A7632F8C6D0DF8223C7481EA0421C974A0A436A2042D652389F893208A. A instalação anterior permaneceu intacta. A área de trabalho e o índice Git principal estão fora do escopo de escrita disponível. O acesso de automação ao aplicativo foi recusado. GitHub e Actions ficaram inacessíveis pela rede.
+- Os commits f5f38c3 e 968310c estão no histórico local. O patch de 9db914c equivale a 810b86b. O repositório de integração separado contém os commits desta retomada.
+
+## Correções verificadas em 12/12/2026
 
 | Área | Falha ou lacuna | Correção e evidência |
 | --- | --- | --- |
@@ -20,6 +28,6 @@ Foram auditadas 27 DLLs instaladas. A tabela registra nove áreas com correção
 
 Um título foi acrescentado à biblioteca, Super Mario 3D World, levando-a de 22 a 23 entradas. O cadastro foi atualizado atomicamente e todas as entradas anteriores foram comparadas campo a campo. Foram restaurados o Quick Resume anterior de Pac-Man, o XP e o tempo de jogo atribuídos pela rodada de teste. A verificação dos 32 saves preexistentes no perfil encontrou os mesmos hashes do backup. O perfil e a instalação receberam backups separados.
 
-O atalho habitual aponta para a build atualizada. O SHA-256 da bridge instalada, da bridge empacotada pelo build local do Flutter e da bridge compilada em Rust é `165AED3D55DE25B81A7ED556C227CE4F1FCB747568A109EE96E3E48C503117D5`.
+O atalho habitual abriu a build atualizada com janela responsiva. O SHA-256 da bridge carregada em memória, da bridge copiada para o build local do Flutter e da bridge compilada em Rust é `165AED3D55DE25B81A7ED556C227CE4F1FCB747568A109EE96E3E48C503117D5`. O teste de interface anterior confirmou a mensagem de BIOS em Black e o retorno à biblioteca, e abriu Pac-Man pelo mesmo aplicativo. Na validação final, o serviço de automação do Windows ficou indisponível, e o processo e a DLL carregada foram verificados diretamente.
 
 O processo de publicação para o GitHub começa com o push à `main` e produz o ZIP portátil de Windows x64. O resultado é disponibilizado no [workflow do Windows](https://github.com/wanderssonalves/universal-emu/actions/workflows/windows-release.yml).

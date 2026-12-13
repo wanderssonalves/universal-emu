@@ -94,6 +94,13 @@ void main() {
     final track = await file('Disc.bin').writeAsBytes(Uint8List(2352));
     expect((await RomInspector.inspect(descriptor.path)).tracks.single.path,
         track.path);
+    for (final entry in {
+      'SEGA SEGAKATANA': 'flycast',
+      'SEGA SEGASATURN': 'mednafen_saturn',
+    }.entries) {
+      await track.writeAsBytes(Uint8List(2352)..setAll(16, entry.key.codeUnits));
+      expect((await RomInspector.inspect(descriptor.path)).coreId, entry.value);
+    }
   });
 
   test('requires Wii U TMD contents and ticket before selecting Cemu',

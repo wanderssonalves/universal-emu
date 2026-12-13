@@ -299,6 +299,20 @@ class RomInspector {
             .hasMatch(line))) {
       throw const FormatException('CUE sem faixas.');
     }
+    final input = await files.first.open();
+    try {
+      final header = latin1.decode(await input.read(32));
+      for (final offset in [0, 16]) {
+        if (header.startsWith('SEGA SEGAKATANA', offset)) {
+          return RomInspection(coreId: 'flycast', tracks: files);
+        }
+        if (header.startsWith('SEGA SEGASATURN', offset)) {
+          return RomInspection(coreId: 'mednafen_saturn', tracks: files);
+        }
+      }
+    } finally {
+      await input.close();
+    }
     return RomInspection(tracks: files);
   }
 

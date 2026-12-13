@@ -41,14 +41,29 @@ class RomArchiveExtraction {
               .forEach((chunk) {
             if (error.length < 400) error.write(chunk);
           });
+      var tailWarning = false;
+      var extracted = false;
       final diagnostics = Future.wait([
-        process.stdout.drain<void>(),
+        process.stdout
+            .transform(const Utf8Decoder(allowMalformed: true))
+            .transform(const LineSplitter())
+            .forEach((line) {
+          if (line == 'There are data after the end of archive') {
+            tailWarning = true;
+          }
+          if (line == 'Everything is Ok') extracted = true;
+        }),
         readDiagnostics(process.stderr),
       ]);
       final exit = await process.exitCode;
       await diagnostics;
       _checkCancelled();
-      if (exit != 0) {
+      final trailingDataOnly = exit == 1 &&
+          executable.toLowerCase().endsWith(r'\7z.exe') &&
+          tailWarning &&
+          extracted &&
+          error.isEmpty;
+      if (exit != 0 && !trailingDataOnly) {
         final detail = error.toString().trim();
         throw FormatException('Falha na extração (código $exit). '
             'Verifique a integridade do arquivo e o espaço livre. '
@@ -89,7 +104,7 @@ class RomArchiveExtraction {
           [
             'x',
             '-y',
-            '-bso0',
+            '-bso1',
             '-bsp0',
             '-sccUTF-8',
             '-o${staging.absolute.path}',

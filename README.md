@@ -44,7 +44,7 @@ O **Universal_Emu** reúne em uma única interface limpa e responsiva a execuç�
 | **Nintendo Clássico & Portáteis** | NES (`FCEUmm`), SNES (`Snes9x`), Game Boy / Color (`Gambatte`), GBA (`mGBA`), Nintendo 64 (`Mupen64Plus-Next`), Nintendo DS (`melonDS`), Nintendo 3DS (`Azahar`), Virtual Boy (`Beetle VB`) |
 | **PlayStation** | PS1 (`PCSX-ReARMed` HLE), PSP (`PPSSPP`), PS Vita (`Vita3K`), PS3 (`RPCS3`) |
 | **Sega** | Master System / Game Gear (`Genesis Plus GX`), Mega Drive / CD / 32X (`PicoDrive`), Saturn (`Beetle Saturn`), Dreamcast (`Flycast`) |
-| **Outros & Arcade** | Arcade / Neo Geo (`FinalBurn Neo`), PC Engine (`Beetle PCE`), Atari 2600 (`Stella`), Atari 7800 (`ProSystem`), Neo Geo Pocket (`Beetle NeoPop`), WonderSwan (`Beetle WonderSwan`) |
+| **Outros** | Atari 2600 (`Stella`), Atari 7800 (`ProSystem`), Neo Geo Pocket (`Beetle NeoPop`) |
 | **Consoles Modernos & Custom Cores** | Wii U (`Cemu`), Nintendo Switch (`Ryujinx (experimental)` — *suporte experimental via adaptador customizado + launcher*) |
 
 > **Nota:** Motores de consoles modernos podem exigir firmware/BIOS oficial fornecida pelo usuário na pasta `bios/` (configurável em **Ajustes > Pastas & BIOS**). O suporte integrado ao **Nintendo Switch** via `ue_switch_core` encontra-se em estágio **experimental**.

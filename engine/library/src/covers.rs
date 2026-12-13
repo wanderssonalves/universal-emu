@@ -54,11 +54,7 @@ pub fn libretro_repo_name(system: &str) -> &str {
         "PS Vita" | "PlayStation Vita" => "Sony_-_PlayStation_Vita",
         "Atari 2600" => "Atari_-_2600",
         "Atari 7800" => "Atari_-_7800",
-        "Atari Lynx" => "Atari_-_Lynx",
-        "PC Engine / TurboGrafx-16" => "NEC_-_PC_Engine_-_TurboGrafx_16",
         "Neo Geo Pocket / Color" => "SNK_-_Neo_Geo_Pocket_Color",
-        "WonderSwan / Color" => "Bandai_-_WonderSwan_Color",
-        "Arcade / Neo Geo" => "FBNeo_-_Arcade_Games",
         other => other,
     }
 }

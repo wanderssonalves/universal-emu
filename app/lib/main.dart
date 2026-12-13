@@ -76,11 +76,7 @@ class _HomeShellState extends State<HomeShell> {
     CoreItem(id: 'ppsspp', name: 'PPSSPP', system: 'PlayStation Portable (PSP)', extensions: ['iso', 'cso', 'pbp'], requiresBios: false, version: 'v1.17'),
     CoreItem(id: 'stella', name: 'Stella', system: 'Atari 2600', extensions: ['a26'], requiresBios: false, version: 'v6.7'),
     CoreItem(id: 'prosystem', name: 'ProSystem', system: 'Atari 7800', extensions: ['a78'], requiresBios: false, version: 'v1.3'),
-    CoreItem(id: 'handy', name: 'Handy', system: 'Atari Lynx', extensions: ['lnx', 'o'], requiresBios: true, version: 'v0.98'),
-    CoreItem(id: 'mednafen_pce_fast', name: 'Beetle PCE Fast', system: 'PC Engine / TurboGrafx-16', extensions: ['pce'], requiresBios: false, version: 'v1.29'),
     CoreItem(id: 'mednafen_ngp', name: 'Beetle NeoPop', system: 'Neo Geo Pocket / Color', extensions: ['ngp', 'ngc'], requiresBios: false, version: 'v1.29'),
-    CoreItem(id: 'mednafen_wswan', name: 'Beetle WonderSwan', system: 'WonderSwan / Color', extensions: ['ws', 'wsc'], requiresBios: false, version: 'v1.29'),
-    CoreItem(id: 'fbneo', name: 'FinalBurn Neo', system: 'Arcade / Neo Geo', extensions: ['zip', '7z'], requiresBios: false, version: 'v1.0.0'),
     CoreItem(id: 'mednafen_vb', name: 'Beetle VB', system: 'Virtual Boy', extensions: ['vb', 'vboy'], requiresBios: false, version: 'v1.29'),
     CoreItem(id: 'ue_ps3', name: 'RPCS3', system: 'PlayStation 3', extensions: ['iso', 'pkg', 'bin', 'sfo', 'sfb', 'self', 'elf'], requiresBios: true, version: 'libretro'),
     CoreItem(id: 'ue_vita', name: 'Vita3K', system: 'PlayStation Vita', extensions: ['vpk', 'zip', 'pkg', 'bin'], requiresBios: true, version: 'libretro'),
@@ -636,12 +632,6 @@ class _HomeShellState extends State<HomeShell> {
             .toLowerCase().endsWith('/sce_sys/param.sfo'));
         if (hasVitaManifest && RomInspector.extension(path) == 'zip') {
           inspected[path] = const RomInspection(coreId: 'ue_vita');
-          continue;
-        }
-        if (extracted.length > 1 && extracted.every((file) =>
-            const {'bin', 'rom'}.contains(RomInspector.extension(file))) &&
-            const {'zip', '7z'}.contains(RomInspector.extension(path))) {
-          inspected[path] = const RomInspection(coreId: 'fbneo');
           continue;
         }
         for (final file in extracted) {

@@ -973,7 +973,7 @@ class NativeBridge {
             .map((e) => '*.$e')
             .toSet()
             .join(';')
-        : '*.gba;*.gb;*.gbc;*.nes;*.sfc;*.smc;*.n64;*.z64;*.v64;*.nds;*.3ds;*.md;*.gen;*.sms;*.gg;*.chd;*.cue;*.iso;*.cso;*.pbp;*.a26;*.a78;*.pce;*.ws;*.wsc;*.ngp;*.ngc;*.nsp;*.xci;*.nca;*.nro;*.wua;*.wux;*.wud;*.rpx;*.pkg;*.sfo;*.sfb;*.self;*.elf;*.bin;*.vpk;*.zip;*.7z';
+        : '*.gba;*.gb;*.gbc;*.nes;*.sfc;*.smc;*.n64;*.z64;*.v64;*.nds;*.3ds;*.md;*.gen;*.sms;*.gg;*.chd;*.cue;*.iso;*.cso;*.pbp;*.a26;*.a78;*.ngp;*.ngc;*.nsp;*.xci;*.nca;*.nro;*.wua;*.wux;*.wud;*.rpx;*.pkg;*.sfo;*.sfb;*.self;*.elf;*.bin;*.vpk;*.zip;*.7z';
     final script = '''
 Add-Type -AssemblyName System.Windows.Forms
 \$dlg = New-Object System.Windows.Forms.OpenFileDialog
@@ -1245,7 +1245,6 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
         'ps1': 'PlayStation 1 (PS1)\nExtensões: .chd, .cue, .bin, .m3u\nBIOS: scph5501.bin / scph5500.bin / scph5502.bin',
         'ps2': 'PlayStation 2 (PS2)\nExtensões: .iso, .chd, .gz\nBIOS: Obrigatória',
         'psp': 'PlayStation Portable (PSP)\nExtensões: .iso, .cso, .pbp\nBIOS: Não obrigatória',
-        'arcade': 'Arcade / Neo Geo (FBNeo)\nExtensões: .zip, .7z\nBIOS: neogeo.zip (para Neo Geo)',
       };
       for (final entry in systems.entries) {
         final sysDir = Directory('${romsRoot.path}${Platform.pathSeparator}${entry.key}');

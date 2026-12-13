@@ -217,30 +217,6 @@
       }
     },
     {
-      "id": "handy",
-      "name": "Handy",
-      "system": "Atari Lynx",
-      "backend": "libretro",
-      "extensions": ["lnx", "o", "zip"],
-      "requires_bios": true,
-      "downloads": {
-        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/handy_libretro.dll.zip",
-        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/handy_libretro_android.so.zip"
-      }
-    },
-    {
-      "id": "mednafen_pce_fast",
-      "name": "Beetle PCE Fast",
-      "system": "PC Engine / TurboGrafx-16",
-      "backend": "libretro",
-      "extensions": ["pce", "chd", "cue", "ccd", "zip"],
-      "requires_bios": false,
-      "downloads": {
-        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_pce_fast_libretro.dll.zip",
-        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_pce_fast_libretro_android.so.zip"
-      }
-    },
-    {
       "id": "mednafen_ngp",
       "name": "Beetle NeoPop",
       "system": "Neo Geo Pocket / Color",
@@ -250,30 +226,6 @@
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_ngp_libretro.dll.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_ngp_libretro_android.so.zip"
-      }
-    },
-    {
-      "id": "mednafen_wswan",
-      "name": "Beetle WonderSwan",
-      "system": "WonderSwan / Color",
-      "backend": "libretro",
-      "extensions": ["ws", "wsc", "zip"],
-      "requires_bios": false,
-      "downloads": {
-        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_wswan_libretro.dll.zip",
-        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_wswan_libretro_android.so.zip"
-      }
-    },
-    {
-      "id": "fbneo",
-      "name": "FinalBurn Neo",
-      "system": "Arcade / Neo Geo",
-      "backend": "libretro",
-      "extensions": ["zip", "7z"],
-      "requires_bios": false,
-      "downloads": {
-        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/fbneo_libretro.dll.zip",
-        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/fbneo_libretro_android.so.zip"
       }
     },
     {

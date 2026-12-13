@@ -503,7 +503,9 @@ class _SeeMoreCardState extends State<_SeeMoreCard> {
           onTap: widget.onTap,
           child: Align(
             alignment: Alignment.center,
-            child: AnimatedContainer(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: AnimatedContainer(
               duration: Motion.fast,
               width: 196,
               height: 276,
@@ -527,6 +529,7 @@ class _SeeMoreCardState extends State<_SeeMoreCard> {
                   ),
                 ),
               ),
+            ),
             ),
           ),
         ),

@@ -509,12 +509,13 @@ class NativeBridge {
   bool isCoreInstalled(String coreId) {
     if (coreId == 'ue_switch') {
       final sep = Platform.pathSeparator;
-      final binFile = File(coreBinaryPath(coreId));
-      final subDir = '${binFile.parent.path}${sep}ue_switch';
-      return binFile.existsSync() &&
-          File('$subDir${sep}SwitchHost.dll').existsSync() &&
-          File('$subDir${sep}SwitchHost.runtimeconfig.json').existsSync() &&
-          Directory('$subDir${sep}dotnet${sep}host${sep}fxr').existsSync();
+      final exeDir = File(Platform.resolvedExecutable).parent.path;
+      final userProfile = Platform.environment['USERPROFILE'] ?? '';
+      return File('$exeDir${sep}emulators${sep}ryujinx${sep}Ryujinx.exe').existsSync() ||
+          File('$exeDir${sep}emulators${sep}eden${sep}eden.exe').existsSync() ||
+          (userProfile.isNotEmpty &&
+              File('$userProfile${sep}Downloads${sep}Pokemon_Emulacao${sep}01_Emuladores${sep}04_Switch_Ryujinx${sep}Ryujinx.exe')
+                  .existsSync());
     }
     if (File(coreBinaryPath(coreId)).existsSync()) {
       return true;

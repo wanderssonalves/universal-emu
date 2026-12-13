@@ -263,9 +263,9 @@
     },
     {
       "id": "ue_switch",
-      "name": "Nintendo Switch",
+      "name": "Ryujinx",
       "system": "Nintendo Switch",
-      "backend": "libretro",
+      "backend": "standalone",
       "extensions": ["nro", "nsp", "xci", "nca"],
       "requires_bios": true,
       "downloads": {}

@@ -15,6 +15,16 @@ pub use session::{CoreSession, EmuCommand, HostError, SessionConfig};
 pub use state_io::{StateOpResult, StateOpStatus};
 pub use video::{FrameBuffer, PixelFormat};
 
+/// Optional headless sink. Only installed in a single-session QA subprocess.
+pub trait Probe: Sync {
+    fn video(&self, frame: &FrameBuffer, fps: f64, sample_rate: f64);
+    fn pcm(&self, stereo: &[i16], rate: f64);
+    fn input(&self, mask: u16);
+    fn deinitialized(&self);
+}
+
+pub static PROBE: std::sync::OnceLock<&'static dyn Probe> = std::sync::OnceLock::new();
+
 /// Consulta ou instala o firmware do Nintendo Switch usando `ue_switch_libretro.dll`.
 pub fn switch_firmware_op(
     cores_dir: &std::path::Path,

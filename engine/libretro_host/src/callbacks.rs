@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::ffi::{c_char, c_uint, c_void, CStr, CString};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 static HW_ACCEL_N64_PSP: AtomicBool = AtomicBool::new(false);
@@ -67,7 +67,15 @@ pub fn clear_context() {
     });
 }
 
+// QA owns a single core per process. Some cores use audio/input threads
+// without the emulation thread's ACTIVE_CTX.
+static PROBE_PAD: AtomicU16 = AtomicU16::new(0);
+static PROBE_RATE: AtomicU64 = AtomicU64::new(0);
+
 pub fn update_input_bitmask(port: usize, bitmask: u16) {
+    if port == 0 && crate::PROBE.get().is_some() {
+        PROBE_PAD.store(bitmask, Ordering::Relaxed);
+    }
     if port < 4 {
         ACTIVE_CTX.with(|cell| {
             if let Some(ctx) = cell.borrow_mut().as_mut() {
@@ -98,6 +106,9 @@ pub fn get_memory_map_descriptors() -> Vec<retro_memory_descriptor> {
 }
 
 pub fn set_system_av_info(av_info: retro_system_av_info) {
+    if crate::PROBE.get().is_some() {
+        PROBE_RATE.store(av_info.timing.sample_rate.to_bits(), Ordering::Relaxed);
+    }
     ACTIVE_CTX.with(|cell| {
         if let Some(ctx) = cell.borrow_mut().as_mut() {
             ctx.av_info = av_info;
@@ -526,6 +537,9 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                     }
                 }
                 ctx.av_info = av;
+                if crate::PROBE.get().is_some() {
+                    PROBE_RATE.store(av.timing.sample_rate.to_bits(), Ordering::Relaxed);
+                }
                 ctx.audio.set_input_sample_rate(av.timing.sample_rate);
                 true
             }
@@ -567,6 +581,10 @@ pub unsafe extern "C" fn video_refresh_callback(
                     fb.height = height;
                     fb.frame_id = fb.frame_id.wrapping_add(1);
                     gl.read_rgba(width, height, flip_y, &mut fb.pixels_rgba);
+                    if let Some(probe) = crate::PROBE.get() {
+                        let t = &ctx.av_info.timing;
+                        probe.video(&fb, t.fps, t.sample_rate);
+                    }
                 };
             }
         });
@@ -598,11 +616,19 @@ pub unsafe extern "C" fn video_refresh_callback(
                 ctx.pixel_format,
                 &mut fb.pixels_rgba,
             );
+            if let Some(probe) = crate::PROBE.get() {
+                let t = &ctx.av_info.timing;
+                probe.video(&fb, t.fps, t.sample_rate);
+            }
         };
     });
 }
 
 pub unsafe extern "C" fn audio_sample_callback(left: i16, right: i16) {
+    if let Some(probe) = crate::PROBE.get() {
+        probe.pcm(&[left, right], f64::from_bits(PROBE_RATE.load(Ordering::Relaxed)));
+        return;
+    }
     ACTIVE_CTX.with(|cell| {
         if let Some(ctx) = cell.borrow_mut().as_mut() {
             ctx.audio.push_sample(left, right);
@@ -613,6 +639,11 @@ pub unsafe extern "C" fn audio_sample_callback(left: i16, right: i16) {
 pub unsafe extern "C" fn audio_sample_batch_callback(data: *const i16, frames: usize) -> usize {
     if data.is_null() || frames == 0 {
         return 0;
+    }
+    if let Some(probe) = crate::PROBE.get() {
+        let samples = std::slice::from_raw_parts(data, frames * 2);
+        probe.pcm(samples, f64::from_bits(PROBE_RATE.load(Ordering::Relaxed)));
+        return frames;
     }
     ACTIVE_CTX.with(|cell| {
         if let Some(ctx) = cell.borrow_mut().as_mut() {
@@ -637,6 +668,18 @@ pub unsafe extern "C" fn input_state_callback(
     if port >= 4 {
         return 0;
     }
+    if port == 0 && device & 0xff == RETRO_DEVICE_JOYPAD {
+        if let Some(probe) = crate::PROBE.get() {
+            let pad = PROBE_PAD.load(Ordering::Relaxed);
+            if id == 256 {
+                probe.input(pad);
+                return pad as i16;
+            }
+            let pressed = pad & 1u16.checked_shl(id).unwrap_or(0);
+            probe.input(pressed);
+            return i16::from(pressed != 0);
+        }
+    }
     ACTIVE_CTX.with(|cell| {
         let borrow = cell.borrow();
         let Some(ctx) = borrow.as_ref() else {
@@ -656,7 +699,14 @@ pub unsafe extern "C" fn input_state_callback(
             }
             5 /* RETRO_DEVICE_ANALOG */ => {
                 if index < 2 && id < 2 {
-                    ctx.analog_axes[port as usize][(index as usize) * 2 + (id as usize)]
+                    let value = ctx.analog_axes[port as usize][(index as usize) * 2 + (id as usize)];
+                    // The host mirrors D-pad right onto the left stick.
+                    if port == 0 && index == 0 && id == 0 && value > 0 {
+                        if let Some(probe) = crate::PROBE.get() {
+                            probe.input(ctx.input_bitmasks[0] & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT));
+                        }
+                    }
+                    value
                 } else if index == 2 && id < 16 {
                     // RETRO_DEVICE_INDEX_ANALOG_BUTTON (ex.: gatilhos analógicos L2/R2)
                     if (ctx.input_bitmasks[port as usize] & (1 << id)) != 0 {

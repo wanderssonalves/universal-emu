@@ -22,7 +22,12 @@ impl AudioRing {
     pub fn new(initial_input_rate: f64) -> Self {
         let host = cpal::default_host();
         let (output_rate, channels, device_opt, config_opt) =
-            if let Some(device) = host.default_output_device() {
+            if let Some(device) = crate::PROBE
+                .get()
+                .is_none()
+                .then(|| host.default_output_device())
+                .flatten()
+            {
                 if let Ok(config) = device.default_output_config() {
                     (
                         config.sample_rate().0 as f64,

@@ -26,6 +26,20 @@ use crate::video::{FrameBuffer, PixelFormat};
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_OP_ID: AtomicU64 = AtomicU64::new(1);
 
+// This exact Pac-Man Collection 40th Anniversary dump sets the unsupported
+// high mapper bit 0x0800. ProSystem then treats a banked cart as linear.
+// Retain SuperGame (0x02) and never edit the user's file or other carts.
+fn normalize_prosystem_header(core: &Path, bytes: &mut [u8]) {
+    use sha1::{Digest, Sha1};
+    if core.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("prosystem_libretro"))
+        && bytes.len() == 128 + 131072
+        && bytes[53..55] == [8, 2]
+        && format!("{:x}", Sha1::digest(&*bytes)) == "3830154cd50c0355e55a13611377377fa6442972"
+    {
+        bytes[53] = 0;
+    }
+}
+
 fn is_dolphin_core(path: &Path) -> bool {
     path.file_stem()
         .and_then(|name| name.to_str())
@@ -512,7 +526,9 @@ fn run_core_thread(
         let rom_bytes = if sys_info.need_fullpath {
             None
         } else {
-            Some(std::fs::read(&config.rom_path)?)
+            let mut bytes = std::fs::read(&config.rom_path)?;
+            normalize_prosystem_header(&config.core_path, &mut bytes);
+            Some(bytes)
         };
 
         let game_info = retro_game_info {
@@ -704,7 +720,11 @@ fn run_core_thread(
             }
 
             // Combina input do teclado/touch com gamepads físicos (XInput + gilrs + WinMM + HID)
-            let ports = crate::winmm_pad::poll_all_ports();
+            let ports = if crate::PROBE.get().is_some() {
+                Default::default()
+            } else {
+                crate::winmm_pad::poll_all_ports()
+            };
             for port in 0..4 {
                 let p = ports[port];
                 let kb = keyboard_bitmasks[port];
@@ -761,6 +781,9 @@ fn run_core_thread(
         notify_hw_context_destroy();
         retro_unload_game();
         retro_deinit();
+        if let Some(probe) = crate::PROBE.get() {
+            probe.deinitialized();
+        }
     }
 
     Ok(())
@@ -883,6 +906,16 @@ mod tests {
             .unwrap()
             .as_nanos();
         std::env::temp_dir().join(format!("ue_sess_{name}_{nanos}"))
+    }
+
+    #[test]
+    fn unrelated_a78_mapper_is_never_rewritten() {
+        let mut bytes = vec![0; 128 + 131072];
+        bytes[53..55].copy_from_slice(&[8, 2]);
+        let original = bytes.clone();
+        normalize_prosystem_header(Path::new("prosystem_libretro.dll"), &mut bytes);
+        assert_eq!(bytes, original);
+        normalize_prosystem_header(Path::new("prosystem_libretro.dll"), &mut []);
     }
 
     #[test]

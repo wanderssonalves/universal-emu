@@ -13,4 +13,5 @@ libloading.workspace = true
 log.workspace = true
 retroachievements = { path = "../retroachievements" }
 ringbuf.workspace = true
+sha1.workspace = true
 thiserror.workspace = true

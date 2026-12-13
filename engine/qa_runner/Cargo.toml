@@ -1,0 +1,14 @@
+[package]
+name = "ue_self_eval"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+libretro_host = { path = "../libretro_host" }
+core_manager = { path = "../core_manager" }
+libloading.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Diagnostics_Debug", "Win32_System_Threading"] }

@@ -37,12 +37,13 @@ O **Universal_Emu** reúne em uma única interface limpa e responsiva a execuç�
 
 ---
 
-## Sistemas Suportados (28 Cores)
+## Sistemas suportados (23 motores)
 
 | Categoria | Sistemas & Motores |
 | :--- | :--- |
 | **Nintendo Clássico & Portáteis** | NES (`FCEUmm`), SNES (`Snes9x`), Game Boy / Color (`Gambatte`), GBA (`mGBA`), Nintendo 64 (`Mupen64Plus-Next`), Nintendo DS (`melonDS`), Nintendo 3DS (`Azahar`), Virtual Boy (`Beetle VB`) |
-| **PlayStation** | PS1 (`PCSX-ReARMed` HLE), PSP (`PPSSPP`), PS Vita (`Vita3K`), PS3 (`RPCS3`) |
+| **Nintendo de mesa** | GameCube e Wii (`Dolphin`) |
+| **PlayStation** | PS1 (`PCSX-ReARMed` HLE), PS2 (`LRPS2`), PSP (`PPSSPP`), PS Vita (`Vita3K`), PS3 (`RPCS3`) |
 | **Sega** | Master System / Game Gear (`Genesis Plus GX`), Mega Drive / CD / 32X (`PicoDrive`), Saturn (`Beetle Saturn`), Dreamcast (`Flycast`) |
 | **Outros** | Atari 2600 (`Stella`), Atari 7800 (`ProSystem`), Neo Geo Pocket (`Beetle NeoPop`) |
 | **Consoles Modernos & Custom Cores** | Wii U (`Cemu`), Nintendo Switch (`Ryujinx (experimental)` — *suporte experimental via adaptador customizado + launcher*) |
@@ -50,6 +51,24 @@ O **Universal_Emu** reúne em uma única interface limpa e responsiva a execuç�
 > **Nota:** Motores de consoles modernos podem exigir firmware/BIOS oficial fornecida pelo usuário na pasta `bios/` (configurável em **Ajustes > Pastas & BIOS**). O suporte integrado ao **Nintendo Switch** via `ue_switch_core` encontra-se em estágio **experimental**.
 
 ---
+
+## Como testar os emuladores no Windows x64
+
+Com o [Rust e as ferramentas de compilação](#pré-requisitos) instalados, abra o PowerShell na raiz do repositório e execute
+
+```powershell
+cargo run --manifest-path engine/Cargo.toml --release -p ue_self_eval -- --seconds 10
+```
+
+O comando procura o Universal Emu na Área de Trabalho, lê os jogos cadastrados e mede 10 segundos por jogo após a chegada do primeiro frame. Os saves de teste ficam em pastas temporárias. Para medir por mais tempo, troque `10` por `30`.
+
+Se a instalação estiver em outra pasta ou você quiser testar uma coleção separada, ajuste os caminhos no exemplo abaixo.
+
+```powershell
+cargo run --manifest-path engine/Cargo.toml --release -p ue_self_eval -- --desktop "D:\Universal Emu" --roms "D:\Jogos de teste" --seconds 30
+```
+
+Os resultados locais substituem os arquivos [SELF-EVAL-REPORT.md](docs/qualidade/SELF-EVAL-REPORT.md) e [SELF-EVAL-REPORT.json](docs/qualidade/SELF-EVAL-REPORT.json). Para mantê-los separados, acrescente `--out "D:\Resultados"`. O [guia de autoavaliação](docs/qualidade/SELF-EVAL.md) explica a pontuação, o uso em CI e como indicar BIOS e jogos. Use seus próprios arquivos e mantenha-os fora do Git.
 
 ## Arquitetura do Projeto
 

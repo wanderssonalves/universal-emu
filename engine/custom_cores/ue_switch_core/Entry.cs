@@ -133,6 +133,7 @@ public static unsafe class Entry {
     static VulkanRenderer vkRenderer;
     static IRenderer activeRenderer;
     static Thread vkRenderThread;
+    static TaskCompletionSource gpuLoopDone;
     static CancellationTokenSource gpuCts;
     static readonly object vkFrameLock = new();
     static readonly AutoResetEvent vkFrameEvent = new(false);
@@ -295,6 +296,7 @@ public static unsafe class Entry {
         var old = device;
         var oldHwnd = vkHwnd;
         var oldRenderThread = vkRenderThread;
+        var oldLoopDone = gpuLoopDone;
         var oldCts = gpuCts;
         device = null;
         renderer = null;
@@ -302,6 +304,7 @@ public static unsafe class Entry {
         vkRenderer = null;
         activeRenderer = null;
         vkRenderThread = null;
+        gpuLoopDone = null;
         gpuCts = null;
         vkHwnd = 0;
         useVulkan = false;
@@ -311,17 +314,28 @@ public static unsafe class Entry {
             try { oldCts?.Cancel(); } catch {}
             if (old != null) {
                 try { old.Gpu.GPFifo.Interrupt(); } catch {}
-                var disposeTask = Task.Run(() => {
+                // DisposeGpu stops ThreadedRenderer.RunLoop, wakes its queue,
+                // and joins the GPU and render threads. Await the complete
+                // teardown instead of racing ahead after a fixed timeout.
+                Task.Run(() =>
+                {
                     try { old.Dispose(); }
                     finally { old.DisposeGpu(); }
-                });
-                disposeTask.Wait(TimeSpan.FromSeconds(3));
+                }).GetAwaiter().GetResult();
             }
-            if (oldRenderThread is { IsAlive: true }) oldRenderThread.Join(1000);
+            if (oldRenderThread is { IsAlive: true }) oldRenderThread.Join();
+            oldLoopDone?.Task.GetAwaiter().GetResult();
             try { oldCts?.Dispose(); } catch {}
         } finally {
             if (oldHwnd != 0) { try { DestroyWindow(oldHwnd); } catch {} }
             lock (queue) queue.Clear();
+            lock (vkFrameLock) {
+                if (vkBackBuf != 0) Marshal.FreeHGlobal(vkBackBuf);
+                if (vkFrontBuf != 0) Marshal.FreeHGlobal(vkFrontBuf);
+                vkBackBuf = vkFrontBuf = 0;
+                vkBackCap = vkFrontCap = 0;
+                vkFrameW = vkFrameH = 0;
+            }
             GC.Collect();
             GC.WaitForPendingFinalizers();
         }
@@ -483,25 +497,40 @@ public static unsafe class Entry {
             var dev = device;
             var ren = activeRenderer;
             var cts = gpuCts;
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            gpuLoopDone = done;
             vkRenderThread = new Thread(() => {
                 try {
                     ren.Initialize(default);
                     ren.Window.SetSize(width, height);
                     ren.RunLoop(() => {
-                        dev.Gpu.SetGpuThread();
-                        dev.Gpu.InitializeShaderCache(cts.Token);
-                        while (!stopped) {
-                            if (dev.WaitFifo()) dev.ProcessFrame();
-                            while (dev.ConsumeFrameAvailable()) {
-                                dev.PresentFrame(() => {});
+                        try {
+                            dev.Gpu.SetGpuThread();
+                            dev.Gpu.InitializeShaderCache(cts.Token);
+                            while (!stopped && !cts.IsCancellationRequested) {
+                                if (dev.WaitFifo() && !stopped) dev.ProcessFrame();
+                                while (!stopped && dev.ConsumeFrameAvailable()) {
+                                    dev.PresentFrame(() => {});
+                                }
                             }
-                        }
-                        if (ren is Ryujinx.Graphics.GAL.Multithreading.ThreadedRenderer threaded) {
-                            threaded.FlushThreadedCommands();
+                            if (ren is Ryujinx.Graphics.GAL.Multithreading.ThreadedRenderer threaded) {
+                                threaded.FlushThreadedCommands();
+                            }
+                        } catch (OperationCanceledException) when (cts.IsCancellationRequested) {
+                            // Normal shutdown during shader compilation.
+                        } catch (Exception ex) {
+                            if (!stopped) try { Console.Error.WriteLine(ex); } catch {}
+                            stopped = true;
+                        } finally {
+                            done.TrySetResult();
                         }
                     });
                 } catch (Exception ex) {
                     if (!stopped) try { Console.Error.WriteLine(ex); } catch {}
+                    stopped = true;
+                } finally {
+                    // Also release Close when initialization failed before RunLoop.
+                    done.TrySetResult();
                 }
             }) {
                 Name = "UE.VkRenderThread",

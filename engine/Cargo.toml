@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "qa_runner",
     "libretro_host",
     "core_manager",
     "library",

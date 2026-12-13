@@ -1,0 +1,1621 @@
+{
+  "schema": 2,
+  "unix_time": 1797203713,
+  "seconds": 10,
+  "catalog": {
+    "active": 23,
+    "flutter": true,
+    "desktop": true,
+    "historical": 4
+  },
+  "ignored_files": 0,
+  "score": 8.53,
+  "cores": [
+    {
+      "id": "fceumm",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "APROVADO",
+          "score": 10.0,
+          "issues": [],
+          "metrics": {
+            "boot_ms": 14,
+            "first_frame_ms": 19,
+            "seconds": 10.0002415,
+            "frames": 601,
+            "visible": 601,
+            "distinct": 84,
+            "width": 256,
+            "height": 240,
+            "fps": 60.09854862005083,
+            "target_fps": 60.09982652067104,
+            "low_1pct": 57.666357831283605,
+            "frame_ms": 16.640216500000022,
+            "last_gap_ms": 4.9775,
+            "sample_rate": 48000.0,
+            "pcm_pairs": 479982,
+            "non_silent_pairs": 74998,
+            "starvation_ms": 13.30383333333369,
+            "buttons_read": 392,
+            "frames_after_input": 481,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 17,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        },
+        {
+          "status": "PARCIAL",
+          "score": 8.5,
+          "issues": [
+            "PCM ausente ou silencioso"
+          ],
+          "metrics": {
+            "boot_ms": 7,
+            "first_frame_ms": 13,
+            "seconds": 10.0007696,
+            "frames": 601,
+            "visible": 601,
+            "distinct": 491,
+            "width": 256,
+            "height": 240,
+            "fps": 60.095375059935385,
+            "target_fps": 60.09982652067104,
+            "low_1pct": 57.70640137110411,
+            "frame_ms": 16.640798166666663,
+            "last_gap_ms": 5.4922,
+            "sample_rate": 48000.0,
+            "pcm_pairs": 479982,
+            "non_silent_pairs": 0,
+            "starvation_ms": 12.974833333333637,
+            "buttons_read": 392,
+            "frames_after_input": 481,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 17,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        }
+      ],
+      "score": 9.25,
+      "status": "PARCIAL"
+    },
+    {
+      "id": "snes9x",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "APROVADO",
+          "score": 10.0,
+          "issues": [],
+          "metrics": {
+            "boot_ms": 57,
+            "first_frame_ms": 63,
+            "seconds": 10.0002401,
+            "frames": 603,
+            "visible": 511,
+            "distinct": 348,
+            "width": 512,
+            "height": 224,
+            "fps": 60.29855223176092,
+            "target_fps": 60.098811862348406,
+            "low_1pct": 55.27466375237583,
+            "frame_ms": 16.587365946843835,
+            "last_gap_ms": 3.2556,
+            "sample_rate": 32040.0,
+            "pcm_pairs": 321110,
+            "non_silent_pairs": 175801,
+            "starvation_ms": 12.1278,
+            "buttons_read": 392,
+            "frames_after_input": 481,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 15,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        }
+      ],
+      "score": 10.0,
+      "status": "APROVADO"
+    },
+    {
+      "id": "gambatte",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "APROVADO",
+          "score": 10.0,
+          "issues": [],
+          "metrics": {
+            "boot_ms": 9,
+            "first_frame_ms": 14,
+            "seconds": 10.0001889,
+            "frames": 596,
+            "visible": 499,
+            "distinct": 48,
+            "width": 160,
+            "height": 144,
+            "fps": 59.598874177266794,
+            "target_fps": 59.72750056960583,
+            "low_1pct": 50.2711289555,
+            "frame_ms": 16.772102689075624,
+            "last_gap_ms": 9.5597,
+            "sample_rate": 32768.0,
+            "pcm_pairs": 327967,
+            "non_silent_pairs": 191829,
+            "starvation_ms": 12.074549609375,
+            "buttons_read": 392,
+            "frames_after_input": 477,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 17,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        },
+        {
+          "status": "APROVADO",
+          "score": 10.0,
+          "issues": [],
+          "metrics": {
+            "boot_ms": 4,
+            "first_frame_ms": 9,
+            "seconds": 10.0002023,
+            "frames": 597,
+            "visible": 597,
+            "distinct": 142,
+            "width": 160,
+            "height": 144,
+            "fps": 59.69879229343191,
+            "target_fps": 59.72750056960583,
+            "low_1pct": 57.52460135451261,
+            "frame_ms": 16.743837080536906,
+            "last_gap_ms": 9.5981,
+            "sample_rate": 32768.0,
+            "pcm_pairs": 327820,
+            "non_silent_pairs": 49577,
+            "starvation_ms": 12.848853515624995,
+            "buttons_read": 392,
+            "frames_after_input": 478,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 17,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        }
+      ],
+      "score": 10.0,
+      "status": "APROVADO"
+    },
+    {
+      "id": "mgba",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "APROVADO",
+          "score": 10.0,
+          "issues": [],
+          "metrics": {
+            "boot_ms": 69,
+            "first_frame_ms": 75,
+            "seconds": 10.0002721,
+            "frames": 597,
+            "visible": 557,
+            "distinct": 235,
+            "width": 240,
+            "height": 160,
+            "fps": 59.69837560719973,
+            "target_fps": 59.727500915527344,
+            "low_1pct": 54.380730369462675,
+            "frame_ms": 16.7466798657718,
+            "last_gap_ms": 7.4188,
+            "sample_rate": 65536.0,
+            "pcm_pairs": 655056,
+            "non_silent_pairs": 419602,
+            "starvation_ms": 15.594710937499984,
+            "buttons_read": 392,
+            "frames_after_input": 478,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 18,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        }
+      ],
+      "score": 10.0,
+      "status": "APROVADO"
+    },
+    {
+      "id": "mednafen_vb",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "PARCIAL",
+          "score": 8.5,
+          "issues": [
+            "PCM ausente ou silencioso"
+          ],
+          "metrics": {
+            "boot_ms": 6,
+            "first_frame_ms": 17,
+            "seconds": 10.0001894,
+            "frames": 503,
+            "visible": 500,
+            "distinct": 17,
+            "width": 384,
+            "height": 224,
+            "fps": 50.29904733604346,
+            "target_fps": 50.27,
+            "low_1pct": 46.60270186931205,
+            "frame_ms": 19.895293625497995,
+            "last_gap_ms": 2.9064,
+            "sample_rate": 44100.0,
+            "pcm_pairs": 441232,
+            "non_silent_pairs": 0,
+            "starvation_ms": 12.562472335601097,
+            "buttons_read": 392,
+            "frames_after_input": 402,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 20,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        }
+      ],
+      "score": 8.5,
+      "status": "PARCIAL"
+    },
+    {
+      "id": "mupen64plus_next",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "PARCIAL",
+          "score": 8.5,
+          "issues": [
+            "FPS ou cadência abaixo do limite"
+          ],
+          "metrics": {
+            "boot_ms": 67,
+            "first_frame_ms": 2341,
+            "seconds": 10.0007356,
+            "frames": 503,
+            "visible": 465,
+            "distinct": 465,
+            "width": 640,
+            "height": 240,
+            "fps": 50.29630020415698,
+            "target_fps": 60.0,
+            "low_1pct": 3.440129082816865,
+            "frame_ms": 19.861581872509937,
+            "last_gap_ms": 18.2355,
+            "sample_rate": 44100.0,
+            "pcm_pairs": 429652,
+            "non_silent_pairs": 348025,
+            "starvation_ms": 268.0446294784581,
+            "buttons_read": 392,
+            "frames_after_input": 382,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 26,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        }
+      ],
+      "score": 8.5,
+      "status": "PARCIAL"
+    },
+    {
+      "id": "melonds",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "APROVADO",
+          "score": 10.0,
+          "issues": [],
+          "metrics": {
+            "boot_ms": 238,
+            "first_frame_ms": 243,
+            "seconds": 10.0001713,
+            "frames": 598,
+            "visible": 554,
+            "distinct": 18,
+            "width": 256,
+            "height": 384,
+            "fps": 59.79897564354723,
+            "target_fps": 59.89830780029297,
+            "low_1pct": 50.467412350721595,
+            "frame_ms": 16.67094288107202,
+            "last_gap_ms": 14.1279,
+            "sample_rate": 32768.0,
+            "pcm_pairs": 327142,
+            "non_silent_pairs": 204545,
+            "starvation_ms": 33.5113,
+            "buttons_read": 392,
+            "frames_after_input": 479,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 34,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        },
+        {
+          "status": "PARCIAL",
+          "score": 8.5,
+          "issues": [
+            "PCM ausente ou silencioso"
+          ],
+          "metrics": {
+            "boot_ms": 643,
+            "first_frame_ms": 649,
+            "seconds": 10.0009299,
+            "frames": 598,
+            "visible": 515,
+            "distinct": 24,
+            "width": 256,
+            "height": 384,
+            "fps": 59.7944397150509,
+            "target_fps": 59.89830780029297,
+            "low_1pct": 50.76309624429233,
+            "frame_ms": 16.67168224455612,
+            "last_gap_ms": 16.279,
+            "sample_rate": 32768.0,
+            "pcm_pairs": 327142,
+            "non_silent_pairs": 0,
+            "starvation_ms": 31.6779,
+            "buttons_read": 392,
+            "frames_after_input": 479,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 59,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        }
+      ],
+      "score": 9.25,
+      "status": "PARCIAL"
+    },
+    {
+      "id": "citra",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "PARCIAL",
+          "score": 8.5,
+          "issues": [
+            "FPS ou cadência abaixo do limite"
+          ],
+          "metrics": {
+            "boot_ms": 1443,
+            "first_frame_ms": 1552,
+            "seconds": 10.0003349,
+            "frames": 580,
+            "visible": 454,
+            "distinct": 448,
+            "width": 1200,
+            "height": 1440,
+            "fps": 57.998057645049464,
+            "target_fps": 60.0,
+            "low_1pct": 14.484766009468691,
+            "frame_ms": 17.244605872193436,
+            "last_gap_ms": 12.7222,
+            "sample_rate": 32728.0,
+            "pcm_pairs": 317280,
+            "non_silent_pairs": 11184,
+            "starvation_ms": 334.2141265216327,
+            "buttons_read": 392,
+            "frames_after_input": 466,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 133,
+            "deinitialized": true,
+            "extra_threads": 3
+          }
+        }
+      ],
+      "score": 8.5,
+      "status": "PARCIAL"
+    },
+    {
+      "id": "dolphin",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "PARCIAL",
+          "score": 7.0,
+          "issues": [
+            "FPS ou cadência abaixo do limite",
+            "PCM ausente ou silencioso"
+          ],
+          "metrics": {
+            "boot_ms": 992,
+            "first_frame_ms": 1443,
+            "seconds": 10.0007663,
+            "frames": 269,
+            "visible": 238,
+            "distinct": 207,
+            "width": 640,
+            "height": 528,
+            "fps": 26.897938810948915,
+            "target_fps": 59.940059940059946,
+            "low_1pct": 0.6210582853884963,
+            "frame_ms": 36.3540406716418,
+            "last_gap_ms": 233.3992,
+            "sample_rate": 48000.0,
+            "pcm_pairs": 474073,
+            "non_silent_pairs": 0,
+            "starvation_ms": 151.68189999999967,
+            "buttons_read": 392,
+            "frames_after_input": 264,
+            "changed_after_input": true,
+            "state_ok": null,
+            "save_status": null,
+            "load_status": null,
+            "teardown_ms": 258,
+            "deinitialized": true,
+            "extra_threads": 3
+          }
+        },
+        {
+          "status": "PARCIAL",
+          "score": 7.0,
+          "issues": [
+            "FPS ou cadência abaixo do limite",
+            "PCM ausente ou silencioso"
+          ],
+          "metrics": {
+            "boot_ms": 962,
+            "first_frame_ms": 1696,
+            "seconds": 10.0006057,
+            "frames": 578,
+            "visible": 578,
+            "distinct": 172,
+            "width": 640,
+            "height": 528,
+            "fps": 57.79649926603946,
+            "target_fps": 59.940059940059946,
+            "low_1pct": 12.572169491283924,
+            "frame_ms": 17.290328769497403,
+            "last_gap_ms": 16.3974,
+            "sample_rate": 48000.0,
+            "pcm_pairs": 472472,
+            "non_silent_pairs": 0,
+            "starvation_ms": 170.9773666666663,
+            "buttons_read": 392,
+            "frames_after_input": 462,
+            "changed_after_input": true,
+            "state_ok": null,
+            "save_status": null,
+            "load_status": null,
+            "teardown_ms": 216,
+            "deinitialized": true,
+            "extra_threads": 3
+          }
+        }
+      ],
+      "score": 7.0,
+      "status": "PARCIAL"
+    },
+    {
+      "id": "genesis_plus_gx",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "APROVADO",
+          "score": 10.0,
+          "issues": [],
+          "metrics": {
+            "boot_ms": 16,
+            "first_frame_ms": 22,
+            "seconds": 10.0002431,
+            "frames": 599,
+            "visible": 458,
+            "distinct": 180,
+            "width": 320,
+            "height": 224,
+            "fps": 59.898543866398605,
+            "target_fps": 59.92274340431231,
+            "low_1pct": 52.82136518579035,
+            "frame_ms": 16.689130434782598,
+            "last_gap_ms": 9.058,
+            "sample_rate": 44100.0,
+            "pcm_pairs": 440833,
+            "non_silent_pairs": 132163,
+            "starvation_ms": 15.801225850340256,
+            "buttons_read": 392,
+            "frames_after_input": 479,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 15,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        }
+      ],
+      "score": 10.0,
+      "status": "APROVADO"
+    },
+    {
+      "id": "picodrive",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "APROVADO",
+          "score": 10.0,
+          "issues": [],
+          "metrics": {
+            "boot_ms": 18,
+            "first_frame_ms": 23,
+            "seconds": 10.0008641,
+            "frames": 600,
+            "visible": 378,
+            "distinct": 79,
+            "width": 320,
+            "height": 224,
+            "fps": 59.994815847962585,
+            "target_fps": 60.0,
+            "low_1pct": 53.27688351542187,
+            "frame_ms": 16.664154590984957,
+            "last_gap_ms": 5.0716,
+            "sample_rate": 44100.0,
+            "pcm_pairs": 441000,
+            "non_silent_pairs": 323703,
+            "starvation_ms": 15.951466666666716,
+            "buttons_read": 392,
+            "frames_after_input": 480,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 14,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        }
+      ],
+      "score": 10.0,
+      "status": "APROVADO"
+    },
+    {
+      "id": "mednafen_saturn",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": true,
+        "ready": false,
+        "missing": [
+          "mpr-17933.bin ou sega_101.bin"
+        ]
+      },
+      "fallback_bios": true,
+      "games": [
+        {
+          "status": "APROVADO",
+          "score": 10.0,
+          "issues": [],
+          "metrics": {
+            "boot_ms": 38,
+            "first_frame_ms": 44,
+            "seconds": 10.0002621,
+            "frames": 598,
+            "visible": 486,
+            "distinct": 100,
+            "width": 330,
+            "height": 240,
+            "fps": 59.798432683079376,
+            "target_fps": 59.82650314089141,
+            "low_1pct": 48.284531084776376,
+            "frame_ms": 16.717458123953083,
+            "last_gap_ms": 7.4278,
+            "sample_rate": 44100.0,
+            "pcm_pairs": 440807,
+            "non_silent_pairs": 56211,
+            "starvation_ms": 20.8121183673469,
+            "buttons_read": 392,
+            "frames_after_input": 478,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 8,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        }
+      ],
+      "score": 10.0,
+      "status": "APROVADO"
+    },
+    {
+      "id": "flycast",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "PARCIAL",
+          "score": 8.5,
+          "issues": [
+            "FPS ou cadência abaixo do limite"
+          ],
+          "metrics": {
+            "boot_ms": 177,
+            "first_frame_ms": 235,
+            "seconds": 10.0002885,
+            "frames": 539,
+            "visible": 492,
+            "distinct": 202,
+            "width": 1280,
+            "height": 960,
+            "fps": 53.89844502986089,
+            "target_fps": 59.94529991382863,
+            "low_1pct": 13.500751654348354,
+            "frame_ms": 17.290774163568777,
+            "last_gap_ms": 12.758500000000002,
+            "sample_rate": 44100.0,
+            "pcm_pairs": 409200,
+            "non_silent_pairs": 107588,
+            "starvation_ms": 890.8229138321997,
+            "buttons_read": 392,
+            "frames_after_input": 468,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 49,
+            "deinitialized": true,
+            "extra_threads": 3
+          }
+        }
+      ],
+      "score": 8.5,
+      "status": "PARCIAL"
+    },
+    {
+      "id": "pcsx_rearmed",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "DEPENDÊNCIA",
+          "score": 1.0,
+          "issues": [
+            "ROM cadastrada ausente"
+          ],
+          "metrics": null
+        }
+      ],
+      "score": 1.0,
+      "status": "DEPENDÊNCIA"
+    },
+    {
+      "id": "pcsx2",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": true,
+        "ready": false,
+        "missing": [
+          "pcsx2/bios/SCPH-70012.bin (nome de exemplo)"
+        ]
+      },
+      "fallback_bios": true,
+      "games": [
+        {
+          "status": "APROVADO",
+          "score": 10.0,
+          "issues": [],
+          "metrics": {
+            "boot_ms": 12949,
+            "first_frame_ms": 15817,
+            "seconds": 10.0012756,
+            "frames": 600,
+            "visible": 481,
+            "distinct": 189,
+            "width": 640,
+            "height": 448,
+            "fps": 59.992347376168695,
+            "target_fps": 59.94005584716797,
+            "low_1pct": 39.90712282281703,
+            "frame_ms": 16.692677963272118,
+            "last_gap_ms": 1.1897,
+            "sample_rate": 48000.0,
+            "pcm_pairs": 480481,
+            "non_silent_pairs": 78357,
+            "starvation_ms": 15.704266666666356,
+            "buttons_read": 392,
+            "frames_after_input": 479,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 147,
+            "deinitialized": true,
+            "extra_threads": 3
+          }
+        }
+      ],
+      "score": 10.0,
+      "status": "APROVADO"
+    },
+    {
+      "id": "ppsspp",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "PARCIAL",
+          "score": 7.0,
+          "issues": [
+            "FPS ou cadência abaixo do limite",
+            "PCM ausente ou silencioso"
+          ],
+          "metrics": {
+            "boot_ms": 87,
+            "first_frame_ms": 99,
+            "seconds": 10.0007007,
+            "frames": 132,
+            "visible": 100,
+            "distinct": 55,
+            "width": 480,
+            "height": 270,
+            "fps": 13.199075140804885,
+            "target_fps": 59.940059940059946,
+            "low_1pct": 4.132052975398376,
+            "frame_ms": 74.56488702290079,
+            "last_gap_ms": 226.5317,
+            "sample_rate": 44100.0,
+            "pcm_pairs": 77056,
+            "non_silent_pairs": 0,
+            "starvation_ms": 8253.399112698413,
+            "buttons_read": 392,
+            "frames_after_input": 66,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 276,
+            "deinitialized": true,
+            "extra_threads": 5
+          }
+        }
+      ],
+      "score": 7.0,
+      "status": "PARCIAL"
+    },
+    {
+      "id": "stella",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "APROVADO",
+          "score": 10.0,
+          "issues": [],
+          "metrics": {
+            "boot_ms": 66,
+            "first_frame_ms": 71,
+            "seconds": 10.0001641,
+            "frames": 600,
+            "visible": 600,
+            "distinct": 456,
+            "width": 160,
+            "height": 228,
+            "fps": 59.99901541615703,
+            "target_fps": 60.0,
+            "low_1pct": 56.23385034110516,
+            "frame_ms": 16.66855843071785,
+            "last_gap_ms": 3.893,
+            "sample_rate": 31440.0,
+            "pcm_pairs": 314400,
+            "non_silent_pairs": 50424,
+            "starvation_ms": 14.45710000000014,
+            "buttons_read": 392,
+            "frames_after_input": 480,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 17,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        }
+      ],
+      "score": 10.0,
+      "status": "APROVADO"
+    },
+    {
+      "id": "prosystem",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "APROVADO",
+          "score": 10.0,
+          "issues": [],
+          "metrics": {
+            "boot_ms": 4,
+            "first_frame_ms": 9,
+            "seconds": 10.0007503,
+            "frames": 600,
+            "visible": 589,
+            "distinct": 159,
+            "width": 320,
+            "height": 223,
+            "fps": 59.99549853774472,
+            "target_fps": 60.0,
+            "low_1pct": 55.86467341511921,
+            "frame_ms": 16.66796210350585,
+            "last_gap_ms": 5.411700000000001,
+            "sample_rate": 31440.0,
+            "pcm_pairs": 314400,
+            "non_silent_pairs": 1473,
+            "starvation_ms": 14.258733333333362,
+            "buttons_read": 392,
+            "frames_after_input": 480,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 16,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        }
+      ],
+      "score": 10.0,
+      "status": "APROVADO"
+    },
+    {
+      "id": "mednafen_ngp",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "APROVADO",
+          "score": 10.0,
+          "issues": [],
+          "metrics": {
+            "boot_ms": 6,
+            "first_frame_ms": 11,
+            "seconds": 10.0001791,
+            "frames": 602,
+            "visible": 572,
+            "distinct": 77,
+            "width": 160,
+            "height": 152,
+            "fps": 60.19892183730989,
+            "target_fps": 60.25,
+            "low_1pct": 56.19533498440579,
+            "frame_ms": 16.60054958402661,
+            "last_gap_ms": 11.96,
+            "sample_rate": 44100.0,
+            "pcm_pairs": 442836,
+            "non_silent_pairs": 319761,
+            "starvation_ms": 12.50648798185942,
+            "buttons_read": 392,
+            "frames_after_input": 482,
+            "changed_after_input": true,
+            "state_ok": true,
+            "save_status": 0,
+            "load_status": 0,
+            "teardown_ms": 16,
+            "deinitialized": true,
+            "extra_threads": 0
+          }
+        }
+      ],
+      "score": 10.0,
+      "status": "APROVADO"
+    },
+    {
+      "id": "ue_ps3",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": true,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "PARCIAL",
+          "score": 7.0,
+          "issues": [
+            "FPS ou cadência abaixo do limite",
+            "PCM ausente ou silencioso"
+          ],
+          "metrics": {
+            "boot_ms": 2134,
+            "first_frame_ms": 2640,
+            "seconds": 10.0008858,
+            "frames": 148,
+            "visible": 148,
+            "distinct": 24,
+            "width": 1280,
+            "height": 720,
+            "fps": 14.798689132116676,
+            "target_fps": 59.94005994005994,
+            "low_1pct": 11.961007116799236,
+            "frame_ms": 67.31927482993201,
+            "last_gap_ms": 40.2296,
+            "sample_rate": 48000.0,
+            "pcm_pairs": 0,
+            "non_silent_pairs": 0,
+            "starvation_ms": 10000.8858,
+            "buttons_read": 392,
+            "frames_after_input": 118,
+            "changed_after_input": true,
+            "state_ok": null,
+            "save_status": null,
+            "load_status": null,
+            "teardown_ms": 4421,
+            "deinitialized": true,
+            "extra_threads": 4
+          }
+        }
+      ],
+      "score": 7.0,
+      "status": "PARCIAL"
+    },
+    {
+      "id": "ue_vita",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": true,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "PARCIAL",
+          "score": 7.0,
+          "issues": [
+            "FPS ou cadência abaixo do limite",
+            "PCM ausente ou silencioso"
+          ],
+          "metrics": {
+            "boot_ms": 116,
+            "first_frame_ms": 879,
+            "seconds": 10.0000576,
+            "frames": 582,
+            "visible": 545,
+            "distinct": 64,
+            "width": 960,
+            "height": 544,
+            "fps": 58.199664769930926,
+            "target_fps": 60.0,
+            "low_1pct": 13.423242209653594,
+            "frame_ms": 17.184393287435448,
+            "last_gap_ms": 12.445,
+            "sample_rate": 48000.0,
+            "pcm_pairs": 0,
+            "non_silent_pairs": 0,
+            "starvation_ms": 10000.0576,
+            "buttons_read": 392,
+            "frames_after_input": 480,
+            "changed_after_input": true,
+            "state_ok": null,
+            "save_status": null,
+            "load_status": null,
+            "teardown_ms": 124,
+            "deinitialized": true,
+            "extra_threads": 4
+          }
+        }
+      ],
+      "score": 7.0,
+      "status": "PARCIAL"
+    },
+    {
+      "id": "ue_wiiu",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": [
+          "keys.txt"
+        ]
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "PARCIAL",
+          "score": 8.5,
+          "issues": [
+            "FPS ou cadência abaixo do limite"
+          ],
+          "metrics": {
+            "boot_ms": 827,
+            "first_frame_ms": 4581,
+            "seconds": 10.0002736,
+            "frames": 532,
+            "visible": 303,
+            "distinct": 88,
+            "width": 1280,
+            "height": 720,
+            "fps": 53.198544487822815,
+            "target_fps": 60.0,
+            "low_1pct": 24.52837053537666,
+            "frame_ms": 18.75534557438796,
+            "last_gap_ms": 9.0042,
+            "sample_rate": 48000.0,
+            "pcm_pairs": 431360,
+            "non_silent_pairs": 58756,
+            "starvation_ms": 1251.2078333333334,
+            "buttons_read": 392,
+            "frames_after_input": 462,
+            "changed_after_input": true,
+            "state_ok": null,
+            "save_status": null,
+            "load_status": null,
+            "teardown_ms": 223,
+            "deinitialized": true,
+            "extra_threads": 4
+          }
+        }
+      ],
+      "score": 8.5,
+      "status": "PARCIAL"
+    },
+    {
+      "id": "ue_switch",
+      "active": true,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": true,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [
+        {
+          "status": "FALHA",
+          "score": 3.0,
+          "issues": [
+            "nenhum framebuffer recebido",
+            "FPS ou cadência abaixo do limite",
+            "PCM ausente ou silencioso",
+            "leitura dos botões ou variação visual não confirmada"
+          ],
+          "metrics": {
+            "boot_ms": 2723,
+            "first_frame_ms": null,
+            "seconds": 10.000195,
+            "frames": 0,
+            "visible": 0,
+            "distinct": 0,
+            "width": 0,
+            "height": 0,
+            "fps": 0.0,
+            "target_fps": 0.0,
+            "low_1pct": 0.0,
+            "frame_ms": 0.0,
+            "last_gap_ms": 10000.195,
+            "sample_rate": 48000.0,
+            "pcm_pairs": 38048768,
+            "non_silent_pairs": 0,
+            "starvation_ms": 4.6292,
+            "buttons_read": 392,
+            "frames_after_input": 0,
+            "changed_after_input": false,
+            "state_ok": null,
+            "save_status": null,
+            "load_status": null,
+            "teardown_ms": 791,
+            "deinitialized": true,
+            "extra_threads": 28
+          }
+        },
+        {
+          "status": "PARCIAL",
+          "score": 8.5,
+          "issues": [
+            "FPS ou cadência abaixo do limite"
+          ],
+          "metrics": {
+            "boot_ms": 2331,
+            "first_frame_ms": 12495,
+            "seconds": 10.0005156,
+            "frames": 245,
+            "visible": 220,
+            "distinct": 148,
+            "width": 1280,
+            "height": 720,
+            "fps": 24.498736845128267,
+            "target_fps": 60.0,
+            "low_1pct": 1.9376983476471112,
+            "frame_ms": 39.820765163934425,
+            "last_gap_ms": 269.4202,
+            "sample_rate": 48000.0,
+            "pcm_pairs": 6121472,
+            "non_silent_pairs": 21404,
+            "starvation_ms": 521.2259,
+            "buttons_read": 392,
+            "frames_after_input": 230,
+            "changed_after_input": true,
+            "state_ok": null,
+            "save_status": null,
+            "load_status": null,
+            "teardown_ms": 1587,
+            "deinitialized": true,
+            "extra_threads": 15
+          }
+        },
+        {
+          "status": "PARCIAL",
+          "score": 7.0,
+          "issues": [
+            "FPS ou cadência abaixo do limite",
+            "PCM ausente ou silencioso"
+          ],
+          "metrics": {
+            "boot_ms": 2486,
+            "first_frame_ms": 24034,
+            "seconds": 10.0005582,
+            "frames": 214,
+            "visible": 213,
+            "distinct": 41,
+            "width": 1280,
+            "height": 720,
+            "fps": 21.398805518675942,
+            "target_fps": 60.0,
+            "low_1pct": 1.9345285882700247,
+            "frame_ms": 46.55334460093896,
+            "last_gap_ms": 31.3537,
+            "sample_rate": 48000.0,
+            "pcm_pairs": 6041888,
+            "non_silent_pairs": 0,
+            "starvation_ms": 3.3593,
+            "buttons_read": 392,
+            "frames_after_input": 201,
+            "changed_after_input": true,
+            "state_ok": null,
+            "save_status": null,
+            "load_status": null,
+            "teardown_ms": 483,
+            "deinitialized": true,
+            "extra_threads": 20
+          }
+        },
+        {
+          "status": "PARCIAL",
+          "score": 6.0,
+          "issues": [
+            "FPS ou cadência abaixo do limite",
+            "PCM ausente ou silencioso",
+            "leitura dos botões ou variação visual não confirmada"
+          ],
+          "metrics": {
+            "boot_ms": 2584,
+            "first_frame_ms": 16232,
+            "seconds": 10.0003952,
+            "frames": 7,
+            "visible": 3,
+            "distinct": 3,
+            "width": 1280,
+            "height": 720,
+            "fps": 0.6999723370932381,
+            "target_fps": 60.0,
+            "low_1pct": 3.112472298996539,
+            "frame_ms": 121.82563333333331,
+            "last_gap_ms": 9244.1928,
+            "sample_rate": 48000.0,
+            "pcm_pairs": 0,
+            "non_silent_pairs": 0,
+            "starvation_ms": 10000.3952,
+            "buttons_read": 392,
+            "frames_after_input": 0,
+            "changed_after_input": false,
+            "state_ok": null,
+            "save_status": null,
+            "load_status": null,
+            "teardown_ms": 1902,
+            "deinitialized": true,
+            "extra_threads": 16
+          }
+        }
+      ],
+      "score": 6.13,
+      "status": "FALHA"
+    },
+    {
+      "id": "handy",
+      "active": false,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": true,
+        "ready": false,
+        "missing": [
+          "lynxboot.img"
+        ]
+      },
+      "fallback_bios": false,
+      "games": [],
+      "score": 1.0,
+      "status": "DEPENDÊNCIA"
+    },
+    {
+      "id": "mednafen_pce_fast",
+      "active": false,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [],
+      "score": 1.0,
+      "status": "DEPENDÊNCIA"
+    },
+    {
+      "id": "mednafen_wswan",
+      "active": false,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [],
+      "score": 1.0,
+      "status": "DEPENDÊNCIA"
+    },
+    {
+      "id": "fbneo",
+      "active": false,
+      "abi": {
+        "exists": true,
+        "x64": true,
+        "loaded": true,
+        "api": 1,
+        "missing": [],
+        "error": null
+      },
+      "firmware": {
+        "required": false,
+        "ready": true,
+        "missing": []
+      },
+      "fallback_bios": false,
+      "games": [],
+      "score": 1.0,
+      "status": "DEPENDÊNCIA"
+    }
+  ]
+}

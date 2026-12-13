@@ -23,3 +23,6 @@ app/.flutter-plugins-dependencies
 .DS_Store
 Thumbs.db
 .vscode/
+
+/.private-backup-*/
+/.qa-local/

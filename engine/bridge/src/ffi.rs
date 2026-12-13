@@ -66,6 +66,15 @@ pub unsafe extern "C" fn emu_start_with_error(
             Ok(()) => 0,
             Err(error) => {
                 if !out_msg.is_null() && out_cap > 0 {
+                    if core_id.as_deref() == Some("mednafen_saturn")
+                        && !["mpr-17933.bin", "sega_101.bin"].iter()
+                            .any(|file| std::path::Path::new(&sys).join(file).is_file())
+                    {
+                        write_c_message(out_msg, out_cap, &format!(
+                            "BIOS do Saturn ausente em '{sys}'. Use mpr-17933.bin para EUA/Europa ou sega_101.bin para Japão."
+                        ));
+                        return -2;
+                    }
                     if let Some(id @ ("pcsx2" | "lrps2")) = core_id.as_deref() {
                         let diagnostic = crate::diagnose_core_firmware(id.to_string(), sys);
                         if !diagnostic.ready {

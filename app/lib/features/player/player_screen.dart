@@ -1103,30 +1103,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final brand = _brand;
 
     final isWidescreenFill = _aspect == AspectMode.widescreen;
-    final showFrameBezel = _showBezel && !isWidescreenFill;
+    final frame = _currentFrame;
+    final isLowResPixelArt = frame != null && (frame.width < 480 || frame.height < 360);
     final gameViewport = Container(
-      decoration: BoxDecoration(
-        color: Colors.black,
-        borderRadius: BorderRadius.circular(showFrameBezel ? Radii.md : 0),
-        border: showFrameBezel
-            ? Border.all(
-                color: brand.primary.withValues(alpha: 0.55),
-                width: 2,
-              )
-            : null,
-        boxShadow: showFrameBezel ? Elevation.level3 : null,
-      ),
-      clipBehavior: Clip.antiAlias,
+      color: Colors.black,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (_currentFrame != null)
+          if (frame != null)
             RawImage(
-              image: _currentFrame,
+              image: frame,
               fit: isWidescreenFill ? BoxFit.fill : BoxFit.contain,
-              filterQuality: _aspect == AspectMode.pixelPerfect
+              filterQuality: (_aspect == AspectMode.pixelPerfect || isLowResPixelArt)
                   ? FilterQuality.none
-                  : FilterQuality.medium,
+                  : FilterQuality.high,
             )
           else
             Center(
@@ -1212,13 +1202,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
               child: isWidescreenFill
                   ? SizedBox.expand(child: gameViewport)
                   : Center(
-                      child: Padding(
-                        padding:
-                            EdgeInsets.all(isMobile ? Spacing.sm : Spacing.xl),
-                        child: AspectRatio(
-                          aspectRatio: _aspectValue,
-                          child: gameViewport,
-                        ),
+                      child: AspectRatio(
+                        aspectRatio: (_currentFrame != null &&
+                                _currentFrame!.height > 0 &&
+                                _aspect == AspectMode.original)
+                            ? (_currentFrame!.width / _currentFrame!.height)
+                            : _aspectValue,
+                        child: gameViewport,
                       ),
                     ),
             ),

@@ -384,9 +384,17 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                         b"ppsspp_software_rendering" => {
                             if hw_accel_n64_psp() { c"disabled".as_ptr() } else { c"enabled".as_ptr() }
                         }
+                        b"ppsspp_internal_resolution" => c"1440x816".as_ptr(),
                         b"mupen64plus-rdp-plugin" => {
                             if hw_accel_n64_psp() { c"gliden64".as_ptr() } else { c"angrylion".as_ptr() }
                         }
+                        b"mupen64plus-43screensize" => c"1280x960".as_ptr(),
+                        b"pcsx_rearmed_neon_enhancement_enable" => c"enabled".as_ptr(),
+                        b"pcsx2_upscale_multiplier" => c"2".as_ptr(),
+                        b"citra_resolution_factor" => c"3x (1200x720)".as_ptr(),
+                        b"dolphin_efb_scale" => c"x2 (1280 x 1056)".as_ptr(),
+                        b"reicast_internal_resolution" => c"1280x960".as_ptr(),
+                        b"melonds_opengl_resolution" => c"3x native (768x576)".as_ptr(),
                         b"cemu_gpu_api" | b"vita3k_backend_renderer" | b"rpcs3_renderer" => c"OpenGL".as_ptr(),
                         b"cemu_next_screen_layout_button" => c"Select + R3".as_ptr(),
                         b"melonds_boot_directly" => c"enabled".as_ptr(),

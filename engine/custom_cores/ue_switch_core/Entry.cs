@@ -314,19 +314,27 @@ public static unsafe class Entry {
             try { oldCts?.Cancel(); } catch {}
             if (old != null) {
                 try { old.Gpu.GPFifo.Interrupt(); } catch {}
-                // DisposeGpu stops ThreadedRenderer.RunLoop, wakes its queue,
-                // and joins the GPU and render threads. Await the complete
-                // teardown instead of racing ahead after a fixed timeout.
-                Task.Run(() =>
-                {
-                    try { old.Dispose(); }
-                    finally { old.DisposeGpu(); }
-                }).GetAwaiter().GetResult();
             }
-            if (oldRenderThread is { IsAlive: true }) oldRenderThread.Join();
-            oldLoopDone?.Task.GetAwaiter().GetResult();
+            // Aguarda a thread de renderização sair do loop antes de destruir a GPU/Vulkan
+            if (oldRenderThread is { IsAlive: true }) {
+                try { oldRenderThread.Join(3000); } catch {}
+            }
+            if (old != null) {
+                try {
+                    var disposeTask = Task.Run(() => {
+                        try { old.Dispose(); } catch {}
+                        try { old.DisposeGpu(); } catch {}
+                    });
+                    disposeTask.Wait(TimeSpan.FromSeconds(5));
+                } catch {}
+            }
+            if (oldRenderThread is { IsAlive: true }) {
+                try { oldRenderThread.Join(2000); } catch {}
+            }
+            try { oldLoopDone?.Task.Wait(1000); } catch {}
             try { oldCts?.Dispose(); } catch {}
-        } finally {
+        } catch {}
+        finally {
             if (oldHwnd != 0) { try { DestroyWindow(oldHwnd); } catch {} }
             lock (queue) queue.Clear();
             lock (vkFrameLock) {
@@ -336,8 +344,10 @@ public static unsafe class Entry {
                 vkBackCap = vkFrontCap = 0;
                 vkFrameW = vkFrameH = 0;
             }
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
+            try {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            } catch {}
         }
     }
 

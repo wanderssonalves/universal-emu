@@ -66,6 +66,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final Map<String, String> _standaloneExes = <String, String>{};
   bool _hideTouchWithGamepad = true;
   bool _autoSaveLoad = true;
+  bool _hwAccelN64Psp = false;
   String _globalAspect = 'original';
   String _globalFilter = 'crisp';
   bool _showBezel = true;
@@ -215,6 +216,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _vsyncEnabled = (map['vsyncEnabled'] as bool?) ?? true;
           _rewindEnabled = (map['rewindEnabled'] as bool?) ?? false;
           _hardwareAccel = (map['hardwareAccel'] as bool?) ?? true;
+          _hwAccelN64Psp = (map['hwAccelN64Psp'] as bool?) ?? false;
+          NativeBridge.instance.setHwAccel(_hwAccelN64Psp);
           _logLevel = (map['logLevel'] as String?) ?? 'info';
         });
         widget.onStandaloneChanged?.call(Map<String, String>.from(_standaloneExes));
@@ -230,6 +233,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'bindings': _bindings,
       'hideTouchWithGamepad': _hideTouchWithGamepad,
       'autoSaveLoad': _autoSaveLoad,
+      'hwAccelN64Psp': _hwAccelN64Psp,
       'globalAspect': _globalAspect,
       'globalFilter': _globalFilter,
       'showBezel': _showBezel,
@@ -1906,6 +1910,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: _hardwareAccel,
                 onChanged: (v) async {
                   setState(() => _hardwareAccel = v);
+                  await _saveSettings();
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Aceleração Hardware (N64 / PSP — OpenGL)'),
+                subtitle: Text(
+                  _hwAccelN64Psp
+                      ? 'Desempenho (GLideN64 / PPSSPP Hardware OpenGL)'
+                      : 'Compatibilidade máxima (Angrylion / PPSSPP Software)',
+                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                ),
+                value: _hwAccelN64Psp,
+                onChanged: (v) async {
+                  setState(() => _hwAccelN64Psp = v);
+                  NativeBridge.instance.setHwAccel(v);
                   await _saveSettings();
                 },
               ),

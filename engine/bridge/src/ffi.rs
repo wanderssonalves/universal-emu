@@ -145,6 +145,13 @@ pub extern "C" fn emu_trigger_shake_or_touch(shake: i32, touch: i32) {
 }
 
 #[no_mangle]
+pub extern "C" fn emu_set_hw_accel(enabled: i32) {
+    ffi_catch((), || {
+        libretro_host::callbacks::set_hw_accel_n64_psp(enabled != 0);
+    });
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn emu_list_input_devices(out_json: *mut u8, out_cap: usize) -> i32 {
     ffi_catch(-1, || {
         let devs = libretro_host::winmm_pad::list_connected_devices();

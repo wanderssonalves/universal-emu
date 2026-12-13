@@ -432,6 +432,7 @@ class _HomeShellState extends State<HomeShell> {
                 ) ??
                 {};
         _standaloneExes = Map<String, String>.from(standalones);
+        NativeBridge.instance.setHwAccel((map['hwAccelN64Psp'] as bool?) ?? false);
       } catch (_) {}
     }
 

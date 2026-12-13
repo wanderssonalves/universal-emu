@@ -83,6 +83,7 @@ class NativeBridge {
   void swapDisc(int discIndex) {}
   void setSwitchMode({required bool docked, required int controllerProfile}) {}
   void triggerShakeOrTouch({bool shake = true, bool touch = true}) {}
+  void setHwAccel(bool enabled) {}
   List<({int port, String name})> listInputDevices() => const [];
   int pollPortGamepad(int port) => 0;
   (double lx, double ly, double rx, double ry) pollPortSticks(int port) =>

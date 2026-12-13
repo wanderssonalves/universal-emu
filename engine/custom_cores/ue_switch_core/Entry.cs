@@ -445,9 +445,12 @@ public static unsafe class Entry {
                     Id = "0"
                 });
             } else if ((mask & (1 << i)) != 0) {
+                var multiType = p1Type == C.ControllerType.Handheld
+                    ? C.ControllerType.ProController
+                    : p1Type;
                 configs.Add(new StandardControllerInputConfig {
                     PlayerIndex = (C.PlayerIndex)i,
-                    ControllerType = C.ControllerType.ProController,
+                    ControllerType = multiType,
                     Id = i.ToString()
                 });
             }

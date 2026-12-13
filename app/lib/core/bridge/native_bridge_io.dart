@@ -10,6 +10,8 @@ typedef _EmuSetSwitchModeNative = Void Function(Int32, Uint32);
 typedef _EmuSetSwitchModeDart = void Function(int, int);
 typedef _EmuTriggerShakeNative = Void Function(Int32, Int32);
 typedef _EmuTriggerShakeDart = void Function(int, int);
+typedef _EmuSetHwAccelNative = Void Function(Int32);
+typedef _EmuSetHwAccelDart = void Function(int);
 typedef _EmuListInputDevicesNative = Int32 Function(Pointer<Uint8>, IntPtr);
 typedef _EmuListInputDevicesDart = int Function(Pointer<Uint8>, int);
 typedef _EmuPollPortGamepadNative = Uint32 Function(Uint32);
@@ -281,6 +283,7 @@ class NativeBridge {
   _EmuSwapDiscDart? _swapDisc;
   _EmuSetSwitchModeDart? _setSwitchMode;
   _EmuTriggerShakeDart? _triggerShakeOrTouch;
+  _EmuSetHwAccelDart? _setHwAccel;
   _EmuListInputDevicesDart? _listInputDevices;
   _EmuPollPortGamepadDart? _pollPortGamepad;
   _EmuPollPortSticksDart? _pollPortSticks;
@@ -470,6 +473,8 @@ class NativeBridge {
           'emu_set_switch_mode');
       _triggerShakeOrTouch = lib.lookupFunction<_EmuTriggerShakeNative, _EmuTriggerShakeDart>(
           'emu_trigger_shake_or_touch');
+      _setHwAccel = lib.lookupFunction<_EmuSetHwAccelNative, _EmuSetHwAccelDart>(
+          'emu_set_hw_accel');
       _listInputDevices = lib.lookupFunction<_EmuListInputDevicesNative, _EmuListInputDevicesDart>(
           'emu_list_input_devices');
       _pollPortGamepad = lib.lookupFunction<_EmuPollPortGamepadNative, _EmuPollPortGamepadDart>(
@@ -769,6 +774,12 @@ class NativeBridge {
   void triggerShakeOrTouch({bool shake = true, bool touch = true}) {
     _ensureLoaded();
     _triggerShakeOrTouch?.call(shake ? 1 : 0, touch ? 1 : 0);
+  }
+
+  /// Alterna entre Compatibilidade (Software) e Desempenho (Hardware/OpenGL) no N64 e PSP.
+  void setHwAccel(bool enabled) {
+    _ensureLoaded();
+    _setHwAccel?.call(enabled ? 1 : 0);
   }
 
   /// Lista somente os controles físicos realmente conectados, com porta única e nome real.

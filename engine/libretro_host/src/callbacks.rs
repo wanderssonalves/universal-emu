@@ -2,7 +2,18 @@
 
 use std::cell::RefCell;
 use std::ffi::{c_char, c_uint, c_void, CStr, CString};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
+
+static HW_ACCEL_N64_PSP: AtomicBool = AtomicBool::new(false);
+
+pub fn set_hw_accel_n64_psp(enabled: bool) {
+    HW_ACCEL_N64_PSP.store(enabled, Ordering::SeqCst);
+}
+
+pub fn hw_accel_n64_psp() -> bool {
+    HW_ACCEL_N64_PSP.load(Ordering::SeqCst)
+}
 
 use crate::audio::AudioRing;
 use crate::ffi_types::*;
@@ -370,8 +381,12 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                     match CStr::from_ptr(var.key).to_bytes() {
                         b"pcsx2_bios" => ctx.ps2_bios.as_ref().map_or(std::ptr::null(), |name| name.as_ptr()),
                         b"ppsspp_backend" => c"opengl".as_ptr(),
-                        b"ppsspp_software_rendering" => c"enabled".as_ptr(),
-                        b"mupen64plus-rdp-plugin" => c"angrylion".as_ptr(),
+                        b"ppsspp_software_rendering" => {
+                            if hw_accel_n64_psp() { c"disabled".as_ptr() } else { c"enabled".as_ptr() }
+                        }
+                        b"mupen64plus-rdp-plugin" => {
+                            if hw_accel_n64_psp() { c"gliden64".as_ptr() } else { c"angrylion".as_ptr() }
+                        }
                         b"cemu_gpu_api" | b"vita3k_backend_renderer" | b"rpcs3_renderer" => c"OpenGL".as_ptr(),
                         b"cemu_next_screen_layout_button" => c"Select + R3".as_ptr(),
                         b"melonds_boot_directly" => c"enabled".as_ptr(),

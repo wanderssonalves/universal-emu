@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 class RomInspection {
   const RomInspection({this.coreId, this.tracks = const []});
@@ -74,7 +75,7 @@ class RomInspector {
     final ext = extension(path);
     final file = File(path);
     final input = await file.open();
-    final List<int> bytes;
+    final Uint8List bytes;
     try {
       bytes = await input.read(128 * 1024);
     } finally {
@@ -126,6 +127,20 @@ class RomInspector {
       for (var sector = 16; (sector + 1) * 2048 <= bytes.length; sector++) {
         final start = sector * 2048;
         if (!ascii(start + 1, 'CD001') || bytes[start] != 1) continue;
+        // ISO 9660 stores the volume size and block size in both byte orders.
+        // A truncated download can contain the whole primary descriptor.
+        final volume = ByteData.sublistView(bytes, start, start + 2048);
+        final blocks = volume.getUint32(80, Endian.little);
+        final blockSize = volume.getUint16(128, Endian.little);
+        if (blocks != volume.getUint32(84) ||
+            blockSize != volume.getUint16(130) ||
+            blocks == 0 ||
+            blockSize == 0) {
+          throw const FormatException('Tamanho de volume ISO inválido.');
+        }
+        if (blocks * blockSize > await file.length()) {
+          throw const FormatException('Imagem ISO incompleta.');
+        }
         if (ascii(start + 8, 'PSP GAME')) {
           return const RomInspection(coreId: 'ppsspp');
         }

@@ -43,6 +43,17 @@ void main() {
     prefix[descriptor] = 1;
     prefix.setAll(descriptor + 1, 'CD001'.codeUnits);
     prefix.setAll(descriptor + 8, 'PSP GAME'.codeUnits);
+    final volume = ByteData.sublistView(prefix, descriptor)
+      ..setUint32(80, 32, Endian.little)
+      ..setUint32(84, 32)
+      ..setUint16(128, 2048, Endian.little)
+      ..setUint16(130, 2048);
+    await image.writeAsBytes(Uint8List.sublistView(prefix, 0, 31 * 2048));
+    await expectLater(RomInspector.inspect(image.path), throwsFormatException);
+    volume.setUint32(84, 31);
+    await image.writeAsBytes(prefix);
+    await expectLater(RomInspector.inspect(image.path), throwsFormatException);
+    volume.setUint32(84, 32);
     await image.writeAsBytes(prefix);
     expect((await RomInspector.inspect(image.path)).coreId, 'ppsspp');
 

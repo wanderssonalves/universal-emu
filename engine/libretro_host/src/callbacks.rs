@@ -397,7 +397,7 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                 }
                 true
             }
-            25 /* RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE */ => {
+            RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE | 25 => {
                 if data.is_null() {
                     return false;
                 }
@@ -654,4 +654,56 @@ pub unsafe extern "C" fn input_state_callback(
             _ => 0,
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn experimental_sensor_command_exposes_simulated_motion() {
+        unsafe extern "C" fn set_sensor_stub(_: c_uint, _: c_uint, _: c_uint) -> bool {
+            false
+        }
+        unsafe extern "C" fn get_sensor_stub(_: c_uint, _: c_uint) -> f32 {
+            0.0
+        }
+
+        install_context(CallbackContext {
+            pixel_format: PixelFormat::ZeroRgb1555,
+            system_dir: CString::new(".").unwrap(),
+            save_dir: CString::new(".").unwrap(),
+            framebuffer: Arc::new(RwLock::new(FrameBuffer::default())),
+            audio: AudioRing::new(48_000.0),
+            av_info: retro_system_av_info::default(),
+            input_bitmasks: [0; 4],
+            analog_axes: [[0; 4]; 4],
+            disk_control: None,
+            hw_render: None,
+            gl_ctx: None,
+            memory_map: Vec::new(),
+            switch_docked: false,
+            switch_controller_profile: 0,
+            vars_dirty: false,
+            shake_frames_remaining: 0,
+            touch_frames_remaining: 0,
+            touch_x: 0,
+            touch_y: 0,
+        });
+        let mut sensors = RetroSensorInterface {
+            set_sensor_state: set_sensor_stub,
+            get_sensor_input: get_sensor_stub,
+        };
+        unsafe {
+            assert!(environment_callback(
+                RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE,
+                (&mut sensors as *mut RetroSensorInterface).cast(),
+            ));
+            assert!((sensors.set_sensor_state)(0, 0, 60));
+            assert_eq!((sensors.get_sensor_input)(0, 1), -1.0);
+            trigger_shake_or_touch(true, false);
+            assert_ne!((sensors.get_sensor_input)(0, 0), 0.0);
+        }
+        clear_context();
+    }
 }

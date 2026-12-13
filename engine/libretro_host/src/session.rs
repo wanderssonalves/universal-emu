@@ -26,13 +26,29 @@ use crate::video::{FrameBuffer, PixelFormat};
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_OP_ID: AtomicU64 = AtomicU64::new(1);
 
+fn is_dolphin_core(path: &Path) -> bool {
+    path.file_stem()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.eq_ignore_ascii_case("dolphin_libretro")
+                || name.eq_ignore_ascii_case("dolphin_libretro_android")
+        })
+}
+
+fn dolphin_needs_nunchuk(rom_path: &Path) -> bool {
+    use std::io::Read;
+
+    let mut header = [0; 28];
+    std::fs::File::open(rom_path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .is_ok()
+        && header.starts_with(b"RMG")
+        && header[0x18..] == [0x5d, 0x1c, 0x9e, 0xa3]
+}
+
 unsafe fn load_core_library(path: &Path) -> Result<Arc<Library>, libloading::Error> {
     #[cfg(target_os = "windows")]
-    if path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.eq_ignore_ascii_case("dolphin_libretro.dll"))
-    {
+    if is_dolphin_core(path) {
         use std::collections::HashMap;
         use std::sync::OnceLock;
 
@@ -507,7 +523,17 @@ fn run_core_thread(
         // Conecta explicitamente o controle padrão (RETRO_DEVICE_JOYPAD) nas 4 portas.
         // Cores como PS1, N64, Wii U, PS3 e Vita exigem esta chamada para aceitar inputs.
         if let Some(set_port_device) = retro_set_controller_port_device {
-            for port in 0..4u32 {
+            // Dolphin maps a plain joypad to a Wii Remote without attachments.
+            // Super Mario Galaxy needs the Nunchuk for movement.
+            let player_one = if is_dolphin_core(&config.core_path)
+                && dolphin_needs_nunchuk(&config.rom_path)
+            {
+                (3 << 8) | RETRO_DEVICE_JOYPAD
+            } else {
+                RETRO_DEVICE_JOYPAD
+            };
+            set_port_device(0, player_one);
+            for port in 1..4u32 {
                 set_port_device(port, RETRO_DEVICE_JOYPAD);
             }
         }
@@ -847,6 +873,23 @@ mod tests {
             .unwrap()
             .as_nanos();
         std::env::temp_dir().join(format!("ue_sess_{name}_{nanos}"))
+    }
+
+    #[test]
+    fn dolphin_uses_nunchuk_for_galaxy_wii_disc() {
+        let dir = test_temp_dir("dolphin_nunchuk");
+        fs::create_dir_all(&dir).unwrap();
+        let rom = dir.join("game.nkit.iso");
+        let mut header = [0; 28];
+        header[..6].copy_from_slice(b"RMGE01");
+        header[0x18..].copy_from_slice(&[0x5d, 0x1c, 0x9e, 0xa3]);
+        fs::write(&rom, header).unwrap();
+        assert!(dolphin_needs_nunchuk(&rom));
+
+        header[..6].copy_from_slice(b"RMCE01");
+        fs::write(&rom, header).unwrap();
+        assert!(!dolphin_needs_nunchuk(&rom));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

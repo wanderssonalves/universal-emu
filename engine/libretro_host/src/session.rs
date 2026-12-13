@@ -461,7 +461,17 @@ fn run_core_thread(
         let save_dir_c = CString::new(config.save_dir.to_string_lossy().as_ref())
             .unwrap_or_else(|_| CString::new(".").unwrap());
 
+        // LRPS2 enumerates the files, but needs the frontend to select a basename.
+        // Keep the CString alive until the core has finished deinitializing.
+        let ps2_bios = config.core_path.file_stem()
+            .and_then(|name| name.to_str())
+            .filter(|name| matches!(name.to_ascii_lowercase().as_str(),
+                "pcsx2_libretro" | "lrps2_libretro" | "pcsx2_libretro_android" | "lrps2_libretro_android"))
+            .and_then(|_| core_manager::bios::diagnose_core_firmware("pcsx2", &config.system_dir)
+                .found_files.into_iter().next())
+            .and_then(|name| CString::new(name).ok());
         install_context(CallbackContext {
+            ps2_bios,
             pixel_format: PixelFormat::ZeroRgb1555,
             system_dir: sys_dir_c,
             save_dir: save_dir_c,

@@ -897,6 +897,7 @@ dependencies = [
 name = "libretro_host"
 version = "0.1.0"
 dependencies = [
+ "core_manager",
  "cpal",
  "crossbeam-channel",
  "flate2",

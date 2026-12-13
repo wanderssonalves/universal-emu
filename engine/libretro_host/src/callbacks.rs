@@ -13,6 +13,7 @@ use crate::video::{convert_to_rgba8888, FrameBuffer, PixelFormat};
 pub struct CallbackContext {
     pub pixel_format: PixelFormat,
     pub system_dir: CString,
+    pub ps2_bios: Option<CString>,
     pub save_dir: CString,
     pub framebuffer: Arc<RwLock<FrameBuffer>>,
     pub audio: AudioRing,
@@ -367,6 +368,7 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                     std::ptr::null()
                 } else {
                     match CStr::from_ptr(var.key).to_bytes() {
+                        b"pcsx2_bios" => ctx.ps2_bios.as_ref().map_or(std::ptr::null(), |name| name.as_ptr()),
                         b"ppsspp_backend" => c"opengl".as_ptr(),
                         b"ppsspp_software_rendering" => c"enabled".as_ptr(),
                         b"mupen64plus-rdp-plugin" => c"angrylion".as_ptr(),
@@ -660,18 +662,11 @@ pub unsafe extern "C" fn input_state_callback(
 mod tests {
     use super::*;
 
-    #[test]
-    fn experimental_sensor_command_exposes_simulated_motion() {
-        unsafe extern "C" fn set_sensor_stub(_: c_uint, _: c_uint, _: c_uint) -> bool {
-            false
-        }
-        unsafe extern "C" fn get_sensor_stub(_: c_uint, _: c_uint) -> f32 {
-            0.0
-        }
-
+    fn install_test_context(ps2_bios: Option<CString>) {
         install_context(CallbackContext {
             pixel_format: PixelFormat::ZeroRgb1555,
             system_dir: CString::new(".").unwrap(),
+            ps2_bios,
             save_dir: CString::new(".").unwrap(),
             framebuffer: Arc::new(RwLock::new(FrameBuffer::default())),
             audio: AudioRing::new(48_000.0),
@@ -690,6 +685,41 @@ mod tests {
             touch_x: 0,
             touch_y: 0,
         });
+    }
+
+    #[test]
+    fn lrps2_receives_selected_bios_for_current_session_only() {
+        let mut option = retro_variable {
+            key: c"pcsx2_bios".as_ptr(),
+            value: std::ptr::null(),
+        };
+        for name in [Some(c"console.bin"), None] {
+            install_test_context(name.map(CStr::to_owned));
+            unsafe {
+                assert_eq!(environment_callback(
+                    RETRO_ENVIRONMENT_GET_VARIABLE,
+                    (&mut option as *mut retro_variable).cast(),
+                ), name.is_some());
+                if let Some(expected) = name {
+                    assert!(!option.value.is_null());
+                    assert_eq!(CStr::from_ptr(option.value), expected);
+                } else {
+                    assert!(option.value.is_null());
+                }
+            }
+            clear_context();
+        }
+    }
+
+    #[test]
+    fn experimental_sensor_command_exposes_simulated_motion() {
+        unsafe extern "C" fn set_sensor_stub(_: c_uint, _: c_uint, _: c_uint) -> bool {
+            false
+        }
+        unsafe extern "C" fn get_sensor_stub(_: c_uint, _: c_uint) -> f32 {
+            0.0
+        }
+        install_test_context(None);
         let mut sensors = RetroSensorInterface {
             set_sensor_state: set_sensor_stub,
             get_sensor_input: get_sensor_stub,

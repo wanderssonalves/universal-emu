@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+core_manager = { path = "../core_manager" }
 cpal = "0.15"
 crossbeam-channel.workspace = true
 flate2 = "1.1"

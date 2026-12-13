@@ -42,3 +42,7 @@ Os 27 motores do catálogo foram encontrados na instalação Desktop. Todos são
 | `ue_switch_libretro.dll` | `ue_switch` | OK |
 
 Os catálogos do projeto foram comparados antes e depois da inclusão de TMD e têm conteúdo idêntico. Os aliases dos três motores pesados foram respeitados na inspeção. Os relatórios históricos de [compatibilidade](COMPATIBILIDADE.md) e [benchmark](ANTES-DEPOIS.md) registram medições de builds anteriores.
+
+## Após a entrega da BIOS de PS2 e dos dois jogos Sega
+
+Somando as duas amostras de 13/12, 15 motores receberam 19 jogos diferentes, com vídeo confirmado em 18 jogos de 14 motores. Black foi contado uma única vez pelo resultado mais recente. Saturn Bomberman depende da BIOS americana. A matriz de gameplay registra os testes complementares. Não houve alteração do perfil.

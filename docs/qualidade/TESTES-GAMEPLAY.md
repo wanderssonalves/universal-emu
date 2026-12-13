@@ -27,10 +27,11 @@ Frames distintos e telas de título foram classificados como vídeo. Os campos e
 | Switch | Pokémon Sword + atualizações e DLCs | Ryujinx / UE Switch | Inicializou Vulkan, atualização v1.3.2 e dois DLCs detectados | — | — | — | — | 2.652 ms | 🟡 PARCIAL |
 | Mega Drive | Sonic The Hedgehog | Genesis Plus GX | 564 frames visíveis no probe | — | — | — | — | Normal no probe | 🟡 PARCIAL |
 | Sega 32X | — | PicoDrive | — | — | — | — | — | — | ⚪ NÃO TESTADO |
+| Saturn | Saturn Bomberman (USA) | Beetle Saturn | — | — | — | — | — | Falha antes do vídeo | 🔵 BLOQUEADO |
 | Saturn | Sonic R | Beetle Saturn | — | — | — | — | — | — | 🔵 BLOQUEADO |
-| Dreamcast | Sonic Adventure 2 | Flycast | — | — | — | — | — | — | 🔵 BLOQUEADO |
+| Dreamcast | Sonic Adventure 2 (USA) | Flycast | 528 visíveis, 151 distintos | — | Pausa e retomada | — | Estado salvo e carregado | 10/10 | 🟡 PARCIAL |
 | PlayStation 1 | Crash Bandicoot | PCSX-ReARMed | 134 frames visíveis no probe | — | — | — | — | Normal no probe | 🟡 PARCIAL |
-| PlayStation 2 | Black | LRPS2 | — | — | — | — | — | A interface voltou à biblioteca após exibir a falta de BIOS | 🔵 BLOQUEADO |
+| PlayStation 2 | Black | LRPS2 | 423 visíveis, 192 distintos | — | Pausa e retomada | — | Estado salvo e carregado | 10/10 | 🟡 PARCIAL |
 | PlayStation 3 | GTA: San Andreas | RPCS3 | EBOOT carregado em modo headless | — | — | — | — | Limite do probe | 🟡 PARCIAL |
 | PSP | God of War: Ghost of Sparta | PPSSPP | 54 imagens distintas, 480×270 | — | Pausa, retomada e reset no probe | — | Save e load retornaram sucesso no probe | 769 ms no probe | 🟡 PARCIAL |
 | PS Vita | VitaForge (homebrew) | Vita3K | Executável abriu a interface e o VPK foi instalado pela CLI | — | — | — | — | — | 🟡 PARCIAL |
@@ -47,7 +48,7 @@ Métricas de 30 minutos, jogabilidade, controles analógicos, vibração, saves 
 
 ## Medições de 13/12/2026
 
-Cada amostra de vídeo durou aproximadamente 12 segundos. A contagem considera os frames copiados pelo programa de teste. As imagens distintas são estimativas por amostragem dos pixels. Os 16 jogos abaixo encerraram normalmente. Black ficou fora da tabela de vídeo por falhar no início com código -2.
+Cada amostra de vídeo durou aproximadamente 12 segundos. A contagem considera os frames copiados pelo programa de teste. As imagens distintas são estimativas por amostragem dos pixels. Os 16 jogos abaixo encerraram normalmente. Black falhou com -2 na amostra inicial, antes da nova BIOS e da correção da bridge.
 
 Em sessões separadas, o contador de frames parou e voltou a avançar nos 16 jogos. A bridge confirmou gravação e leitura de estados em caminhos novos para 15 jogos. Pokémon Y retornou 2 (sem suporte a estados). O teste enviou reset sem verificar visualmente o reinício. A resposta a comandos dentro dos jogos, a continuidade da partida e o salvamento interno não foram comprovados.
 
@@ -75,3 +76,7 @@ Em sessões separadas, o contador de frames parou e voltou a avançar nos 16 jog
 Dez sequências de Donkey Kong Country, Need for Speed e Super Mario Galaxy no mesmo processo completaram 30 encerramentos em 47 a 374 ms. Após a primeira e a última sequência, a memória residente do processo de teste passou de 369 para 369 MiB arredondados, os handles de 725 para 733 e as threads de 34 para 23. A amostra curta não exclui vazamentos.
 
 Na sexta sessão de Need for Speed, o contador não avançou nos 450 ms após retomar. Em dez novas sessões com limite de 3 s, a retomada ocorreu em 184 a 1.502 ms. Os dez encerramentos adicionais completaram. A entrada em corrida permanece pendente.
+
+## Segunda rodada de 13/12/2026 com os novos arquivos
+
+Black produziu 547 frames em 640×448 e Sonic Adventure 2 produziu 618 em 640×480 na compilação final. Ambos encerraram com código 0. Em teste separado com a correção, dez alternâncias de PS2 e Dreamcast no mesmo processo completaram 20 pausas, retomadas e encerramentos (64 a 582 ms). Cada jogo aceitou salvar e carregar um estado novo no primeiro ciclo. A memória residente após cada dupla passou de 370 para 613 MiB e os handles de 690 para 723. A causa desse crescimento continua em investigação. Faltam áudio, comandos em jogo, save interno e partida pela interface instalada.

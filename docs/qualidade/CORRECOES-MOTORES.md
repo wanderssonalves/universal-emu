@@ -31,3 +31,9 @@ Um título foi acrescentado à biblioteca, Super Mario 3D World, levando-a de 22
 O atalho habitual abriu a build atualizada com janela responsiva. O SHA-256 da bridge carregada em memória, da bridge copiada para o build local do Flutter e da bridge compilada em Rust é `165AED3D55DE25B81A7ED556C227CE4F1FCB747568A109EE96E3E48C503117D5`. O teste de interface anterior confirmou a mensagem de BIOS em Black e o retorno à biblioteca, e abriu Pac-Man pelo mesmo aplicativo. Na validação final, o serviço de automação do Windows ficou indisponível, e o processo e a DLL carregada foram verificados diretamente.
 
 O processo de publicação para o GitHub começa com o push à `main` e produz o ZIP portátil de Windows x64. O resultado é disponibilizado no [workflow do Windows](https://github.com/wanderssonalves/universal-emu/actions/workflows/windows-release.yml).
+
+## Segunda rodada de 13/12/2026
+
+O LRPS2 descobria a BIOS, mas o host não devolvia pcsx2_bios. A bridge seleciona o primeiro nome válido em ordem alfabética no diagnóstico e preserva o texto durante a sessão. A mensagem de erro do Saturn informa as BIOS regionais se ambas estiverem ausentes. O importador identifica as assinaturas Sega na primeira faixa CUE e trata o aviso de dados excedentes do 7-Zip quando a extração termina com sucesso e sem erros em stderr. Os dois novos 7z tinham 38 bytes excedentes. A extração verificou os dados sem erros de CRC e o importador conferiu as referências das 33 faixas.
+
+Passaram 31 testes ativos Rust e 19 Flutter. Check, Clippy e builds release concluídos. A análise Flutter manteve 47 apontamentos. SHA-256 da bridge final 0CE516BD481B315385F477338559F9C464E17607290511AAE0FF4151312527EB. A atualização local não contém BIOS ou jogos e não foi aplicada ao Desktop.

@@ -37,3 +37,6 @@ O processo de publicação para o GitHub começa com o push à `main` e produz o
 O LRPS2 descobria a BIOS, mas o host não devolvia pcsx2_bios. A bridge seleciona o primeiro nome válido em ordem alfabética no diagnóstico e preserva o texto durante a sessão. A mensagem de erro do Saturn informa as BIOS regionais se ambas estiverem ausentes. O importador identifica as assinaturas Sega na primeira faixa CUE e trata o aviso de dados excedentes do 7-Zip quando a extração termina com sucesso e sem erros em stderr. Os dois novos 7z tinham 38 bytes excedentes. A extração verificou os dados sem erros de CRC e o importador conferiu as referências das 33 faixas.
 
 Passaram 31 testes ativos Rust e 19 Flutter. Check, Clippy e builds release concluídos. A análise Flutter manteve 47 apontamentos. SHA-256 da bridge final 0CE516BD481B315385F477338559F9C464E17607290511AAE0FF4151312527EB. A atualização local não contém BIOS ou jogos e não foi aplicada ao Desktop.
+## Resolução do bloqueio do Saturn
+
+O pacote fornecido passou no teste de integridade do 7-Zip. A BIOS USA de 524.288 bytes foi usada como mpr-17933.bin no diretório de sistema isolado. O Beetle Saturn passou de erro -2 para execução da fase 1-1 sem alterações adicionais no código. Nenhum arquivo de BIOS foi incluído no Git.

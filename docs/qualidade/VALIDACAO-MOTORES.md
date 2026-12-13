@@ -45,4 +45,4 @@ Os catálogos do projeto foram comparados antes e depois da inclusão de TMD e t
 
 ## Após a entrega da BIOS de PS2 e dos dois jogos Sega
 
-Somando as duas amostras de 13/12, 15 motores receberam 19 jogos diferentes, com vídeo confirmado em 18 jogos de 14 motores. Black foi contado uma única vez pelo resultado mais recente. Saturn Bomberman depende da BIOS americana. A matriz de gameplay registra os testes complementares. Não houve alteração do perfil.
+Somando as duas amostras de 13/12, 15 motores receberam 19 jogos diferentes, com vídeo confirmado em 18 jogos de 14 motores. Black foi contado uma única vez pelo resultado mais recente. Após a chegada da BIOS americana, Saturn Bomberman também produziu vídeo e chegou à fase 1-1. O total atualizado é de 19 jogos com vídeo em 15 motores. A matriz de gameplay registra os testes complementares. Não houve alteração do perfil.

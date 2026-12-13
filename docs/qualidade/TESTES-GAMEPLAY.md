@@ -27,7 +27,7 @@ Frames distintos e telas de título foram classificados como vídeo. Os campos e
 | Switch | Pokémon Sword + atualizações e DLCs | Ryujinx / UE Switch | Inicializou Vulkan, atualização v1.3.2 e dois DLCs detectados | — | — | — | — | 2.652 ms | 🟡 PARCIAL |
 | Mega Drive | Sonic The Hedgehog | Genesis Plus GX | 564 frames visíveis no probe | — | — | — | — | Normal no probe | 🟡 PARCIAL |
 | Sega 32X | — | PicoDrive | — | — | — | — | — | — | ⚪ NÃO TESTADO |
-| Saturn | Saturn Bomberman (USA) | Beetle Saturn | — | — | — | — | — | Falha antes do vídeo | 🔵 BLOQUEADO |
+| Saturn | Saturn Bomberman (USA) | Beetle Saturn | 330×240, 605 frames visíveis | — | Menu e pausa na fase | Fase 1-1 | Estado salvo e carregado | 10/10 | 🟡 PARCIAL |
 | Saturn | Sonic R | Beetle Saturn | — | — | — | — | — | — | 🔵 BLOQUEADO |
 | Dreamcast | Sonic Adventure 2 (USA) | Flycast | 528 visíveis, 151 distintos | — | Pausa e retomada | — | Estado salvo e carregado | 10/10 | 🟡 PARCIAL |
 | PlayStation 1 | Crash Bandicoot | PCSX-ReARMed | 134 frames visíveis no probe | — | — | — | — | Normal no probe | 🟡 PARCIAL |
@@ -80,3 +80,8 @@ Na sexta sessão de Need for Speed, o contador não avançou nos 450 ms após re
 ## Segunda rodada de 13/12/2026 com os novos arquivos
 
 Black produziu 547 frames em 640×448 e Sonic Adventure 2 produziu 618 em 640×480 na compilação final. Ambos encerraram com código 0. Em teste separado com a correção, dez alternâncias de PS2 e Dreamcast no mesmo processo completaram 20 pausas, retomadas e encerramentos (64 a 582 ms). Cada jogo aceitou salvar e carregar um estado novo no primeiro ciclo. A memória residente após cada dupla passou de 370 para 613 MiB e os handles de 690 para 723. A causa desse crescimento continua em investigação. Faltam áudio, comandos em jogo, save interno e partida pela interface instalada.
+## Saturn Bomberman com BIOS americana
+
+O primeiro teste registrou 718 frames, 605 visíveis e 131 imagens distintas. Em dez ciclos alternados com Donkey Kong Country no mesmo processo, todos os testes de pausa e retomada passaram. O Saturn encerrou em 37 a 54 ms. A bridge confirmou gravação e leitura de um estado em pasta isolada.
+
+Em outra sessão, os comandos enviados pela bridge permitiram selecionar Game Mode e 1 Player Game. As capturas do framebuffer confirmaram a fase 1-1, o cronômetro passando de 6:00 para 5:36 e a tela de pausa após Start. A sessão terminou com código zero. Faltam áudio, controle físico, salvamento interno e validação pelo aplicativo instalado.

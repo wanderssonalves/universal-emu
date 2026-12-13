@@ -4,7 +4,7 @@
 
 - PS2 recebeu uma BIOS válida 0200AC20040614. O arquivo extraído funcionou em ambiente de teste. Na instalação, o destino é %LOCALAPPDATA%\UniversalEmu\bios\pcsx2\bios\ps2-0200a-20040614-100909.bin.
 - Dreamcast recebeu uma cópia USA válida de Sonic Adventure 2 com CUE e três faixas. Não é preciso substituir a imagem para continuar os testes.
-- Saturn Bomberman USA tem 30 faixas válidas. O Beetle Saturn reconheceu o disco e falhou ao abrir a BIOS. Falta o dump próprio em %LOCALAPPDATA%\UniversalEmu\bios\mpr-17933.bin. Sonic R continua inválido.
+- Saturn Bomberman USA tem 30 faixas válidas. A BIOS americana fornecida foi validada no Beetle Saturn. A cópia de teste fica isolada. O destino na instalação é %LOCALAPPDATA%\UniversalEmu\bios\mpr-17933.bin. Sonic R continua inválido.
 
 ## Histórico anterior aos novos downloads
 

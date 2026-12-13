@@ -50,8 +50,8 @@ jobs:
         run: cargo build --release --locked -p bridge
         working-directory: engine
 
-      - name: Build qa_runner (self-eval)
-        run: cargo build --release --locked -p qa_runner
+      - name: Build ue_self_eval (QA runner)
+        run: cargo build --release --locked -p ue_self_eval
         working-directory: engine
 
       - name: Flutter dependencies

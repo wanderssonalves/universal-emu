@@ -136,6 +136,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _enterFullscreen() async {
+    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      return;
+    }
     try {
       final alreadyFullscreen =
           await _windowChannel.invokeMethod<bool>('isFullscreen') ?? false;
@@ -970,6 +974,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _raTimer?.cancel();
     _autoSaveQuickResume();
     NativeBridge.instance.stop();
+    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     if (_enteredFullscreenOnBoot) {
       _windowChannel
           .invokeMethod<bool>('setFullscreen', false)

@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 
 typedef _EmuSetSwitchModeNative = Void Function(Int32, Uint32);
 typedef _EmuSetSwitchModeDart = void Function(int, int);
@@ -318,10 +319,26 @@ class NativeBridge {
   _EmuPollUiSticksDart? _pollUiSticks;
   Pointer<Float>? _stickBuf;
 
+  String? _androidDataDir;
+
+  /// Inicializa o diretório gravável no Android via MethodChannel (`filesDir`).
+  Future<void> initPlatformStorage() async {
+    if (!Platform.isAndroid || _androidDataDir != null) return;
+    try {
+      const ch = MethodChannel('universal_emu/android');
+      final dir = await ch.invokeMethod<String>('getAppFilesDir');
+      if (dir != null && dir.isNotEmpty) {
+        _androidDataDir = dir;
+      }
+    } catch (_) {}
+  }
+
   String get dataRootDir {
-    final base = Platform.environment['LOCALAPPDATA'] ??
-        Platform.environment['USERPROFILE'] ??
-        Directory.current.path;
+    final base = Platform.isAndroid
+        ? (_androidDataDir ?? Directory.systemTemp.path)
+        : (Platform.environment['LOCALAPPDATA'] ??
+            Platform.environment['USERPROFILE'] ??
+            Directory.current.path);
     final dir = Directory('$base${Platform.pathSeparator}UniversalEmu');
     if (!dir.existsSync()) {
       dir.createSync(recursive: true);

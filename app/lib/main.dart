@@ -409,6 +409,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _initData() async {
+    await NativeBridge.instance.initPlatformStorage();
     try {
       _catalogJson = await rootBundle.loadString('assets/cores_catalog.json');
     } catch (_) {}

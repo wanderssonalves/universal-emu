@@ -1,0 +1,88 @@
+name: Android APK release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.2'
+          channel: stable
+
+      - name: Setup Rust toolchain (arm64-v8a)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+
+      - name: Build libbridge.so (arm64-v8a)
+        working-directory: engine
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          mkdir -p ../app/android/app/src/main/jniLibs/arm64-v8a
+          cargo ndk -t arm64-v8a -o ../app/android/app/src/main/jniLibs build --release -p bridge
+
+      - name: Flutter dependencies & tests
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: Build Android APK (arm64-v8a)
+        working-directory: app
+        run: flutter build apk --release --target-platform android-arm64
+
+      - name: Prepare APK artifact
+        run: |
+          mkdir -p dist
+          cp app/build/app/outputs/flutter-apk/app-release.apk "dist/UniversalEmu-Android-arm64-${GITHUB_SHA:0:7}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64-apk
+          path: dist/*.apk
+          if-no-files-found: error
+
+  publish-android:
+    needs: build-android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-arm64-apk
+          path: package
+      - name: Publish Android APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="android-${GITHUB_SHA}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" package/*.apk --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" package/*.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Android arm64 · ${GITHUB_SHA:0:7}" --notes "APK Android (arm64-v8a) com libbridge.so embutida e suporte a cores Libretro."
+          fi

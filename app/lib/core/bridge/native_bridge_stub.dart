@@ -86,6 +86,7 @@ class NativeBridge {
   void setVolume(double volume) {}
   void setFastForward(double multiplier) {}
   void swapDisc(int discIndex) {}
+  Future<void> initPlatformStorage() async {}
   void setSwitchMode({required bool docked, required int controllerProfile}) {}
   void triggerShakeOrTouch({bool shake = true, bool touch = true}) {}
   void setHwAccel(bool enabled) {}

@@ -169,6 +169,51 @@ class _AppLayoutState extends State<AppLayout> {
                   ),
                 ),
               ),
+
+              // Barra de navegação inferior no modo Mobile (largura < 760px)
+              if (MediaQuery.sizeOf(context).width < 760)
+                NavigationBar(
+                  height: 62,
+                  backgroundColor: AppColors.sidebar,
+                  indicatorColor: AppColors.accentSoft,
+                  selectedIndex: switch (widget.activeSection) {
+                    AppSection.home => 0,
+                    AppSection.library => 1,
+                    AppSection.engines => 2,
+                    _ => 3,
+                  },
+                  onDestinationSelected: (idx) {
+                    final target = switch (idx) {
+                      0 => AppSection.home,
+                      1 => AppSection.library,
+                      2 => AppSection.engines,
+                      _ => AppSection.settings,
+                    };
+                    widget.onSelectSection(target);
+                  },
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(Icons.home_outlined),
+                      selectedIcon: Icon(Icons.home_rounded, color: AppColors.accent),
+                      label: 'Início',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.grid_view_outlined),
+                      selectedIcon: Icon(Icons.grid_view_rounded, color: AppColors.accent),
+                      label: 'Biblioteca',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.layers_outlined),
+                      selectedIcon: Icon(Icons.layers_rounded, color: AppColors.accent),
+                      label: 'Motores',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.settings_outlined),
+                      selectedIcon: Icon(Icons.settings_rounded, color: AppColors.accent),
+                      label: 'Ajustes',
+                    ),
+                  ],
+                ),
             ],
           ),
 

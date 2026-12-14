@@ -136,23 +136,31 @@ class _AppLayoutState extends State<AppLayout> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Header minimalista
-              _BigPictureHeader(
-                activeSection: widget.activeSection,
-                onSelectSection: widget.onSelectSection,
-                searchController: widget.searchController,
-                onSearchChanged: widget.onSearchChanged,
-                onAddGame: widget.onAddGame,
-                showSearch: widget.showTopbar,
-                showViewToggle: widget.showViewToggle,
-                isGridView: widget.isGridView,
-                onToggleViewMode: widget.onToggleViewMode,
-                controllerConnected: widget.controllerConnected,
-                clockText: _clockText,
-                onToggleFullscreen: widget.onToggleFullscreen,
-                onToggleQuickMenu: widget.onToggleQuickMenu,
-                onOpenRetroAchievements: widget.onOpenRetroAchievements,
-              ),
+              // Header adaptativo: Play Store no Mobile (< 760px) / Big Picture no Desktop
+              if (MediaQuery.sizeOf(context).width < 760)
+                _PlayStoreMobileHeader(
+                  searchController: widget.searchController,
+                  onSearchChanged: widget.onSearchChanged,
+                  onAddGame: widget.onAddGame,
+                  onOpenProfile: () => widget.onSelectSection(AppSection.profile),
+                )
+              else
+                _BigPictureHeader(
+                  activeSection: widget.activeSection,
+                  onSelectSection: widget.onSelectSection,
+                  searchController: widget.searchController,
+                  onSearchChanged: widget.onSearchChanged,
+                  onAddGame: widget.onAddGame,
+                  showSearch: widget.showTopbar,
+                  showViewToggle: widget.showViewToggle,
+                  isGridView: widget.isGridView,
+                  onToggleViewMode: widget.onToggleViewMode,
+                  controllerConnected: widget.controllerConnected,
+                  clockText: _clockText,
+                  onToggleFullscreen: widget.onToggleFullscreen,
+                  onToggleQuickMenu: widget.onToggleQuickMenu,
+                  onOpenRetroAchievements: widget.onOpenRetroAchievements,
+                ),
 
               Expanded(
                 child: AnimatedSwitcher(
@@ -240,6 +248,97 @@ class _AppLayoutState extends State<AppLayout> {
               },
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _PlayStoreMobileHeader extends StatelessWidget {
+  final TextEditingController searchController;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onAddGame;
+  final VoidCallback onOpenProfile;
+
+  const _PlayStoreMobileHeader({
+    required this.searchController,
+    required this.onSearchChanged,
+    required this.onAddGame,
+    required this.onOpenProfile,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Container(
+                height: 46,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: Radii.pillAll,
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    const BrandMark(size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: searchController,
+                        onChanged: onSearchChanged,
+                        style: AppTypography.body.copyWith(fontSize: 14),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          border: InputBorder.none,
+                          hintText: 'Buscar jogos ou consoles...',
+                          hintStyle: AppTypography.body.copyWith(
+                            fontSize: 14,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Icon(Icons.search_rounded, size: 20, color: AppColors.textMuted),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Material(
+              color: AppColors.accent,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: onAddGame,
+                child: const SizedBox(
+                  width: 42,
+                  height: 42,
+                  child: Icon(Icons.add_rounded, color: AppColors.onAccent, size: 22),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onOpenProfile,
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceAlt,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: const Icon(Icons.person_rounded, size: 20, color: AppColors.accent),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

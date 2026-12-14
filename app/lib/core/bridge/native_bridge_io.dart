@@ -1136,6 +1136,15 @@ class NativeBridge {
   }
 
   Future<List<String>> pickRomFiles({Set<String>? allowedExtensions}) async {
+    if (Platform.isAndroid) {
+      try {
+        const ch = MethodChannel('universal_emu/android');
+        final list = await ch.invokeListMethod<String>('pickRomFiles');
+        return list ?? const <String>[];
+      } catch (_) {
+        return const <String>[];
+      }
+    }
     if (!Platform.isWindows) return const <String>[];
     final extPatterns = (allowedExtensions != null && allowedExtensions.isNotEmpty)
         ? allowedExtensions

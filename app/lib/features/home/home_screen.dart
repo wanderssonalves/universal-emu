@@ -35,6 +35,213 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _focusedGameId;
   int _bottomTab = 0; // 0 = Recentes, 1 = Favoritos, 2 = Conquistas
 
+  String _mobilePlayTime(int secs) {
+    if (secs < 60) return 'Novo';
+    final mins = secs ~/ 60;
+    if (mins < 60) return '${mins}m';
+    final h = mins ~/ 60;
+    final m = mins % 60;
+    return m > 0 ? '${h}h ${m}m' : '${h}h';
+  }
+
+  Widget _buildPlayStoreMobileHome(BuildContext context, List<GameItem> list) {
+    final filtered = switch (_bottomTab) {
+      1 => list.where((g) => g.favorite).toList(),
+      _ => list,
+    };
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              ChoiceChip(
+                label: const Text('Para você'),
+                selected: _bottomTab == 0,
+                onSelected: (_) => setState(() => _bottomTab = 0),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('Favoritos'),
+                selected: _bottomTab == 1,
+                onSelected: (_) => setState(() => _bottomTab = 1),
+              ),
+              const SizedBox(width: 8),
+              ActionChip(
+                avatar: const Icon(Icons.grid_view_rounded, size: 16),
+                label: const Text('Ver biblioteca'),
+                onPressed: widget.onOpenLibrary,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Jogos recentes',
+                style: AppTypography.title.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+              onPressed: widget.onOpenLibrary,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 204,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: filtered.take(10).length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (context, i) {
+              final g = filtered[i];
+              final brand = ConsoleBranding.of(g.coreId);
+              final hasCover = !kIsWeb &&
+                  g.coverPath != null &&
+                  g.coverPath!.isNotEmpty &&
+                  File(g.coverPath!).existsSync();
+              return InkWell(
+                borderRadius: Radii.mdAll,
+                onTap: () => widget.onOpenDetails(g),
+                child: SizedBox(
+                  width: 118,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: Radii.mdAll,
+                        child: Container(
+                          width: 118,
+                          height: 152,
+                          color: AppColors.surfaceAlt,
+                          child: hasCover
+                              ? Image.file(
+                                  File(g.coverPath!),
+                                  fit: BoxFit.cover,
+                                  alignment: Alignment.topCenter,
+                                )
+                              : Center(child: ConsoleLogo(brand: brand, size: 42)),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        g.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.body.copyWith(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        brand.deviceCode,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.caption.copyWith(
+                          fontSize: 11,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          'Sua coleção',
+          style: AppTypography.title.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 10),
+        for (final g in filtered.take(15)) ...[
+          Builder(
+            builder: (_) {
+              final brand = ConsoleBranding.of(g.coreId);
+              final hasCover = !kIsWeb &&
+                  g.coverPath != null &&
+                  g.coverPath!.isNotEmpty &&
+                  File(g.coverPath!).existsSync();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Material(
+                  color: AppColors.surface,
+                  borderRadius: Radii.mdAll,
+                  child: InkWell(
+                    borderRadius: Radii.mdAll,
+                    onTap: () => widget.onOpenDetails(g),
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: Radii.smAll,
+                            child: Container(
+                              width: 58,
+                              height: 58,
+                              color: AppColors.surfaceAlt,
+                              child: hasCover
+                                  ? Image.file(
+                                      File(g.coverPath!),
+                                      fit: BoxFit.cover,
+                                      alignment: Alignment.topCenter,
+                                    )
+                                  : Center(child: ConsoleLogo(brand: brand, size: 28)),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  g.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.title.copyWith(fontSize: 14),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${brand.deviceName} • ${_mobilePlayTime(g.playSeconds)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.caption.copyWith(
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.accent,
+                              foregroundColor: AppColors.onAccent,
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              minimumSize: const Size(0, 34),
+                            ),
+                            onPressed: () => widget.onPlayGame(g),
+                            child: const Text('Jogar', style: TextStyle(fontSize: 12.5)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final realGames = widget.games.where((g) => g.romPath != null).toList();
@@ -66,6 +273,10 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       );
+    }
+
+    if (MediaQuery.sizeOf(context).width < 760) {
+      return _buildPlayStoreMobileHome(context, list);
     }
 
     final focused = list.firstWhere(

@@ -57,16 +57,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       _loggingIn = true;
       _raFeedback = null;
     });
-    final res = await NativeBridge.instance.raLoginPassword(user, pass);
+    final err = await PlayerProfileStore.instance.loginRetroAchievements(user, pass);
     if (!mounted) return;
-    if (res.user != null) {
-      final uname = (res.user!['username'] as String?) ?? user;
-      final score = (res.user!['score'] as num?)?.toInt() ?? 0;
-      await PlayerProfileStore.instance.setRetroAchievementsAccount(
-        username: uname,
-        score: score,
-      );
-      if (!mounted) return;
+    if (err == null) {
+      final uname = PlayerProfileStore.instance.raUsername ?? user;
+      final score = PlayerProfileStore.instance.raScore;
       setState(() {
         _loggingIn = false;
         _raSuccess = true;
@@ -78,7 +73,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       setState(() {
         _loggingIn = false;
         _raSuccess = false;
-        _raFeedback = res.error ?? 'Não foi possível conectar. Tente novamente ou pule.';
+        _raFeedback = err;
       });
     }
   }

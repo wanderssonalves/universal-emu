@@ -990,7 +990,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = MediaQuery.sizeOf(context).width < 800;
+    final screenSize = MediaQuery.sizeOf(context);
+    final platform = Theme.of(context).platform;
+    final isMobile = platform == TargetPlatform.android ||
+        platform == TargetPlatform.iOS ||
+        screenSize.shortestSide < 650;
     final brand = _brand;
 
     final isWidescreenFill = _aspect == AspectMode.widescreen;
@@ -1580,9 +1584,74 @@ class _TouchControlsOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final isPortrait = size.height > size.width;
+    final padSize = isPortrait ? 124.0 : 132.0;
+    final btnSize = isPortrait ? 40.0 : 44.0;
+
+    final dpad = SizedBox(
+      width: padSize,
+      height: padSize,
+      child: Stack(
+        children: [
+          Align(
+            alignment: Alignment.topCenter,
+            child: _touchButton('▲', btnSize, JoypadBits.up),
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: _touchButton('▼', btnSize, JoypadBits.down),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _touchButton('◀', btnSize, JoypadBits.left),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: _touchButton('▶', btnSize, JoypadBits.right),
+          ),
+        ],
+      ),
+    );
+
+    final abxy = SizedBox(
+      width: padSize,
+      height: padSize,
+      child: Stack(
+        children: [
+          Align(
+            alignment: Alignment.topCenter,
+            child: _touchButton('X', btnSize, JoypadBits.x),
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: _touchButton('B', btnSize, JoypadBits.b),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _touchButton('Y', btnSize, JoypadBits.y),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: _touchButton('A', btnSize, JoypadBits.a),
+          ),
+        ],
+      ),
+    );
+
+    final centerPills = Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        _pillButton('SEL', JoypadBits.select),
+        const SizedBox(width: 10),
+        _pillButton('START', JoypadBits.start),
+      ],
+    );
+
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: EdgeInsets.all(isPortrait ? 14 : 18),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -1594,68 +1663,24 @@ class _TouchControlsOverlay extends StatelessWidget {
                 _pillButton('R', JoypadBits.r),
               ],
             ),
-            // D-Pad 4 direções + Select/Start + A/B/X/Y
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                SizedBox(
-                  width: 132,
-                  height: 132,
-                  child: Stack(
-                    children: [
-                      Align(
-                        alignment: Alignment.topCenter,
-                        child: _touchButton('▲', 44, JoypadBits.up),
-                      ),
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: _touchButton('▼', 44, JoypadBits.down),
-                      ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: _touchButton('◀', 44, JoypadBits.left),
-                      ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: _touchButton('▶', 44, JoypadBits.right),
-                      ),
-                    ],
+            if (isPortrait)
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [dpad, abxy],
                   ),
-                ),
-                Row(
-                  children: [
-                    _pillButton('SEL', JoypadBits.select),
-                    const SizedBox(width: 8),
-                    _pillButton('START', JoypadBits.start),
-                  ],
-                ),
-                SizedBox(
-                  width: 132,
-                  height: 132,
-                  child: Stack(
-                    children: [
-                      Align(
-                        alignment: Alignment.topCenter,
-                        child: _touchButton('X', 44, JoypadBits.x),
-                      ),
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: _touchButton('B', 44, JoypadBits.b),
-                      ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: _touchButton('Y', 44, JoypadBits.y),
-                      ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: _touchButton('A', 44, JoypadBits.a),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+                  const SizedBox(height: 14),
+                  centerPills,
+                ],
+              )
+            else
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [dpad, centerPills, abxy],
+              ),
           ],
         ),
       ),

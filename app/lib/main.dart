@@ -724,14 +724,6 @@ class _HomeShellState extends State<HomeShell> {
       final brand = ConsoleBranding.of(core.id);
       final title = _cleanTitleFromPath(path);
       final id = 'rom-${path.hashCode.abs()}';
-      // Busca imediata da capa oficial (exata + fuzzy) para o card já nascer com capa
-      String? cover;
-      try {
-        cover = await NativeBridge.instance
-            .fetchCover(core.system, title, id)
-            .timeout(const Duration(seconds: 8));
-      } catch (_) {}
-
       added.add(
         GameItem(
           id: id,
@@ -740,7 +732,7 @@ class _HomeShellState extends State<HomeShell> {
           coreId: core.id,
           coreName: core.name,
           romPath: path,
-          coverPath: cover,
+          coverPath: null,
           genre: brand.deviceCode,
           accent: brand.primary,
         ),
@@ -753,6 +745,29 @@ class _HomeShellState extends State<HomeShell> {
         _games.removeWhere((g) => g.romPath == null);
         _games.insertAll(0, added.reversed);
       });
+      // Busca capas em segundo plano sem travar a exibição dos jogos na biblioteca
+      unawaited(() async {
+        var changed = false;
+        for (final g in added) {
+          try {
+            final cover = await NativeBridge.instance
+                .fetchCover(g.system, g.title, g.id)
+                .timeout(const Duration(seconds: 8));
+            if (cover != null && cover.isNotEmpty && mounted) {
+              final idx = _games.indexWhere((x) => x.id == g.id);
+              if (idx >= 0) {
+                setState(() {
+                  _games[idx] = _games[idx].copyWith(coverPath: cover);
+                });
+                changed = true;
+              }
+            }
+          } catch (_) {}
+        }
+        if (changed) {
+          await _persistGames();
+        }
+      }());
       await _persistGames();
     }
 
@@ -918,7 +933,18 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     if (_showOnboarding) {
-      return OnboardingScreen(onComplete: _completeOnboarding);
+      return OnboardingScreen(
+        onComplete: _completeOnboarding,
+        cores: _catalogCores,
+        readyCoreIds: _readyCoreIds,
+        onInstallCore: (id) async {
+          final ok = await NativeBridge.instance.installCore(_catalogJson, id);
+          if (ok && mounted) {
+            setState(() => _readyCoreIds.add(id));
+          }
+          return ok;
+        },
+      );
     }
     final (String l1r1, String? yLabel, bool showTopbar, bool showViewToggle) =
         switch (_section) {

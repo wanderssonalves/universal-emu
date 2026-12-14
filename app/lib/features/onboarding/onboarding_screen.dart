@@ -1,17 +1,27 @@
 import 'package:flutter/material.dart';
 
 import '../../core/bridge/native_bridge.dart';
+import '../../core/models/core_info.dart';
 import '../../core/profile/player_profile.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/brand_mark.dart';
 
 /// Tela de boas-vindas exibida apenas na primeira abertura da aplicação:
-/// Tour rápido pelos recursos + opção de conectar RetroAchievements (ou pular).
+/// Tour rápido + escolha de motores para baixar + RetroAchievements (opcional).
 class OnboardingScreen extends StatefulWidget {
   final VoidCallback onComplete;
+  final List<CoreInfo> cores;
+  final Set<String> readyCoreIds;
+  final Future<bool> Function(String coreId)? onInstallCore;
 
-  const OnboardingScreen({super.key, required this.onComplete});
+  const OnboardingScreen({
+    super.key,
+    required this.onComplete,
+    this.cores = const [],
+    this.readyCoreIds = const {},
+    this.onInstallCore,
+  });
 
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -26,6 +36,58 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   bool _loggingIn = false;
   String? _raFeedback;
   bool _raSuccess = false;
+  final Set<String> _selectedCoreIds = <String>{};
+  final Set<String> _installedNow = <String>{};
+  bool _downloadingCores = false;
+  String? _downloadStatus;
+
+  @override
+  void initState() {
+    super.initState();
+    for (final c in widget.cores) {
+      if (c.isStandalone) continue;
+      if (!widget.readyCoreIds.contains(c.id)) {
+        // Pré-seleciona os 4 consoles mais populares para facilitar
+        if (const {'mgba', 'snes9x', 'melonds', 'pcsx_rearmed'}.contains(c.id)) {
+          _selectedCoreIds.add(c.id);
+        }
+      }
+    }
+  }
+
+  Future<void> _downloadSelectedCores() async {
+    if (_downloadingCores || _selectedCoreIds.isEmpty || widget.onInstallCore == null) {
+      return;
+    }
+    setState(() {
+      _downloadingCores = true;
+      _downloadStatus = 'Preparando download...';
+    });
+    final ids = _selectedCoreIds.toList();
+    var okCount = 0;
+    for (var i = 0; i < ids.length; i++) {
+      if (!mounted) return;
+      final id = ids[i];
+      setState(() {
+        _downloadStatus = 'Baixando $id (${i + 1}/${ids.length})...';
+      });
+      final ok = await widget.onInstallCore!(id);
+      if (ok && mounted) {
+        okCount++;
+        setState(() {
+          _installedNow.add(id);
+          _selectedCoreIds.remove(id);
+        });
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _downloadingCores = false;
+      _downloadStatus = okCount > 0
+          ? '$okCount motor(es) pronto(s)!'
+          : 'Não foi possível baixar agora. Você pode tentar depois na aba Motores.';
+    });
+  }
 
   @override
   void dispose() {
@@ -68,7 +130,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _raFeedback = 'Conectado como $uname ($score pts)!';
       });
       await Future<void>.delayed(const Duration(milliseconds: 700));
-      if (mounted) _goToPage(2);
+      if (mounted) _goToPage(3);
     } else {
       setState(() {
         _loggingIn = false;
@@ -112,6 +174,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       onPageChanged: (i) => setState(() => _page = i),
                       children: [
                         _buildTourPage(),
+                        _buildCoresPage(),
                         _buildRetroAchievementsPage(),
                         _buildReadyPage(),
                       ],
@@ -121,7 +184,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      for (int i = 0; i < 3; i++)
+                      for (int i = 0; i < 4; i++)
                         AnimatedContainer(
                           duration: Motion.fast,
                           margin: const EdgeInsets.symmetric(horizontal: 4),
@@ -139,20 +202,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     children: [
                       if (_page > 0)
                         OutlinedButton(
-                          onPressed: () => _goToPage(_page - 1),
+                          onPressed: _downloadingCores ? null : () => _goToPage(_page - 1),
                           child: const Text('Voltar'),
                         )
                       else
                         const SizedBox.shrink(),
                       const Spacer(),
-                      if (_page < 2)
+                      if (_page < 3)
                         FilledButton(
                           style: FilledButton.styleFrom(
                             backgroundColor: AppColors.accent,
                             foregroundColor: AppColors.onAccent,
                           ),
-                          onPressed: () => _goToPage(_page + 1),
-                          child: Text(_page == 1 ? 'Continuar sem login' : 'Próximo'),
+                          onPressed: _downloadingCores ? null : () => _goToPage(_page + 1),
+                          child: Text(_page == 2 ? 'Continuar sem login' : 'Próximo'),
                         )
                       else
                         FilledButton.icon(
@@ -206,6 +269,127 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           'Controles físicos e Touch',
           'Use controles Bluetooth/USB ou os controles virtuais na tela com Save States rápidos.',
         ),
+      ],
+    );
+  }
+
+  Widget _buildCoresPage() {
+    final available = widget.cores.where((c) => !c.isStandalone).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 6),
+        Text(
+          'Escolha seus motores',
+          style: AppTypography.h2.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Selecione os consoles que deseja baixar agora. Você também pode baixar ou remover qualquer motor depois na aba Motores.',
+          style: AppTypography.bodyMuted,
+        ),
+        const SizedBox(height: 12),
+        if (_downloadStatus != null) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: Radii.mdAll,
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                if (_downloadingCores) ...[
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: Text(_downloadStatus!, style: AppTypography.bodyMuted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        Expanded(
+          child: available.isEmpty
+              ? Center(
+                  child: Text(
+                    'Motores prontos para uso! Você pode gerenciá-los na aba Motores.',
+                    style: AppTypography.bodyMuted,
+                    textAlign: TextAlign.center,
+                  ),
+                )
+              : ListView.separated(
+                  itemCount: available.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final core = available[index];
+                    final isReady = widget.readyCoreIds.contains(core.id) ||
+                        _installedNow.contains(core.id);
+                    final isSelected = _selectedCoreIds.contains(core.id);
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: Radii.mdAll,
+                        border: Border.all(
+                          color: isReady
+                              ? Colors.greenAccent.withValues(alpha: 0.4)
+                              : (isSelected ? AppColors.accent : AppColors.border),
+                        ),
+                      ),
+                      child: CheckboxListTile(
+                        dense: true,
+                        value: isReady || isSelected,
+                        onChanged: (isReady || _downloadingCores)
+                            ? null
+                            : (val) {
+                                setState(() {
+                                  if (val == true) {
+                                    _selectedCoreIds.add(core.id);
+                                  } else {
+                                    _selectedCoreIds.remove(core.id);
+                                  }
+                                });
+                              },
+                        title: Text(
+                          core.system,
+                          style: AppTypography.body.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          isReady ? '${core.name} · Instalado' : core.name,
+                          style: AppTypography.bodyMuted.copyWith(fontSize: 12),
+                        ),
+                        secondary: Icon(
+                          isReady ? Icons.check_circle_rounded : Icons.download_for_offline_outlined,
+                          color: isReady ? Colors.greenAccent : AppColors.accent,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        if (_selectedCoreIds.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.accent,
+                foregroundColor: AppColors.onAccent,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+              onPressed: _downloadingCores ? null : _downloadSelectedCores,
+              icon: const Icon(Icons.download_rounded, size: 18),
+              label: Text('Baixar selecionados (${_selectedCoreIds.length})'),
+            ),
+          ),
+        ],
       ],
     );
   }

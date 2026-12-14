@@ -185,14 +185,18 @@ fn run() -> io::Result<()> {
             .fallback
             .as_ref()
             .filter(|p| !firmware.ready && c.firmware(p).ready);
-        let abi = match execute(&dll, None, config.seconds)? {
-            Output::Binary(a) => a,
-            Output::Error(e) => abi::Abi {
-                error: Some(e),
-                exists: dll.is_file(),
-                ..Default::default()
-            },
-            _ => unreachable!(),
+        let abi = if c.is_standalone() {
+            abi::check_standalone(&c.standalone_exe(&config.desktop))
+        } else {
+            match execute(&dll, None, config.seconds)? {
+                Output::Binary(a) => a,
+                Output::Error(e) => abi::Abi {
+                    error: Some(e),
+                    exists: dll.is_file(),
+                    ..Default::default()
+                },
+                _ => unreachable!(),
+            }
         };
         let mut row = Row {
             id: c.id.clone(),
@@ -210,6 +214,8 @@ fn run() -> io::Result<()> {
                     Game::error(DEP, "ROM cadastrada ausente")
                 } else if !row.firmware.ready && bios.is_none() {
                     Game::error(DEP, "firmware obrigatório indisponível")
+                } else if c.is_standalone() {
+                    Game::error(DEP, "execução headless não aplicável a emulador standalone")
                 } else {
                     let source = bios.unwrap_or(&config.bios);
                     match execute(&dll, Some((&rom, source, &c.id)), config.seconds) {

@@ -1,11 +1,14 @@
 //! Callbacks C-ABI do libretro encapsulados com segurança de memória.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ffi::{c_char, c_uint, c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 static HW_ACCEL_N64_PSP: AtomicBool = AtomicBool::new(false);
+static VARS_DIRTY_GLOBAL: AtomicBool = AtomicBool::new(false);
+static CORE_RESOLUTIONS: OnceLock<RwLock<HashMap<String, u32>>> = OnceLock::new();
 
 pub fn set_hw_accel_n64_psp(enabled: bool) {
     HW_ACCEL_N64_PSP.store(enabled, Ordering::SeqCst);
@@ -13,6 +16,55 @@ pub fn set_hw_accel_n64_psp(enabled: bool) {
 
 pub fn hw_accel_n64_psp() -> bool {
     HW_ACCEL_N64_PSP.load(Ordering::SeqCst)
+}
+
+fn normalize_resolution_core_key(core_id: &str) -> String {
+    let trimmed = core_id.trim().to_ascii_lowercase();
+    let stripped = trimmed.strip_suffix("_libretro").unwrap_or(&trimmed);
+    match stripped {
+        "dolphin" | "gc" | "gamecube" | "wii" => "dolphin".to_string(),
+        "ppsspp" | "psp" => "ppsspp".to_string(),
+        "citra" | "3ds" | "n3ds" => "citra".to_string(),
+        "flycast" | "reicast" | "dreamcast" | "dc" => "flycast".to_string(),
+        "mupen64plus_next" | "mupen64plus-next" | "mupen64plus" | "n64" => {
+            "mupen64plus".to_string()
+        }
+        other => other.to_string(),
+    }
+}
+
+pub fn set_core_resolution(core_id: &str, scale: u32) {
+    let key = normalize_resolution_core_key(core_id);
+    let clamped = scale.clamp(1, 3);
+    let lock = CORE_RESOLUTIONS.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(mut map) = lock.write() {
+        map.insert(key, clamped);
+    }
+    VARS_DIRTY_GLOBAL.store(true, Ordering::SeqCst);
+}
+
+pub fn get_core_resolution(core_id: &str, default_scale: u32) -> u32 {
+    let key = normalize_resolution_core_key(core_id);
+    CORE_RESOLUTIONS
+        .get()
+        .and_then(|lock| lock.read().ok())
+        .and_then(|map| map.get(&key).copied())
+        .unwrap_or(default_scale)
+        .clamp(1, 3)
+}
+
+fn ensure_shader_cache_dirs(system_dir: &CStr, save_dir: &CStr) {
+    if let Ok(sys) = system_dir.to_str() {
+        let sys_path = std::path::Path::new(sys);
+        let _ = std::fs::create_dir_all(sys_path.join("dolphin-emu").join("User").join("Cache").join("Shaders"));
+        let _ = std::fs::create_dir_all(sys_path.join("PPSSPP").join("PSP").join("SYSTEM").join("CACHE"));
+        let _ = std::fs::create_dir_all(sys_path.join("dc").join("data"));
+    }
+    if let Ok(sav) = save_dir.to_str() {
+        let sav_path = std::path::Path::new(sav);
+        let _ = std::fs::create_dir_all(sav_path.join("Citra").join("shaders"));
+        let _ = std::fs::create_dir_all(sav_path.join("Mupen64plus").join("cache"));
+    }
 }
 
 use crate::audio::AudioRing;
@@ -56,6 +108,7 @@ thread_local! {
 }
 
 pub fn install_context(ctx: CallbackContext) {
+    ensure_shader_cache_dirs(&ctx.system_dir, &ctx.save_dir);
     ACTIVE_CTX.with(|cell| {
         *cell.borrow_mut() = Some(ctx);
     });
@@ -395,16 +448,51 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                         b"ppsspp_software_rendering" => {
                             if hw_accel_n64_psp() { c"disabled".as_ptr() } else { c"enabled".as_ptr() }
                         }
-                        b"ppsspp_internal_resolution" => c"1440x816".as_ptr(),
+                        b"ppsspp_internal_resolution" => match get_core_resolution("ppsspp", 3) {
+                            1 => c"480x272".as_ptr(),
+                            2 => c"960x544".as_ptr(),
+                            _ => c"1440x816".as_ptr(),
+                        },
+                        b"ppsspp_lazy_texture_caching" => c"enabled".as_ptr(),
+                        b"ppsspp_gpu_hardware_transform" => c"enabled".as_ptr(),
                         b"mupen64plus-rdp-plugin" => {
                             if hw_accel_n64_psp() { c"gliden64".as_ptr() } else { c"angrylion".as_ptr() }
                         }
-                        b"mupen64plus-43screensize" => c"1280x960".as_ptr(),
+                        b"mupen64plus-43screensize" => match get_core_resolution("mupen64plus", 2) {
+                            1 => c"640x480".as_ptr(),
+                            3 => c"1920x1440".as_ptr(),
+                            _ => c"1280x960".as_ptr(),
+                        },
+                        b"mupen64plus-169screensize" => match get_core_resolution("mupen64plus", 2) {
+                            1 => c"640x360".as_ptr(),
+                            3 => c"1920x1080".as_ptr(),
+                            _ => c"1280x720".as_ptr(),
+                        },
+                        b"mupen64plus-EnableShadersStorage" => c"True".as_ptr(),
+                        b"mupen64plus-ThreadedRenderer" => c"True".as_ptr(),
                         b"pcsx_rearmed_neon_enhancement_enable" => c"enabled".as_ptr(),
                         b"pcsx2_upscale_multiplier" => c"2".as_ptr(),
-                        b"citra_resolution_factor" => c"3x (1200x720)".as_ptr(),
-                        b"dolphin_efb_scale" => c"x2 (1280 x 1056)".as_ptr(),
-                        b"reicast_internal_resolution" => c"1280x960".as_ptr(),
+                        b"citra_resolution_factor" => match get_core_resolution("citra", 3) {
+                            1 => c"1x (Native)".as_ptr(),
+                            2 => c"2x (800x480)".as_ptr(),
+                            _ => c"3x (1200x720)".as_ptr(),
+                        },
+                        b"citra_use_shader_jit" => c"enabled".as_ptr(),
+                        b"citra_use_hw_shader" => c"enabled".as_ptr(),
+                        b"citra_use_acc_geo_shaders" => c"enabled".as_ptr(),
+                        b"dolphin_efb_scale" => match get_core_resolution("dolphin", 2) {
+                            1 => c"x1 (640 x 528)".as_ptr(),
+                            3 => c"x3 (1920 x 1584)".as_ptr(),
+                            _ => c"x2 (1280 x 1056)".as_ptr(),
+                        },
+                        b"dolphin_shader_compilation_mode" => c"a-sync UberShaders".as_ptr(),
+                        b"dolphin_wait_for_shaders" => c"disabled".as_ptr(),
+                        b"reicast_internal_resolution" => match get_core_resolution("flycast", 2) {
+                            1 => c"640x480".as_ptr(),
+                            3 => c"1920x1440".as_ptr(),
+                            _ => c"1280x960".as_ptr(),
+                        },
+                        b"reicast_threaded_rendering" => c"enabled".as_ptr(),
                         b"melonds_opengl_resolution" => c"3x native (768x576)".as_ptr(),
                         b"cemu_gpu_api" | b"vita3k_backend_renderer" | b"rpcs3_renderer" => c"OpenGL".as_ptr(),
                         b"cemu_next_screen_layout_button" => c"Select + R3".as_ptr(),
@@ -428,7 +516,8 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
             }
             RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE => {
                 if !data.is_null() {
-                    *(data as *mut bool) = ctx.vars_dirty;
+                    let global_dirty = VARS_DIRTY_GLOBAL.swap(false, Ordering::SeqCst);
+                    *(data as *mut bool) = ctx.vars_dirty || global_dirty;
                     ctx.vars_dirty = false;
                 }
                 true

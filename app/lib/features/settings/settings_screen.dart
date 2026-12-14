@@ -67,6 +67,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _hideTouchWithGamepad = true;
   bool _autoSaveLoad = true;
   bool _hwAccelN64Psp = false;
+  final Map<String, int> _coreResolutions = <String, int>{
+    'dolphin': 2,
+    'ppsspp': 2,
+    'citra': 2,
+    'flycast': 2,
+    'mupen64plus_next': 2,
+  };
+  static const List<({String coreId, String label})> _res3dConsoles = [
+    (coreId: 'dolphin', label: 'GameCube / Wii (Dolphin)'),
+    (coreId: 'ppsspp', label: 'PlayStation Portable (PPSSPP)'),
+    (coreId: 'citra', label: 'Nintendo 3DS (Citra)'),
+    (coreId: 'flycast', label: 'Sega Dreamcast (Flycast)'),
+    (coreId: 'mupen64plus_next', label: 'Nintendo 64 (Mupen64Plus-Next)'),
+  ];
   String _globalAspect = 'original';
   String _globalFilter = 'crisp';
   bool _showBezel = true;
@@ -129,13 +143,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
   ];
 
-  bool _switchDocked = true;
-  String _switchControllerProfile = 'pro';
-  int _switchResWidth = 1280;
-  int _switchResHeight = 720;
-  bool _switchVsync = true;
-  String _switchGraphicsBackend = 'vulkan';
-  final List<String> _switchAutoloadDirs = <String>[];
   String? _switchFwVersion;
   bool _installingSwitchFw = false;
   bool _hasProdKeys = false;
@@ -143,8 +150,105 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _switchMotorReady = false;
   bool _ps3MotorReady = false;
   bool _ps3FirmwareReady = false;
+  String? _rpcs3Path;
   bool _vitaMotorReady = false;
   bool _vitaFirmwareReady = false;
+
+  static const String _currentAppVersion = '0.1.0';
+  bool _checkingUpdates = false;
+  String? _latestReleaseVersion;
+  String? _latestReleaseUrl;
+  String? _updateStatusMessage;
+  bool _updateAvailable = false;
+
+  static bool _isNewerVersion(String latest, String current) {
+    List<int> parse(String v) {
+      final clean = v.trim().replaceFirst(RegExp(r'^[vV]'), '').split('-').first;
+      final parts = clean.split('.');
+      return [
+        for (var i = 0; i < 3; i++)
+          i < parts.length ? (int.tryParse(parts[i]) ?? 0) : 0,
+      ];
+    }
+
+    final a = parse(latest);
+    final b = parse(current);
+    for (var i = 0; i < 3; i++) {
+      if (a[i] > b[i]) return true;
+      if (a[i] < b[i]) return false;
+    }
+    return false;
+  }
+
+  Future<void> _checkForUpdates() async {
+    if (_checkingUpdates || kIsWeb) return;
+    setState(() {
+      _checkingUpdates = true;
+      _updateStatusMessage = null;
+    });
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    try {
+      final uri = Uri.parse(
+        'https://api.github.com/repos/wanderssonalves/universal-emu/releases/latest',
+      );
+      final req = await client.getUrl(uri);
+      req.headers.set(HttpHeaders.userAgentHeader, 'UniversalEmu/$_currentAppVersion');
+      req.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
+      final res = await req.close().timeout(const Duration(seconds: 6));
+      final body = await res.transform(utf8.decoder).join();
+      if (!mounted) return;
+      if (res.statusCode == 200) {
+        final data = jsonDecode(body);
+        if (data is Map<String, dynamic>) {
+          final tag = (data['tag_name'] as String?)?.trim() ?? '';
+          final url = (data['html_url'] as String?)?.trim() ??
+              'https://github.com/wanderssonalves/universal-emu/releases';
+          final newer = tag.isNotEmpty && _isNewerVersion(tag, _currentAppVersion);
+          setState(() {
+            _latestReleaseVersion = tag;
+            _latestReleaseUrl = url;
+            _updateAvailable = newer;
+            _updateStatusMessage = newer
+                ? 'Nova versão disponível: $tag (atual: v$_currentAppVersion)'
+                : 'Você já está na versão mais recente (v$_currentAppVersion).';
+          });
+          return;
+        }
+      }
+      setState(() {
+        _updateAvailable = false;
+        _updateStatusMessage = res.statusCode == 404
+            ? 'Nenhuma release publicada ainda (v$_currentAppVersion).'
+            : 'Não foi possível verificar atualizações (HTTP ${res.statusCode}).';
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _updateAvailable = false;
+          _updateStatusMessage =
+              'Sem conexão para verificar atualizações no momento.';
+        });
+      }
+    } finally {
+      client.close(force: true);
+      if (mounted) {
+        setState(() => _checkingUpdates = false);
+      }
+    }
+  }
+
+  Future<void> _openReleaseUrl(String url) async {
+    if (kIsWeb) return;
+    try {
+      if (Platform.isWindows) {
+        await Process.start('cmd', ['/c', 'start', '', url], runInShell: true);
+      } else if (Platform.isMacOS) {
+        await Process.start('open', [url]);
+      } else {
+        await Process.start('xdg-open', [url]);
+      }
+    } catch (_) {}
+  }
 
   @override
   void initState() {
@@ -218,6 +322,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _hardwareAccel = (map['hardwareAccel'] as bool?) ?? true;
           _hwAccelN64Psp = (map['hwAccelN64Psp'] as bool?) ?? false;
           NativeBridge.instance.setHwAccel(_hwAccelN64Psp);
+          final savedRes = map['coreResolutions'];
+          if (savedRes is Map) {
+            savedRes.forEach((k, v) {
+              if (v is num) {
+                final scale = v.toInt().clamp(1, 3);
+                _coreResolutions[k.toString()] = scale;
+                NativeBridge.instance.setCoreResolution(k.toString(), scale);
+              }
+            });
+          }
           _logLevel = (map['logLevel'] as String?) ?? 'info';
         });
         widget.onStandaloneChanged?.call(Map<String, String>.from(_standaloneExes));
@@ -234,6 +348,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'hideTouchWithGamepad': _hideTouchWithGamepad,
       'autoSaveLoad': _autoSaveLoad,
       'hwAccelN64Psp': _hwAccelN64Psp,
+      'coreResolutions': _coreResolutions,
       'globalAspect': _globalAspect,
       'globalFilter': _globalFilter,
       'showBezel': _showBezel,
@@ -361,32 +476,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _loadSwitchConfigAndStatus() async {
     if (!kIsWeb) {
       final sep = Platform.pathSeparator;
-      final cfgFile = File('$_switchRootDir${sep}ue_switch_config.json');
-      if (cfgFile.existsSync()) {
-        try {
-          final m = jsonDecode(cfgFile.readAsStringSync()) as Map<String, dynamic>;
-          final dirs = (m['autoloadDirs'] as List<dynamic>?)
-                  ?.map((e) => e.toString())
-                  .where((e) => e.isNotEmpty)
-                  .toList() ??
-              <String>[];
-          if (mounted) {
-            setState(() {
-              _switchDocked = (m['dockedMode'] as bool?) ?? true;
-              _switchControllerProfile =
-                  (m['controllerProfile'] as String?) ?? (_switchDocked ? 'pro' : 'handheld');
-              _switchResWidth = (m['resolutionWidth'] as int?) ?? 1280;
-              _switchResHeight = (m['resolutionHeight'] as int?) ?? 720;
-              _switchVsync = (m['enableVsync'] as bool?) ?? true;
-              _switchGraphicsBackend =
-                  (m['graphicsBackend'] as String?) ?? 'vulkan';
-              _switchAutoloadDirs
-                ..clear()
-                ..addAll(dirs);
-            });
-          }
-        } catch (_) {}
-      }
       final prodOk = File('$_switchRootDir${sep}system${sep}prod.keys').existsSync();
       final titleOk = File('$_switchRootDir${sep}system${sep}title.keys').existsSync();
       final motorOk = NativeBridge.instance.isCoreInstalled('ue_switch');
@@ -406,54 +495,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _saveSwitchConfig() async {
-    if (kIsWeb) return;
-    try {
-      final dir = Directory(_switchRootDir);
-      if (!dir.existsSync()) dir.createSync(recursive: true);
-      final cfgFile =
-          File('$_switchRootDir${Platform.pathSeparator}ue_switch_config.json');
-      final payload = <String, dynamic>{};
-      if (cfgFile.existsSync()) {
-        try {
-          final existing = jsonDecode(cfgFile.readAsStringSync());
-          if (existing is Map<String, dynamic>) {
-            payload.addAll(existing);
-          }
-        } catch (_) {}
-      }
-      payload['dockedMode'] = _switchDocked;
-      payload['controllerProfile'] = _switchControllerProfile;
-      payload['resolutionWidth'] = _switchResWidth;
-      payload['resolutionHeight'] = _switchResHeight;
-      payload['enableVsync'] = _switchVsync;
-      payload['graphicsBackend'] = _switchGraphicsBackend;
-      payload['autoloadDirs'] = _switchAutoloadDirs;
-      await cfgFile.writeAsString(jsonEncode(payload));
-    } catch (_) {}
-  }
-
-  Future<void> _addSwitchAutoloadDir() async {
-    final folder = await NativeBridge.instance.pickFolder();
-    if (folder == null || folder.isEmpty) return;
-    if (!_switchAutoloadDirs.contains(folder)) {
-      setState(() => _switchAutoloadDirs.add(folder));
-      await _saveSwitchConfig();
-    }
-  }
-
-  Future<void> _removeSwitchAutoloadDir(String folder) async {
-    setState(() => _switchAutoloadDirs.remove(folder));
-    await _saveSwitchConfig();
-  }
-
   void _refreshNextGenFirmwareStatus() {
-    final ps3Motor = NativeBridge.instance.isCoreInstalled('ue_ps3');
+    var ps3Motor = NativeBridge.instance.isCoreInstalled('ue_ps3');
     final vitaMotor = NativeBridge.instance.isCoreInstalled('ue_vita');
     var ps3Fw = false;
     var vitaFw = false;
+    String? detectedRpcs3;
     if (!kIsWeb) {
       final sep = Platform.pathSeparator;
+      final exeDir = File(Platform.resolvedExecutable).parent.path;
+      final userProfile = Platform.environment['USERPROFILE'] ?? '';
+      final rpcs3Candidates = <String>[
+        if ((_standaloneExes['ue_ps3'] ?? '').isNotEmpty) _standaloneExes['ue_ps3']!,
+        '$exeDir${sep}emulators${sep}rpcs3${sep}rpcs3.exe',
+        if (userProfile.isNotEmpty)
+          '$userProfile${sep}Downloads${sep}UniversalEmu_Emuladores${sep}RPCS3${sep}rpcs3.exe',
+      ];
+      for (final p in rpcs3Candidates) {
+        if (File(p).existsSync()) {
+          detectedRpcs3 = p;
+          ps3Motor = true;
+          break;
+        }
+      }
       final bios = NativeBridge.instance.biosDir;
       ps3Fw = File('$bios${sep}PS3UPDAT.PUP').existsSync() ||
           File('$bios${sep}rpcs3${sep}PS3UPDAT.PUP').existsSync() ||
@@ -468,6 +532,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       setState(() {
         _ps3MotorReady = ps3Motor;
         _ps3FirmwareReady = ps3Fw;
+        _rpcs3Path = detectedRpcs3;
         _vitaMotorReady = vitaMotor;
         _vitaFirmwareReady = vitaFw;
       });
@@ -809,16 +874,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: Spacing.md),
               _NextGenFirmwareRow(
                 brand: ConsoleBranding.of('ue_ps3'),
-                title: 'PlayStation 3 (rpcs3)',
-                requirement: 'Requer PS3UPDAT.PUP (ou pasta rpcs3/dev_flash)',
+                title: 'PlayStation 3 (RPCS3)',
+                requirement: _rpcs3Path != null
+                    ? 'RPCS3 detectado: $_rpcs3Path • Requer PS3UPDAT.PUP'
+                    : 'Instale em emulators\\rpcs3\\rpcs3.exe • Requer PS3UPDAT.PUP',
                 motorReady: _ps3MotorReady,
                 firmwareReady: _ps3FirmwareReady,
                 onImport: () => _importNextGenFirmware(
                   systemName: 'PlayStation 3',
                   targetFileName: 'PS3UPDAT.PUP',
                 ),
-                onOpenFolder: () => NativeBridge.instance
-                    .openFolderInExplorer(NativeBridge.instance.biosDir),
+                onOpenFolder: () => NativeBridge.instance.openFolderInExplorer(
+                  _rpcs3Path != null
+                      ? File(_rpcs3Path!).parent.path
+                      : NativeBridge.instance.biosDir,
+                ),
               ),
               const SizedBox(height: Spacing.sm),
               _NextGenFirmwareRow(
@@ -1132,166 +1202,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: Spacing.md),
               const Divider(color: AppColors.borderSubtle),
               const SizedBox(height: Spacing.sm),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Pastas de Updates & DLCs (autoloadDirs)',
-                          style: AppTypography.title.copyWith(fontSize: 13.5),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Pastas escaneadas automaticamente para aplicar Updates (.nsp/.xci) e DLCs.',
-                          style: AppTypography.caption
-                              .copyWith(color: AppColors.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: Spacing.sm),
-                  OutlinedButton.icon(
-                    onPressed: _addSwitchAutoloadDir,
-                    icon: const Icon(Icons.create_new_folder_outlined, size: 16),
-                    label: const Text('Adicionar Pasta'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: Spacing.sm),
-              if (_switchAutoloadDirs.isEmpty)
-                Text(
-                  'Nenhuma pasta de Updates/DLCs configurada.',
-                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
-                )
-              else
-                for (final dirPath in _switchAutoloadDirs)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: Spacing.xs),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: Spacing.md,
-                      vertical: Spacing.xs,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceAlt,
-                      borderRadius: Radii.smAll,
-                      border: Border.all(color: AppColors.borderSubtle),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.folder_outlined,
-                            size: 16, color: AppColors.accent),
-                        const SizedBox(width: Spacing.sm),
-                        Expanded(
-                          child: Text(
-                            dirPath,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.mono.copyWith(fontSize: 11.5),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Abrir pasta',
-                          icon: const Icon(Icons.folder_open_rounded,
-                              size: 16, color: AppColors.textMuted),
-                          onPressed: () =>
-                              NativeBridge.instance.openFolderInExplorer(dirPath),
-                        ),
-                        IconButton(
-                          tooltip: 'Remover pasta',
-                          icon: const Icon(Icons.close_rounded,
-                              size: 16, color: AppColors.danger),
-                          onPressed: () => _removeSwitchAutoloadDir(dirPath),
-                        ),
-                      ],
-                    ),
-                  ),
-              const SizedBox(height: Spacing.sm),
-              const Divider(color: AppColors.borderSubtle),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Modo Docked (TV)'),
-                subtitle: Text(
-                  _switchDocked
-                      ? 'Docked ativado (maior resolução/desempenho)'
-                      : 'Modo Portátil ativado (720p nativo)',
-                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
-                ),
-                value: _switchDocked,
-                onChanged: (v) async {
-                  setState(() {
-                    _switchDocked = v;
-                    if (!v) _switchControllerProfile = 'handheld';
-                  });
-                  await _saveSwitchConfig();
-                },
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Tipo de Controle (Switch)',
-                      style: AppTypography.body.copyWith(fontSize: 13.5),
-                    ),
-                  ),
-                  DropdownButton<String>(
-                    value: _switchControllerProfile,
-                    dropdownColor: AppColors.surface,
-                    items: const [
-                      DropdownMenuItem(value: 'handheld', child: Text('Handheld (Portátil)')),
-                      DropdownMenuItem(value: 'pro', child: Text('Pro Controller')),
-                      DropdownMenuItem(value: 'dual_joycon', child: Text('Dual Joy-Con')),
-                      DropdownMenuItem(value: 'joycon_right', child: Text('Joy-Con Direito')),
-                      DropdownMenuItem(value: 'joycon_left', child: Text('Joy-Con Esquerdo')),
-                    ],
-                    onChanged: (val) async {
-                      if (val == null) return;
-                      setState(() {
-                        _switchControllerProfile = val;
-                        if (val == 'handheld') _switchDocked = false;
-                      });
-                      await _saveSwitchConfig();
-                    },
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Resolução interna (OpenGL 4.5)',
-                      style: AppTypography.body.copyWith(fontSize: 13.5),
-                    ),
-                  ),
-                  DropdownButton<String>(
-                    value: '${_switchResWidth}x$_switchResHeight',
-                    dropdownColor: AppColors.surface,
-                    items: const [
-                      DropdownMenuItem(value: '960x540', child: Text('540p (960×540)')),
-                      DropdownMenuItem(value: '1280x720', child: Text('720p (1280×720)')),
-                      DropdownMenuItem(value: '1920x1080', child: Text('1080p (1920×1080)')),
-                    ],
-                    onChanged: (val) async {
-                      if (val == null) return;
-                      final parts = val.split('x');
-                      setState(() {
-                        _switchResWidth = int.parse(parts[0]);
-                        _switchResHeight = int.parse(parts[1]);
-                      });
-                      await _saveSwitchConfig();
-                    },
-                  ),
-                ],
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Sincronização Vertical (VSync)'),
-                value: _switchVsync,
-                onChanged: (v) async {
-                  setState(() => _switchVsync = v);
-                  await _saveSwitchConfig();
-                },
+              Text(
+                'Nintendo Switch roda via Ryujinx standalone (emulators\\ryujinx\\). '
+                'Configurações gráficas, Updates/DLCs e modo Docked são gerenciados diretamente pelo Ryujinx.',
+                style: AppTypography.caption.copyWith(color: AppColors.textMuted),
               ),
             ],
           ),
@@ -1692,34 +1606,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: Spacing.sm),
         _EdenDropdownRow<bool>(
-          label: 'Modo de Exibição (Switch):',
-          value: _switchDocked,
-          items: const [
-            DropdownMenuItem(value: true, child: Text('Docked (TV)')),
-            DropdownMenuItem(value: false, child: Text('Portátil (Handheld)')),
-          ],
-          onChanged: (v) async {
-            if (v == null) return;
-            setState(() => _switchDocked = v);
-            await _saveSwitchConfig();
-          },
-        ),
-        const SizedBox(height: Spacing.sm),
-        _EdenDropdownRow<String>(
-          label: 'Backend Gráfico (Switch):',
-          value: _switchGraphicsBackend,
-          items: const [
-            DropdownMenuItem(value: 'vulkan', child: Text('Vulkan (Recomendado)')),
-            DropdownMenuItem(value: 'opengl', child: Text('OpenGL 4.5')),
-          ],
-          onChanged: (v) async {
-            if (v == null) return;
-            setState(() => _switchGraphicsBackend = v);
-            await _saveSwitchConfig();
-          },
-        ),
-        const SizedBox(height: Spacing.sm),
-        _EdenDropdownRow<bool>(
           label: 'Sincronização Vertical (VSync):',
           value: _vsyncEnabled,
           items: const [
@@ -1728,15 +1614,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
           onChanged: (v) async {
             if (v == null) return;
-            setState(() {
-              _vsyncEnabled = v;
-              _switchVsync = v;
-            });
+            setState(() => _vsyncEnabled = v);
             await _saveSettings();
-            await _saveSwitchConfig();
           },
         ),
         const SizedBox(height: Spacing.lg),
+        const Divider(color: AppColors.borderSubtle),
+        const SizedBox(height: Spacing.md),
+        _EdenSectionHeader(title: 'Resolução Interna 3D por Console'),
+        const SizedBox(height: Spacing.sm),
+        for (final console in _res3dConsoles) ...[
+          _EdenDropdownRow<int>(
+            label: '${console.label}:',
+            value: (_coreResolutions[console.coreId] ?? 2).clamp(1, 3),
+            items: const [
+              DropdownMenuItem(value: 1, child: Text('1x Nativo')),
+              DropdownMenuItem(value: 2, child: Text('2x HD')),
+              DropdownMenuItem(value: 3, child: Text('3x Full HD')),
+            ],
+            onChanged: (v) async {
+              if (v == null) return;
+              setState(() => _coreResolutions[console.coreId] = v);
+              NativeBridge.instance.setCoreResolution(console.coreId, v);
+              await _saveSettings();
+            },
+          ),
+          const SizedBox(height: Spacing.sm),
+        ],
+        const SizedBox(height: Spacing.sm),
         const Divider(color: AppColors.borderSubtle),
         const SizedBox(height: Spacing.md),
         _EdenSectionHeader(title: 'Recursos & Melhorias'),
@@ -1766,25 +1671,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           },
         ),
         const SizedBox(height: Spacing.md),
-        _EdenDropdownRow<String>(
-          label: 'Resolução Interna (Switch):',
-          value: '${_switchResWidth}x$_switchResHeight',
-          items: const [
-            DropdownMenuItem(value: '960x540', child: Text('0.75× (540p)')),
-            DropdownMenuItem(value: '1280x720', child: Text('Nativo (720p)')),
-            DropdownMenuItem(value: '1920x1080', child: Text('1.5× / Full HD (1080p)')),
-          ],
-          onChanged: (val) async {
-            if (val == null) return;
-            final parts = val.split('x');
-            setState(() {
-              _switchResWidth = int.parse(parts[0]);
-              _switchResHeight = int.parse(parts[1]);
-            });
-            await _saveSwitchConfig();
-          },
-        ),
-        const SizedBox(height: Spacing.sm),
         _EdenDropdownRow<String>(
           label: 'Filtro de Escala:',
           value: _globalFilter,
@@ -2132,6 +2018,101 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
+        const SizedBox(height: Spacing.lg),
+        // Sobre & Atualizações (GitHub Releases)
+        Container(
+          padding: const EdgeInsets.all(Spacing.lg),
+          decoration: AppTheme.cardDecoration(radius: Radii.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.info_outline_rounded,
+                      size: 18, color: AppColors.accent),
+                  const SizedBox(width: Spacing.sm),
+                  Text('Sobre o Universal Emu', style: AppTypography.h3),
+                  const Spacer(),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceAlt,
+                      borderRadius: Radii.smAll,
+                      border: Border.all(color: AppColors.borderSubtle),
+                    ),
+                    child: Text(
+                      'v$_currentAppVersion',
+                      style: AppTypography.mono.copyWith(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Spacing.sm),
+              Text(
+                'Hub modular de emulação com libretro, RetroAchievements e emuladores standalone.',
+                style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+              ),
+              const SizedBox(height: Spacing.md),
+              if (_updateAvailable && _latestReleaseUrl != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(Spacing.md),
+                  decoration: BoxDecoration(
+                    color: AppColors.accent.withValues(alpha: 0.12),
+                    borderRadius: Radii.smAll,
+                    border: Border.all(
+                      color: AppColors.accent.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.system_update_alt_rounded,
+                          size: 20, color: AppColors.accent),
+                      const SizedBox(width: Spacing.sm),
+                      Expanded(
+                        child: Text(
+                          _updateStatusMessage ??
+                              'Nova versão ${_latestReleaseVersion ?? ''} disponível!',
+                          style: AppTypography.body.copyWith(fontSize: 13),
+                        ),
+                      ),
+                      const SizedBox(width: Spacing.sm),
+                      FilledButton.icon(
+                        onPressed: () => _openReleaseUrl(_latestReleaseUrl!),
+                        icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                        label: const Text('Abrir Release'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: Spacing.sm),
+              ] else if (_updateStatusMessage != null) ...[
+                Text(
+                  _updateStatusMessage!,
+                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                ),
+                const SizedBox(height: Spacing.sm),
+              ],
+              OutlinedButton.icon(
+                onPressed: _checkingUpdates ? null : _checkForUpdates,
+                icon: _checkingUpdates
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.update_rounded, size: 16),
+                label: Text(
+                  _checkingUpdates
+                      ? 'Verificando...'
+                      : 'Verificar Atualizações',
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -2148,10 +2129,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       hardwareAccel: _hardwareAccel,
       audioLatencyMs: _audioLatencyMs,
       audioSampleRate: _audioSampleRate,
-      switchBackend: _switchGraphicsBackend,
-      switchResWidth: _switchResWidth,
-      switchResHeight: _switchResHeight,
-      switchDocked: _switchDocked,
+      switchBackend: 'ryujinx',
+      switchResWidth: 1280,
+      switchResHeight: 720,
+      switchDocked: true,
       switchMotorReady: _switchMotorReady,
       switchFwVersion: _switchFwVersion,
       hasProdKeys: _hasProdKeys,

@@ -433,6 +433,14 @@ class _HomeShellState extends State<HomeShell> {
                 {};
         _standaloneExes = Map<String, String>.from(standalones);
         NativeBridge.instance.setHwAccel((map['hwAccelN64Psp'] as bool?) ?? false);
+        final coreRes = map['coreResolutions'];
+        if (coreRes is Map) {
+          coreRes.forEach((k, v) {
+            if (v is num) {
+              NativeBridge.instance.setCoreResolution(k.toString(), v.toInt().clamp(1, 3));
+            }
+          });
+        }
       } catch (_) {}
     }
 

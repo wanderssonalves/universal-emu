@@ -18,6 +18,14 @@ typedef _EmuPollPortGamepadNative = Uint32 Function(Uint32);
 typedef _EmuPollPortGamepadDart = int Function(int);
 typedef _EmuPollPortSticksNative = Int32 Function(Uint32, Pointer<Float>);
 typedef _EmuPollPortSticksDart = int Function(int, Pointer<Float>);
+typedef _EmuPollStandaloneSessionNative = Int32 Function(Pointer<Uint32>);
+typedef _EmuPollStandaloneSessionDart = int Function(Pointer<Uint32>);
+typedef _EmuGetPlayerAssignmentsNative = Int32 Function(Pointer<Uint8>, IntPtr);
+typedef _EmuGetPlayerAssignmentsDart = int Function(Pointer<Uint8>, int);
+typedef _EmuSetPlayerAssignmentNative = Int32 Function(Uint32, Pointer<Utf8>);
+typedef _EmuSetPlayerAssignmentDart = int Function(int, Pointer<Utf8>);
+typedef _EmuSetCoreResolutionNative = Void Function(Pointer<Utf8>, Uint32);
+typedef _EmuSetCoreResolutionDart = void Function(Pointer<Utf8>, int);
 
 class FrameData {
   final Uint8List rgba;
@@ -287,6 +295,10 @@ class NativeBridge {
   _EmuListInputDevicesDart? _listInputDevices;
   _EmuPollPortGamepadDart? _pollPortGamepad;
   _EmuPollPortSticksDart? _pollPortSticks;
+  _EmuPollStandaloneSessionDart? _pollStandaloneSession;
+  _EmuGetPlayerAssignmentsDart? _getPlayerAssignments;
+  _EmuSetPlayerAssignmentDart? _setPlayerAssignment;
+  _EmuSetCoreResolutionDart? _setCoreResolution;
   _EmuPathVoidDart? _saveState;
   _EmuPathVoidDart? _loadState;
   _EmuIntVoidDart? _canSaveState;
@@ -490,6 +502,34 @@ class NativeBridge {
     }
 
     try {
+      _pollStandaloneSession = lib.lookupFunction<
+          _EmuPollStandaloneSessionNative,
+          _EmuPollStandaloneSessionDart>('emu_poll_standalone_session');
+    } catch (_) {
+      _pollStandaloneSession = null;
+    }
+
+    try {
+      _getPlayerAssignments = lib.lookupFunction<
+          _EmuGetPlayerAssignmentsNative,
+          _EmuGetPlayerAssignmentsDart>('emu_get_player_assignments');
+      _setPlayerAssignment = lib.lookupFunction<
+          _EmuSetPlayerAssignmentNative,
+          _EmuSetPlayerAssignmentDart>('emu_set_player_assignment');
+    } catch (_) {
+      _getPlayerAssignments = null;
+      _setPlayerAssignment = null;
+    }
+
+    try {
+      _setCoreResolution = lib.lookupFunction<
+          _EmuSetCoreResolutionNative,
+          _EmuSetCoreResolutionDart>('emu_set_core_resolution');
+    } catch (_) {
+      _setCoreResolution = null;
+    }
+
+    try {
       _raSetNextSystem =
           lib.lookupFunction<_EmuPathVoidNative, _EmuPathVoidDart>('emu_ra_set_next_system');
       _raLogout = lib.lookupFunction<_EmuVoidNative, _EmuVoidDart>('emu_ra_logout');
@@ -507,14 +547,32 @@ class NativeBridge {
   }
 
   bool isCoreInstalled(String coreId) {
+    final sep = Platform.pathSeparator;
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final userProfile = Platform.environment['USERPROFILE'] ?? '';
     if (coreId == 'ue_switch') {
-      final sep = Platform.pathSeparator;
-      final exeDir = File(Platform.resolvedExecutable).parent.path;
-      final userProfile = Platform.environment['USERPROFILE'] ?? '';
       return File('$exeDir${sep}emulators${sep}ryujinx${sep}Ryujinx.exe').existsSync() ||
           File('$exeDir${sep}emulators${sep}eden${sep}eden.exe').existsSync() ||
           (userProfile.isNotEmpty &&
               File('$userProfile${sep}Downloads${sep}Pokemon_Emulacao${sep}01_Emuladores${sep}04_Switch_Ryujinx${sep}Ryujinx.exe')
+                  .existsSync());
+    }
+    if (coreId == 'ue_ps3') {
+      return File('$exeDir${sep}emulators${sep}rpcs3${sep}rpcs3.exe').existsSync() ||
+          (userProfile.isNotEmpty &&
+              File('$userProfile${sep}Downloads${sep}UniversalEmu_Emuladores${sep}RPCS3${sep}rpcs3.exe')
+                  .existsSync());
+    }
+    if (coreId == 'ue_wiiu') {
+      return File('$exeDir${sep}emulators${sep}cemu${sep}Cemu.exe').existsSync() ||
+          (userProfile.isNotEmpty &&
+              File('$userProfile${sep}Downloads${sep}UniversalEmu_Emuladores${sep}Cemu${sep}Cemu_2.6${sep}Cemu.exe')
+                  .existsSync());
+    }
+    if (coreId == 'ue_vita') {
+      return File('$exeDir${sep}emulators${sep}vita3k${sep}Vita3K.exe').existsSync() ||
+          (userProfile.isNotEmpty &&
+              File('$userProfile${sep}Downloads${sep}UniversalEmu_Emuladores${sep}Vita3K${sep}Vita3K.exe')
                   .existsSync());
     }
     if (File(coreBinaryPath(coreId)).existsSync()) {
@@ -648,6 +706,90 @@ class NativeBridge {
     } finally {
       calloc.free(exePtr);
       calloc.free(romPtr);
+    }
+  }
+
+  /// Consulta o estado da sessão standalone atual:
+  /// status == 1 (em execução), status == 0 (encerrada com elapsedSeconds), status == -1 (sem sessão).
+  ({int status, int elapsedSeconds}) pollStandaloneSession() {
+    _ensureLoaded();
+    final fn = _pollStandaloneSession;
+    if (fn == null) return (status: -1, elapsedSeconds: 0);
+    final outSecs = calloc<Uint32>(1);
+    try {
+      final status = fn(outSecs);
+      return (status: status, elapsedSeconds: outSecs.value);
+    } finally {
+      calloc.free(outSecs);
+    }
+  }
+
+  /// Lê as atribuições persistidas de controle por jogador (porta 0..3 -> nome do dispositivo).
+  Map<int, String> getPlayerAssignments() {
+    _ensureLoaded();
+    final fn = _getPlayerAssignments;
+    if (fn == null) return const {};
+    const cap = 4096;
+    final buf = calloc<Uint8>(cap);
+    try {
+      final len = fn(buf, cap);
+      if (len <= 0) return const {};
+      final raw = utf8.decode(buf.asTypedList(len), allowMalformed: true).trim();
+      if (raw.isEmpty) return const {};
+      final decoded = jsonDecode(raw);
+      final result = <int, String>{};
+      if (decoded is Map) {
+        decoded.forEach((key, value) {
+          final port = int.tryParse(key.toString());
+          if (port != null && value is String && value.isNotEmpty) {
+            result[port] = value;
+          }
+        });
+      } else if (decoded is List) {
+        for (var i = 0; i < decoded.length; i++) {
+          final item = decoded[i];
+          if (item is String && item.isNotEmpty) {
+            result[i] = item;
+          } else if (item is Map) {
+            final port = (item['port'] as num?)?.toInt();
+            final name = (item['device_name'] ?? item['device'] ?? item['name']) as String?;
+            if (port != null && name != null && name.isNotEmpty) {
+              result[port] = name;
+            }
+          }
+        }
+      }
+      return result;
+    } catch (_) {
+      return const {};
+    } finally {
+      calloc.free(buf);
+    }
+  }
+
+  /// Salva a atribuição de controle de um jogador (porta 0..3 -> nome do dispositivo).
+  bool setPlayerAssignment(int port, String deviceName) {
+    _ensureLoaded();
+    final fn = _setPlayerAssignment;
+    if (fn == null) return false;
+    final namePtr = deviceName.toNativeUtf8();
+    try {
+      return fn(port, namePtr) == 0;
+    } finally {
+      calloc.free(namePtr);
+    }
+  }
+
+  /// Define a escala de resolução interna 3D (1=Nativo, 2=HD, 3=Full HD) para um core.
+  void setCoreResolution(String coreId, int scale) {
+    _ensureLoaded();
+    final fn = _setCoreResolution;
+    if (fn == null) return;
+    final idPtr = coreId.toNativeUtf8();
+    try {
+      fn(idPtr, scale.clamp(1, 3));
+    } finally {
+      calloc.free(idPtr);
     }
   }
 

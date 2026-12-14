@@ -195,8 +195,8 @@ class LibraryScreen extends StatefulWidget {
         standaloneExe.isNotEmpty &&
         game.romPath != null) {
       if (context.mounted) {
-        await Navigator.of(context).push(
-          PageRouteBuilder<void>(
+        final elapsedSeconds = await Navigator.of(context).push<int>(
+          PageRouteBuilder<int>(
             opaque: true,
             transitionDuration: const Duration(milliseconds: 180),
             pageBuilder: (_, __, ___) => _StandaloneLoadingScreen(
@@ -207,6 +207,9 @@ class LibraryScreen extends StatefulWidget {
             ),
           ),
         );
+        if (elapsedSeconds != null && elapsedSeconds > 0) {
+          onSessionFinished?.call(game.id, elapsedSeconds);
+        }
       }
       return;
     }
@@ -624,6 +627,10 @@ class _StandaloneLoadingScreenState extends State<_StandaloneLoadingScreen> {
   static const MethodChannel _windowChannel =
       MethodChannel('universal_emu/window');
   Timer? _autoDismissTimer;
+  Timer? _releaseTopTimer;
+  Timer? _sessionPollTimer;
+  DateTime? _startedAt;
+  bool _sawActiveSession = false;
   String _status = 'Iniciando jogo...';
   bool _failed = false;
 
@@ -631,6 +638,14 @@ class _StandaloneLoadingScreenState extends State<_StandaloneLoadingScreen> {
   void initState() {
     super.initState();
     _boot();
+  }
+
+  Future<void> _restoreWindowFocus() async {
+    try {
+      await _windowChannel.invokeMethod<bool>('setAlwaysOnTop', true);
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await _windowChannel.invokeMethod<bool>('setAlwaysOnTop', false);
+    } catch (_) {}
   }
 
   Future<void> _boot() async {
@@ -657,15 +672,62 @@ class _StandaloneLoadingScreenState extends State<_StandaloneLoadingScreen> {
       return;
     }
 
+    _startedAt = DateTime.now();
     setState(() => _status = 'Carregando shaders e entrando em tela cheia...');
-    _autoDismissTimer = Timer(const Duration(seconds: 5), () {
-      if (mounted) Navigator.of(context).pop();
+
+    _releaseTopTimer = Timer(const Duration(seconds: 3), () async {
+      try {
+        await _windowChannel.invokeMethod<bool>('setAlwaysOnTop', false);
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _status =
+              'Em execução • Segure Select + Start por 2s ou feche o emulador para voltar';
+        });
+      }
     });
+
+    final initialPoll = NativeBridge.instance.pollStandaloneSession();
+    if (initialPoll.status == -1) {
+      // Fallback caso bridge.dll ainda não exponha emu_poll_standalone_session.
+      _autoDismissTimer = Timer(const Duration(seconds: 5), () {
+        if (mounted) Navigator.of(context).pop(0);
+      });
+      return;
+    }
+
+    _sawActiveSession = initialPoll.status == 1;
+    _sessionPollTimer = Timer.periodic(
+      const Duration(milliseconds: 500),
+      (_) async {
+        if (!mounted) return;
+        final poll = NativeBridge.instance.pollStandaloneSession();
+        if (poll.status == 1) {
+          _sawActiveSession = true;
+          return;
+        }
+        if (poll.status == 0 || (_sawActiveSession && poll.status == -1)) {
+          _sessionPollTimer?.cancel();
+          _releaseTopTimer?.cancel();
+          final fallbackElapsed = _startedAt != null
+              ? DateTime.now().difference(_startedAt!).inSeconds
+              : 0;
+          final elapsed =
+              poll.elapsedSeconds > 0 ? poll.elapsedSeconds : fallbackElapsed;
+          await _restoreWindowFocus();
+          if (mounted) {
+            Navigator.of(context).pop(elapsed);
+          }
+        }
+      },
+    );
   }
 
   @override
   void dispose() {
     _autoDismissTimer?.cancel();
+    _releaseTopTimer?.cancel();
+    _sessionPollTimer?.cancel();
     _windowChannel
         .invokeMethod<bool>('setAlwaysOnTop', false)
         .catchError((_) => false);

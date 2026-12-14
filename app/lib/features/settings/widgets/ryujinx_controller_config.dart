@@ -31,6 +31,19 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
   String _inputDevice = 'Teclado';
   String _controllerType = 'Pro Controller';
   List<({int port, String name})> _connectedDevices = const [];
+  final Map<int, String> _playerAssignments = <int, String>{};
+
+  static const List<String> _players = [
+    'Jogador 1',
+    'Jogador 2',
+    'Jogador 3',
+    'Jogador 4',
+  ];
+
+  int get _playerPort {
+    final idx = _players.indexOf(_player);
+    return idx >= 0 ? idx : 0;
+  }
 
   int? get _selectedPort {
     for (final d in _connectedDevices) {
@@ -39,23 +52,71 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
     return null;
   }
 
-  List<String> get _deviceOptions => <String>[
-        'Desativado',
-        'Teclado',
-        ..._connectedDevices.map((d) => d.name),
-      ];
+  List<String> get _deviceOptions {
+    final opts = <String>[
+      'Desativado',
+      'Teclado',
+      ..._connectedDevices.map((d) => d.name),
+    ];
+    final saved = _playerAssignments[_playerPort];
+    if (saved != null && saved.isNotEmpty && !opts.contains(saved)) {
+      opts.add(saved);
+    }
+    return opts;
+  }
+
+  String _resolveDeviceForPort(int port, {bool autoSelectFirst = false}) {
+    final saved = _playerAssignments[port];
+    if (saved != null && saved.isNotEmpty) {
+      return saved;
+    }
+    if (autoSelectFirst && port == 0 && _connectedDevices.isNotEmpty) {
+      return _connectedDevices.first.name;
+    }
+    return 'Teclado';
+  }
 
   void _refreshDevices({bool autoSelectFirst = false}) {
     final devs = NativeBridge.instance.listInputDevices();
+    final savedAssignments = NativeBridge.instance.getPlayerAssignments();
     setState(() {
       _connectedDevices = devs;
+      _playerAssignments
+        ..clear()
+        ..addAll(savedAssignments);
+      final resolved = _resolveDeviceForPort(
+        _playerPort,
+        autoSelectFirst: autoSelectFirst,
+      );
       final options = _deviceOptions;
-      if (autoSelectFirst && devs.isNotEmpty) {
-        _inputDevice = devs.first.name;
-      } else if (!options.contains(_inputDevice)) {
+      if (options.contains(resolved)) {
+        _inputDevice = resolved;
+      } else {
         _inputDevice = devs.isNotEmpty ? devs.first.name : 'Teclado';
       }
     });
+  }
+
+  void _onPlayerChanged(String player) {
+    setState(() {
+      _player = player;
+      _inputDevice = _resolveDeviceForPort(_playerPort);
+    });
+  }
+
+  void _onDeviceChanged(String device) {
+    final port = _playerPort;
+    final persistedName =
+        (device == 'Desativado' || device == 'Teclado') ? '' : device;
+    setState(() {
+      _inputDevice = device;
+      if (persistedName.isEmpty) {
+        _playerAssignments.remove(port);
+      } else {
+        _playerAssignments[port] = persistedName;
+      }
+    });
+    NativeBridge.instance.setPlayerAssignment(port, persistedName);
   }
 
   late Map<String, String> _map;
@@ -268,11 +329,17 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
   }
 
   void _applyAndSave() {
+    for (var port = 0; port < 4; port++) {
+      NativeBridge.instance.setPlayerAssignment(
+        port,
+        _playerAssignments[port] ?? '',
+      );
+    }
     widget.onSaveBindings(Map<String, String>.from(_map));
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         behavior: SnackBarBehavior.floating,
-        content: Text('Mapeamento de controle salvo com sucesso!'),
+        content: Text('Mapeamento e controles por jogador salvos com sucesso!'),
       ),
     );
   }
@@ -300,13 +367,8 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
                   Expanded(
                     child: _dropdown(
                       value: _player,
-                      items: const [
-                        'Jogador 1',
-                        'Jogador 2',
-                        'Jogador 3',
-                        'Jogador 4'
-                      ],
-                      onChanged: (v) => setState(() => _player = v),
+                      items: _players,
+                      onChanged: _onPlayerChanged,
                     ),
                   ),
                   const SizedBox(width: Spacing.lg),
@@ -342,7 +404,7 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
                           ? _inputDevice
                           : _deviceOptions.first,
                       items: _deviceOptions,
-                      onChanged: (v) => setState(() => _inputDevice = v),
+                      onChanged: _onDeviceChanged,
                     ),
                   ),
                   const SizedBox(width: Spacing.sm),

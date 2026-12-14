@@ -65,6 +65,11 @@ class NativeBridge {
       (code: -1, message: null);
 
   bool launchStandalone(String exePath, String romPath) => false;
+  ({int status, int elapsedSeconds}) pollStandaloneSession() =>
+      (status: -1, elapsedSeconds: 0);
+  Map<int, String> getPlayerAssignments() => const {};
+  bool setPlayerAssignment(int port, String deviceName) => false;
+  void setCoreResolution(String coreId, int scale) {}
   Future<String?> fetchCover(String system, String title, String cacheKey) async => null;
   int validateBios(String path, String expectedMd5) => -1;
   bool biosExists(String fileName) => false;

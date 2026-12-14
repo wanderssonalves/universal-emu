@@ -232,12 +232,10 @@
       "id": "ue_ps3",
       "name": "RPCS3",
       "system": "PlayStation 3",
-      "backend": "libretro",
+      "backend": "standalone",
       "extensions": ["iso", "pkg", "bin", "sfo", "sfb", "self", "elf"],
       "requires_bios": true,
-      "downloads": {
-        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/rpcs3_libretro.dll.zip"
-      }
+      "downloads": {}
     },
     {
       "id": "ue_vita",

@@ -7,9 +7,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
+fn default_backend() -> String {
+    "libretro".into()
+}
+
 #[derive(Deserialize, Clone)]
 pub struct Core {
     pub id: String,
+    #[serde(default = "default_backend")]
+    pub backend: String,
     pub extensions: Vec<String>,
     pub requires_bios: bool,
 }
@@ -146,6 +152,7 @@ impl Config {
             if !ids.contains(id) {
                 cores.push(Core {
                     id: id.into(),
+                    backend: "libretro".into(),
                     extensions: ext.split_whitespace().map(str::to_owned).collect(),
                     requires_bios: bios,
                 });
@@ -253,6 +260,24 @@ fn scan(
 }
 
 impl Core {
+    pub fn is_standalone(&self) -> bool {
+        self.backend == "standalone"
+    }
+    pub fn standalone_exe(&self, desktop: &Path) -> PathBuf {
+        let (dir, exe) = match self.id.as_str() {
+            "ue_switch" => ("ryujinx", "Ryujinx.exe"),
+            "ue_ps3" => ("rpcs3", "rpcs3.exe"),
+            "ue_wiiu" => ("cemu", "Cemu.exe"),
+            "ue_vita" => ("vita3k", "Vita3K.exe"),
+            other => {
+                return desktop
+                    .join("emulators")
+                    .join(other)
+                    .join(format!("{other}.exe"))
+            }
+        };
+        desktop.join("emulators").join(dir).join(exe)
+    }
     pub fn dll(&self, desktop: &Path) -> PathBuf {
         let name = match self.id.as_str() {
             "ue_ps3" => "rpcs3",
@@ -328,6 +353,7 @@ mod tests {
         let cores =
             [("ps", "iso cue bin"), ("ps2", "iso bin"), ("nes", "nes")].map(|(id, ext)| Core {
                 id: id.into(),
+                backend: "libretro".into(),
                 extensions: ext.split_whitespace().map(str::to_owned).collect(),
                 requires_bios: false,
             });

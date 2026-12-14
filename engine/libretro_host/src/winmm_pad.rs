@@ -20,9 +20,136 @@ pub struct PadSnapshot {
 
 static PAD_STATE: OnceLock<RwLock<[PadSnapshot; 4]>> = OnceLock::new();
 static PAD_NAMES: OnceLock<RwLock<[String; 4]>> = OnceLock::new();
+static PLAYER_ASSIGNMENTS: OnceLock<RwLock<[Option<String>; 4]>> = OnceLock::new();
 
 fn pad_names_lock() -> &'static RwLock<[String; 4]> {
     PAD_NAMES.get_or_init(|| RwLock::new([String::new(), String::new(), String::new(), String::new()]))
+}
+
+fn assignments_file_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
+        .or_else(|| std::env::var_os("HOME"))?;
+    Some(
+        std::path::PathBuf::from(base)
+            .join("UniversalEmu")
+            .join("player_controllers.json"),
+    )
+}
+
+fn load_assignments_from_disk() -> [Option<String>; 4] {
+    let mut out: [Option<String>; 4] = [None, None, None, None];
+    let Some(path) = assignments_file_path() else {
+        return out;
+    };
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return out;
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return out;
+    };
+    if let Some(obj) = val.as_object() {
+        for port in 0..4 {
+            if let Some(name) = obj.get(&port.to_string()).and_then(|v| v.as_str()) {
+                let trimmed = name.trim();
+                if !trimmed.is_empty() {
+                    out[port] = Some(trimmed.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+fn save_assignments_to_disk(assignments: &[Option<String>; 4]) -> Result<(), String> {
+    let Some(path) = assignments_file_path() else {
+        return Err("LOCALAPPDATA unavailable".to_string());
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut map = serde_json::Map::new();
+    for (port, name) in assignments.iter().enumerate() {
+        map.insert(
+            port.to_string(),
+            serde_json::Value::String(name.clone().unwrap_or_default()),
+        );
+    }
+    let json = serde_json::to_string_pretty(&serde_json::Value::Object(map))
+        .map_err(|e| e.to_string())?;
+    std::fs::write(&path, json).map_err(|e| e.to_string())
+}
+
+fn assignments_lock() -> &'static RwLock<[Option<String>; 4]> {
+    PLAYER_ASSIGNMENTS.get_or_init(|| RwLock::new(load_assignments_from_disk()))
+}
+
+pub fn get_player_assignments() -> [Option<String>; 4] {
+    assignments_lock()
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or([None, None, None, None])
+}
+
+pub fn set_player_assignment(port: u32, device_name: Option<&str>) -> Result<(), String> {
+    if port >= 4 {
+        return Err("Invalid port".to_string());
+    }
+    let normalized = device_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+    let snapshot = {
+        let mut guard = assignments_lock()
+            .write()
+            .map_err(|_| "Assignment lock poisoned".to_string())?;
+        guard[port as usize] = normalized;
+        guard.clone()
+    };
+    save_assignments_to_disk(&snapshot)
+}
+
+pub fn route_devices_for_assignments(
+    detected: &[(String, PadSnapshot)],
+    assignments: &[Option<String>; 4],
+) -> ([PadSnapshot; 4], [String; 4]) {
+    let mut routed = [PadSnapshot::default(); 4];
+    let mut routed_names = [String::new(), String::new(), String::new(), String::new()];
+    let mut used = vec![false; detected.len()];
+
+    // Pass 1: honor explicit saved device names per port.
+    for port in 0..4 {
+        let Some(ref target) = assignments[port] else {
+            continue;
+        };
+        if let Some((idx, (name, snap))) = detected
+            .iter()
+            .enumerate()
+            .find(|(i, (n, s))| !used[*i] && s.connected && n.eq_ignore_ascii_case(target))
+        {
+            used[idx] = true;
+            routed[port] = *snap;
+            routed_names[port] = name.clone();
+        }
+    }
+
+    // Pass 2: fill remaining free ports with any unassigned connected devices.
+    for port in 0..4 {
+        if routed[port].connected {
+            continue;
+        }
+        if let Some((idx, (name, snap))) = detected
+            .iter()
+            .enumerate()
+            .find(|(i, (_, s))| !used[*i] && s.connected)
+        {
+            used[idx] = true;
+            routed[port] = *snap;
+            routed_names[port] = name.clone();
+        }
+    }
+
+    (routed, routed_names)
 }
 
 pub fn list_connected_devices() -> Vec<(usize, String)> {
@@ -165,13 +292,21 @@ fn run_input_thread() {
             }
         }
 
+        let detected: Vec<(String, PadSnapshot)> = next_names
+            .into_iter()
+            .zip(next.into_iter())
+            .filter(|(_, snap)| snap.connected)
+            .collect();
+        let assignments = get_player_assignments();
+        let (routed, routed_names) = route_devices_for_assignments(&detected, &assignments);
+
         if let Some(lock) = PAD_STATE.get() {
             if let Ok(mut guard) = lock.write() {
-                *guard = next;
+                *guard = routed;
             }
         }
         if let Ok(mut nguard) = pad_names_lock().write() {
-            *nguard = next_names;
+            *nguard = routed_names;
         }
 
         std::thread::sleep(Duration::from_millis(8));

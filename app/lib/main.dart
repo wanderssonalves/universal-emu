@@ -18,6 +18,7 @@ import 'features/library/library_persistence.dart';
 import 'features/library/library_screen.dart';
 import 'features/library/rom_archive.dart';
 import 'features/library/rom_inspector.dart';
+import 'features/onboarding/onboarding_screen.dart';
 import 'features/player/player_screen.dart';
 import 'features/profile/profile_screen.dart';
 import 'features/settings/settings_screen.dart';
@@ -97,6 +98,7 @@ class _HomeShellState extends State<HomeShell> {
   int _heldDirBits = 0;
 
   bool _importing = false;
+  bool _showOnboarding = false;
 
   Set<String> get _allAllowedExtensions => CatalogExtensions.derive(
         catalogJson: _catalogJson,
@@ -423,10 +425,12 @@ class _HomeShellState extends State<HomeShell> {
       }
     }
 
+    bool onboardingDone = false;
     final settingsRaw = await NativeBridge.instance.loadSettingsJson();
     if (settingsRaw != null && settingsRaw.isNotEmpty) {
       try {
         final map = jsonDecode(settingsRaw) as Map<String, dynamic>;
+        onboardingDone = (map['onboardingCompleted'] as bool?) ?? false;
         final standalones =
             (map['standaloneExes'] as Map<String, dynamic>?)?.map(
                   (k, v) => MapEntry(k, v.toString()),
@@ -443,6 +447,10 @@ class _HomeShellState extends State<HomeShell> {
           });
         }
       } catch (_) {}
+    }
+
+    if (!onboardingDone && mounted) {
+      setState(() => _showOnboarding = true);
     }
 
     _autoDetectHeavyStandaloneExes();
@@ -895,8 +903,23 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  Future<void> _completeOnboarding() async {
+    setState(() => _showOnboarding = false);
+    try {
+      final raw = await NativeBridge.instance.loadSettingsJson();
+      final map = (raw != null && raw.isNotEmpty)
+          ? Map<String, dynamic>.from(jsonDecode(raw) as Map<String, dynamic>)
+          : <String, dynamic>{};
+      map['onboardingCompleted'] = true;
+      await NativeBridge.instance.saveSettingsJson(jsonEncode(map));
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_showOnboarding) {
+      return OnboardingScreen(onComplete: _completeOnboarding);
+    }
     final (String l1r1, String? yLabel, bool showTopbar, bool showViewToggle) =
         switch (_section) {
       AppSection.home => ('Alternar aba', 'Detalhes', true, false),

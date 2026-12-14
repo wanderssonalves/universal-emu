@@ -320,8 +320,9 @@ class NativeBridge {
   Pointer<Float>? _stickBuf;
 
   String? _androidDataDir;
+  String? _androidNativeLibDir;
 
-  /// Inicializa o diretório gravável no Android via MethodChannel (`filesDir`).
+  /// Inicializa os diretórios nativos no Android via MethodChannel (`filesDir` e `nativeLibraryDir`).
   Future<void> initPlatformStorage() async {
     if (!Platform.isAndroid || _androidDataDir != null) return;
     try {
@@ -329,6 +330,10 @@ class NativeBridge {
       final dir = await ch.invokeMethod<String>('getAppFilesDir');
       if (dir != null && dir.isNotEmpty) {
         _androidDataDir = dir;
+      }
+      final nativeDir = await ch.invokeMethod<String>('getNativeLibDir');
+      if (nativeDir != null && nativeDir.isNotEmpty) {
+        _androidNativeLibDir = nativeDir;
       }
     } catch (_) {}
   }
@@ -378,6 +383,15 @@ class NativeBridge {
   }
 
   String coreBinaryPath(String coreId) {
+    final aliasStem = _resolveBinaryStem(coreId);
+    if (Platform.isAndroid &&
+        _androidNativeLibDir != null &&
+        _androidNativeLibDir!.isNotEmpty) {
+      final primaryAndroid = '$_androidNativeLibDir/lib${coreId}_libretro_android.so';
+      if (File(primaryAndroid).existsSync()) return primaryAndroid;
+      final aliasAndroid = '$_androidNativeLibDir/lib${aliasStem}_libretro_android.so';
+      if (File(aliasAndroid).existsSync()) return aliasAndroid;
+    }
     final ext = Platform.isWindows
         ? 'dll'
         : Platform.isMacOS
@@ -388,7 +402,6 @@ class NativeBridge {
     if (File(primaryBundled).existsSync()) {
       return primaryBundled;
     }
-    final aliasStem = _resolveBinaryStem(coreId);
     final aliasName = '${aliasStem}_libretro.$ext';
     final aliasBundled = '$bundledCoresDir${Platform.pathSeparator}$aliasName';
     if (File(aliasBundled).existsSync()) {

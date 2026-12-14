@@ -21,6 +21,7 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getAppFilesDir" -> result.success(applicationContext.filesDir.absolutePath)
+                    "getNativeLibDir" -> result.success(applicationContext.applicationInfo.nativeLibraryDir)
                     "pickRomFiles" -> {
                         if (pendingPickResult != null) {
                             result.success(emptyList<String>())

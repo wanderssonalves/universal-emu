@@ -42,6 +42,39 @@ jobs:
           mkdir -p ../app/android/app/src/main/jniLibs/arm64-v8a
           cargo ndk -t arm64-v8a -o ../app/android/app/src/main/jniLibs build --release -p bridge
 
+      - name: Bundle Android libretro cores (arm64-v8a)
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, zipfile, io
+          out_dir = "app/android/app/src/main/jniLibs/arm64-v8a"
+          os.makedirs(out_dir, exist_ok=True)
+          with open("cores_catalog.json", "r", encoding="utf-8") as f:
+              cat = json.load(f)
+          bundled = 0
+          for core in cat.get("cores", []):
+              url = core.get("downloads", {}).get("android-arm64")
+              if not url:
+                  continue
+              cid = core.get("id", "unknown")
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "UniversalEmu-CI"})
+                  with urllib.request.urlopen(req, timeout=45) as resp:
+                      data = resp.read()
+                  with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                      for name in zf.namelist():
+                          if name.endswith(".so"):
+                              base = os.path.basename(name)
+                              target = base if base.startswith("lib") else f"lib{base}"
+                              with open(os.path.join(out_dir, target), "wb") as out:
+                                  out.write(zf.read(name))
+                              print(f"Bundled {cid} -> {target}")
+                              bundled += 1
+                              break
+              except Exception as e:
+                  print(f"Warning: skipped {cid} ({e})")
+          print(f"Total bundled Android cores: {bundled}")
+          PY
+
       - name: Flutter dependencies & tests
         working-directory: app
         run: |

@@ -212,14 +212,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: Spacing.sm,
+                          runSpacing: Spacing.xs,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Expanded(
-                              child: Text(
-                                profile.displayName,
-                                style: AppTypography.h2.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                ),
+                            Text(
+                              profile.displayName,
+                              style: AppTypography.h2.copyWith(
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                             OutlinedButton.icon(
@@ -275,12 +276,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              'Progresso para o Nível ${lp.level + 1}',
-                              style: AppTypography.caption.copyWith(
-                                color: AppColors.textMuted,
+                            Expanded(
+                              child: Text(
+                                'Progresso para o Nível ${lp.level + 1}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.caption.copyWith(
+                                  color: AppColors.textMuted,
+                                ),
                               ),
                             ),
+                            const SizedBox(width: 8),
                             Text(
                               '${lp.xpIntoLevel} / ${lp.xpForNextLevel} XP',
                               style: AppTypography.mono.copyWith(
@@ -318,16 +324,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: Spacing.sm,
+                    runSpacing: Spacing.sm,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       const Icon(Icons.emoji_events_outlined,
                           color: AppColors.accent),
-                      const SizedBox(width: Spacing.sm),
                       Text(
                         'Conquistas RetroAchievements',
                         style: AppTypography.h3,
                       ),
-                      const Spacer(),
                       FilledButton.tonalIcon(
                         onPressed: widget.onOpenRetroSettings,
                         icon: Icon(
@@ -440,96 +447,108 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: Spacing.xl),
 
             // Marcos Locais & Histórico de XP
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(Spacing.lg),
-                    decoration: AppTheme.cardDecoration(radius: Radii.md),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Marcos do Jogador', style: AppTypography.h3),
-                        const SizedBox(height: Spacing.md),
-                        for (final m in const [
-                          ('first_rom', 'Colecionador Iniciante', 'Adicione 1 jogo', 50),
-                          ('first_play', 'Primeira Partida', 'Jogue pela 1ª vez', 50),
-                          ('ra_connected', 'Caçador de Conquistas', 'Conecte o RA', 50),
-                          ('play_10m', 'Aquecendo os Controles', '10 minutos jogados', 75),
-                          ('multi_console_3', 'Explorador Retrô', '3+ consoles', 100),
-                          ('play_1h', 'Maratonista', '1 hora jogada', 200),
-                        ]) ...[
-                          _MilestoneRow(
-                            title: m.$2,
-                            subtitle: m.$3,
-                            xp: m.$4,
-                            unlocked: profile.unlockedMilestones.contains(m.$1),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final milestonesCard = Container(
+                  padding: const EdgeInsets.all(Spacing.lg),
+                  decoration: AppTheme.cardDecoration(radius: Radii.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Marcos do Jogador', style: AppTypography.h3),
+                      const SizedBox(height: Spacing.md),
+                      for (final m in const [
+                        ('first_rom', 'Colecionador Iniciante', 'Adicione 1 jogo', 50),
+                        ('first_play', 'Primeira Partida', 'Jogue pela 1ª vez', 50),
+                        ('ra_connected', 'Caçador de Conquistas', 'Conecte o RA', 50),
+                        ('play_10m', 'Aquecendo os Controles', '10 minutos jogados', 75),
+                        ('multi_console_3', 'Explorador Retrô', '3+ consoles', 100),
+                        ('play_1h', 'Maratonista', '1 hora jogada', 200),
+                      ]) ...[
+                        _MilestoneRow(
+                          title: m.$2,
+                          subtitle: m.$3,
+                          xp: m.$4,
+                          unlocked: profile.unlockedMilestones.contains(m.$1),
+                        ),
+                        const SizedBox(height: Spacing.sm),
+                      ],
+                    ],
+                  ),
+                );
+                final historyCard = Container(
+                  padding: const EdgeInsets.all(Spacing.lg),
+                  decoration: AppTheme.cardDecoration(radius: Radii.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Histórico de XP', style: AppTypography.h3),
+                      const SizedBox(height: Spacing.md),
+                      if (profile.recentLog.isEmpty)
+                        Text(
+                          'Jogue ou desbloqueie conquistas para registrar XP.',
+                          style: AppTypography.body.copyWith(fontSize: 13).copyWith(
+                            color: AppColors.textMuted,
+                          ),
+                        )
+                      else
+                        for (final entry in profile.recentLog.take(10)) ...[
+                          Row(
+                            children: [
+                              Icon(
+                                entry.kind == 'achievement'
+                                    ? Icons.emoji_events
+                                    : entry.kind == 'milestone'
+                                        ? Icons.star
+                                        : Icons.timer,
+                                size: 16,
+                                color: entry.kind == 'achievement'
+                                    ? AppColors.accent
+                                    : AppColors.textMuted,
+                              ),
+                              const SizedBox(width: Spacing.sm),
+                              Expanded(
+                                child: Text(
+                                  entry.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.body.copyWith(fontSize: 13),
+                                ),
+                              ),
+                              Text(
+                                '+${entry.xp} XP',
+                                style: AppTypography.mono.copyWith(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.success,
+                                ),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: Spacing.sm),
                         ],
-                      ],
-                    ),
+                    ],
                   ),
-                ),
-                const SizedBox(width: Spacing.lg),
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(Spacing.lg),
-                    decoration: AppTheme.cardDecoration(radius: Radii.md),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Histórico de XP', style: AppTypography.h3),
-                        const SizedBox(height: Spacing.md),
-                        if (profile.recentLog.isEmpty)
-                          Text(
-                            'Jogue ou desbloqueie conquistas para registrar XP.',
-                            style: AppTypography.body.copyWith(fontSize: 13).copyWith(
-                              color: AppColors.textMuted,
-                            ),
-                          )
-                        else
-                          for (final entry in profile.recentLog.take(10)) ...[
-                            Row(
-                              children: [
-                                Icon(
-                                  entry.kind == 'achievement'
-                                      ? Icons.emoji_events
-                                      : entry.kind == 'milestone'
-                                          ? Icons.star
-                                          : Icons.timer,
-                                  size: 16,
-                                  color: entry.kind == 'achievement'
-                                      ? AppColors.accent
-                                      : AppColors.textMuted,
-                                ),
-                                const SizedBox(width: Spacing.sm),
-                                Expanded(
-                                  child: Text(
-                                    entry.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTypography.body.copyWith(fontSize: 13),
-                                  ),
-                                ),
-                                Text(
-                                  '+${entry.xp} XP',
-                                  style: AppTypography.mono.copyWith(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.success,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: Spacing.sm),
-                          ],
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+                );
+                if (constraints.maxWidth < 680) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      milestonesCard,
+                      const SizedBox(height: Spacing.lg),
+                      historyCard,
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: milestonesCard),
+                    const SizedBox(width: Spacing.lg),
+                    Expanded(child: historyCard),
+                  ],
+                );
+              },
             ),
           ],
         );

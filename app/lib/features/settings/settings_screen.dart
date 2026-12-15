@@ -2279,62 +2279,76 @@ class SettingsTabs extends StatelessWidget {
       (Icons.memory_rounded, 'Sistema'),
     ];
 
+    final isMobile = MediaQuery.sizeOf(context).width < 680;
+    Widget buildTab(int i) {
+      return InkWell(
+        onTap: () => onSelect(i),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 14 : 6,
+                vertical: 11,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    items[i].$1,
+                    size: 17,
+                    color: selectedIndex == i
+                        ? AppColors.accent
+                        : AppColors.textMuted,
+                  ),
+                  const SizedBox(width: 7),
+                  Text(
+                    items[i].$2,
+                    style: AppTypography.caption.copyWith(
+                      fontSize: 13,
+                      fontWeight: selectedIndex == i
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      color: selectedIndex == i
+                          ? AppColors.text
+                          : AppColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            AnimatedContainer(
+              duration: Motion.fast,
+              height: 2.5,
+              width: selectedIndex == i ? 48 : 0,
+              decoration: BoxDecoration(
+                color: AppColors.accent,
+                borderRadius: Radii.pillAll,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.borderSubtle)),
       ),
-      child: Row(
-        children: [
-          for (int i = 0; i < items.length; i++)
-            Expanded(
-              child: InkWell(
-                onTap: () => onSelect(i),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 11),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            items[i].$1,
-                            size: 17,
-                            color: selectedIndex == i
-                                ? AppColors.accent
-                                : AppColors.textMuted,
-                          ),
-                          const SizedBox(width: 7),
-                          Text(
-                            items[i].$2,
-                            style: AppTypography.caption.copyWith(
-                              fontSize: 13,
-                              fontWeight: selectedIndex == i
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: selectedIndex == i
-                                  ? AppColors.text
-                                  : AppColors.textMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    AnimatedContainer(
-                      duration: Motion.fast,
-                      height: 2.5,
-                      width: selectedIndex == i ? 48 : 0,
-                      decoration: BoxDecoration(
-                        color: AppColors.accent,
-                        borderRadius: Radii.pillAll,
-                      ),
-                    ),
-                  ],
-                ),
+      child: isMobile
+          ? SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [for (int i = 0; i < items.length; i++) buildTab(i)],
               ),
+            )
+          : Row(
+              children: [
+                for (int i = 0; i < items.length; i++)
+                  Expanded(child: buildTab(i)),
+              ],
             ),
-        ],
-      ),
     );
   }
 }
@@ -2700,43 +2714,87 @@ class _NextGenFirmwareRow extends StatelessWidget {
                 const SizedBox(height: Spacing.xxs),
                 Text(
                   '$requirement • Motor: ${motorReady ? "OK" : "Não instalado"}',
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.mono.copyWith(
                     fontSize: 10.5,
                     color: AppColors.textMuted,
                   ),
                 ),
+                if (MediaQuery.sizeOf(context).width < 600) ...[
+                  const SizedBox(height: Spacing.sm),
+                  Wrap(
+                    spacing: Spacing.xs,
+                    runSpacing: Spacing.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      StatusBadge(label: statusLabel, variant: variant, icon: icon),
+                      IconButton(
+                        tooltip: 'Abrir pasta de BIOS',
+                        icon: const Icon(Icons.folder_open_rounded,
+                            size: 16, color: AppColors.textMuted),
+                        onPressed: onOpenFolder,
+                      ),
+                      FocusableButton(
+                        onPressed: onImport,
+                        backgroundColor:
+                            firmwareReady ? AppColors.surface : AppColors.accent,
+                        borderColor:
+                            firmwareReady ? AppColors.border : AppColors.accent,
+                        foregroundColor:
+                            firmwareReady ? AppColors.text : AppColors.onAccent,
+                        borderRadius: Radii.sm,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Spacing.md,
+                          vertical: 7,
+                        ),
+                        child: Text(
+                          firmwareReady ? 'Atualizar .PUP' : 'Importar .PUP',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: firmwareReady
+                                ? AppColors.text
+                                : AppColors.onAccent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
-          const SizedBox(width: Spacing.sm),
-          StatusBadge(label: statusLabel, variant: variant, icon: icon),
-          const SizedBox(width: Spacing.xs),
-          IconButton(
-            tooltip: 'Abrir pasta de BIOS',
-            icon: const Icon(Icons.folder_open_rounded,
-                size: 16, color: AppColors.textMuted),
-            onPressed: onOpenFolder,
-          ),
-          FocusableButton(
-            onPressed: onImport,
-            backgroundColor: firmwareReady ? AppColors.surface : AppColors.accent,
-            borderColor: firmwareReady ? AppColors.border : AppColors.accent,
-            foregroundColor: firmwareReady ? AppColors.text : AppColors.onAccent,
-            borderRadius: Radii.sm,
-            padding: const EdgeInsets.symmetric(
-              horizontal: Spacing.md,
-              vertical: 7,
+          if (MediaQuery.sizeOf(context).width >= 600) ...[
+            const SizedBox(width: Spacing.sm),
+            StatusBadge(label: statusLabel, variant: variant, icon: icon),
+            const SizedBox(width: Spacing.xs),
+            IconButton(
+              tooltip: 'Abrir pasta de BIOS',
+              icon: const Icon(Icons.folder_open_rounded,
+                  size: 16, color: AppColors.textMuted),
+              onPressed: onOpenFolder,
             ),
-            child: Text(
-              firmwareReady ? 'Atualizar .PUP' : 'Importar .PUP',
-              style: TextStyle(
-                fontSize: 12,
-                color: firmwareReady ? AppColors.text : AppColors.onAccent,
+            FocusableButton(
+              onPressed: onImport,
+              backgroundColor:
+                  firmwareReady ? AppColors.surface : AppColors.accent,
+              borderColor: firmwareReady ? AppColors.border : AppColors.accent,
+              foregroundColor:
+                  firmwareReady ? AppColors.text : AppColors.onAccent,
+              borderRadius: Radii.sm,
+              padding: const EdgeInsets.symmetric(
+                horizontal: Spacing.md,
+                vertical: 7,
+              ),
+              child: Text(
+                firmwareReady ? 'Atualizar .PUP' : 'Importar .PUP',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: firmwareReady ? AppColors.text : AppColors.onAccent,
+                ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );

@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 
+import '../../features/library/rom_archive.dart';
+
 typedef _EmuSetSwitchModeNative = Void Function(Int32, Uint32);
 typedef _EmuSetSwitchModeDart = void Function(int, int);
 typedef _EmuTriggerShakeNative = Void Function(Int32, Int32);
@@ -623,30 +625,99 @@ class NativeBridge {
 
   Future<bool> installCore(String catalogJson, String coreId) async {
     if (isCoreInstalled(coreId)) return true;
-    _ensureLoaded();
-    if (_lib == null) return false;
     final targetCoresDir = coresDir;
-
-    return Isolate.run(() {
-      try {
-        final lib = _openLibrary();
-        if (lib == null) return false;
-        final fn = lib.lookupFunction<_EmuInstallCoreNative, _EmuInstallCoreDart>(
-            'emu_install_core');
-        final dirPtr = targetCoresDir.toNativeUtf8();
-        final catPtr = catalogJson.toNativeUtf8();
-        final idPtr = coreId.toNativeUtf8();
+    _ensureLoaded();
+    if (_lib != null) {
+      final ok = await Isolate.run(() {
         try {
-          return fn(dirPtr, catPtr, idPtr) == 0;
-        } finally {
-          calloc.free(dirPtr);
-          calloc.free(catPtr);
-          calloc.free(idPtr);
+          final lib = _openLibrary();
+          if (lib == null) return false;
+          final fn = lib.lookupFunction<_EmuInstallCoreNative, _EmuInstallCoreDart>(
+              'emu_install_core');
+          final dirPtr = targetCoresDir.toNativeUtf8();
+          final catPtr = catalogJson.toNativeUtf8();
+          final idPtr = coreId.toNativeUtf8();
+          try {
+            return fn(dirPtr, catPtr, idPtr) == 0;
+          } finally {
+            calloc.free(dirPtr);
+            calloc.free(catPtr);
+            calloc.free(idPtr);
+          }
+        } catch (_) {
+          return false;
         }
-      } catch (_) {
-        return false;
+      });
+      if (ok) return true;
+    }
+    return _installCoreViaDartHttp(catalogJson, coreId, targetCoresDir);
+  }
+
+  Future<bool> _installCoreViaDartHttp(
+    String catalogJson,
+    String coreId,
+    String targetCoresDir,
+  ) async {
+    try {
+      final decoded = jsonDecode(catalogJson) as Map<String, dynamic>;
+      final cores = (decoded['cores'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>();
+      Map<String, dynamic>? entry;
+      for (final c in cores) {
+        if (c['id'] == coreId) {
+          entry = c;
+          break;
+        }
       }
-    });
+      if (entry == null) return false;
+      final downloads = entry['downloads'] as Map<String, dynamic>? ?? const {};
+      final key = Platform.isAndroid
+          ? 'android-arm64'
+          : Platform.isWindows
+              ? 'windows-x86_64'
+              : 'linux-x86_64';
+      final url = downloads[key] as String?;
+      if (url == null || url.isEmpty) return false;
+
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+      try {
+        final req = await client.getUrl(Uri.parse(url));
+        req.headers.set(HttpHeaders.userAgentHeader, 'UniversalEmu/1.0');
+        final resp = await req.close();
+        if (resp.statusCode != 200) return false;
+        final builder = BytesBuilder(copy: false);
+        await for (final chunk in resp) {
+          builder.add(chunk);
+        }
+        final bytes = builder.takeBytes();
+        final dir = Directory(targetCoresDir);
+        if (!dir.existsSync()) dir.createSync(recursive: true);
+
+        final tmpZip = File('${dir.path}${Platform.pathSeparator}_tmp_$coreId.zip');
+        await tmpZip.writeAsBytes(bytes, flush: true);
+        final extractRoot = Directory('${dir.path}${Platform.pathSeparator}_extract_$coreId');
+        try {
+          final folder = await RomArchiveExtraction().extract(tmpZip.path, extractRoot);
+          final ext = Platform.isWindows ? '.dll' : '.so';
+          await for (final entity in folder.list(recursive: true, followLinks: false)) {
+            if (entity is File && entity.path.toLowerCase().endsWith(ext)) {
+              final base = entity.path.split('/').last.split('\\').last;
+              final outFile = File('${dir.path}${Platform.pathSeparator}$base');
+              await entity.copy(outFile.path);
+              return outFile.existsSync() && outFile.lengthSync() > 0;
+            }
+          }
+          return false;
+        } finally {
+          if (tmpZip.existsSync()) tmpZip.deleteSync();
+          if (extractRoot.existsSync()) extractRoot.deleteSync(recursive: true);
+        }
+      } finally {
+        client.close(force: true);
+      }
+    } catch (_) {
+      return false;
+    }
   }
 
   bool removeCore(String coreId) {

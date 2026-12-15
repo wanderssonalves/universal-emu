@@ -1062,53 +1062,79 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Container(
           padding: const EdgeInsets.all(Spacing.lg),
           decoration: AppTheme.cardDecoration(radius: Radii.md),
-          child: Row(
-            children: [
-              const Icon(Icons.archive_outlined,
-                  size: 26, color: AppColors.accent),
-              const SizedBox(width: Spacing.md),
-              Expanded(
-                child: Column(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final info = Row(
+                children: [
+                  const Icon(Icons.archive_outlined,
+                      size: 26, color: AppColors.accent),
+                  const SizedBox(width: Spacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Backup Rápido de Saves & States',
+                          style: AppTypography.title.copyWith(
+                            fontSize: 14,
+                            color: AppColors.text,
+                          ),
+                        ),
+                        const SizedBox(height: Spacing.xxs),
+                        Text(
+                          'Compacta todos os saves em um .zip na pasta Downloads.',
+                          style: AppTypography.caption
+                              .copyWith(color: AppColors.textMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+              final actions = Wrap(
+                spacing: Spacing.sm,
+                runSpacing: Spacing.sm,
+                children: [
+                  FocusableButton(
+                    onPressed: _backingUpSaves ? null : _backupSavesZip,
+                    backgroundColor: AppColors.accent,
+                    borderColor: AppColors.accent,
+                    foregroundColor: AppColors.onAccent,
+                    borderRadius: Radii.sm,
+                    child: Text(
+                      _backingUpSaves ? 'Compactando...' : 'Backup (.zip)',
+                      style: const TextStyle(color: AppColors.onAccent),
+                    ),
+                  ),
+                  FocusableButton(
+                    onPressed: () => NativeBridge.instance
+                        .openFolderInExplorer(NativeBridge.instance.savesDir),
+                    backgroundColor: AppColors.surfaceAlt,
+                    borderColor: AppColors.border,
+                    foregroundColor: AppColors.text,
+                    borderRadius: Radii.sm,
+                    child: const Text('Abrir Pasta de Saves'),
+                  ),
+                ],
+              );
+              if (constraints.maxWidth < 560) {
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Backup Rápido de Saves & States',
-                      style: AppTypography.title.copyWith(
-                        fontSize: 14,
-                        color: AppColors.text,
-                      ),
-                    ),
-                    const SizedBox(height: Spacing.xxs),
-                    Text(
-                      'Compacta todos os saves em um .zip na pasta Downloads.',
-                      style: AppTypography.caption
-                          .copyWith(color: AppColors.textMuted),
-                    ),
+                    info,
+                    const SizedBox(height: Spacing.md),
+                    actions,
                   ],
-                ),
-              ),
-              FocusableButton(
-                onPressed: _backingUpSaves ? null : _backupSavesZip,
-                backgroundColor: AppColors.accent,
-                borderColor: AppColors.accent,
-                foregroundColor: AppColors.onAccent,
-                borderRadius: Radii.sm,
-                child: Text(
-                  _backingUpSaves ? 'Compactando...' : 'Backup (.zip)',
-                  style: const TextStyle(color: AppColors.onAccent),
-                ),
-              ),
-              const SizedBox(width: Spacing.sm),
-              FocusableButton(
-                onPressed: () => NativeBridge.instance
-                    .openFolderInExplorer(NativeBridge.instance.savesDir),
-                backgroundColor: AppColors.surfaceAlt,
-                borderColor: AppColors.border,
-                foregroundColor: AppColors.text,
-                borderRadius: Radii.sm,
-                child: const Text('Abrir Pasta de Saves'),
-              ),
-            ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: info),
+                  const SizedBox(width: Spacing.md),
+                  actions,
+                ],
+              );
+            },
           ),
         ),
         const SizedBox(height: Spacing.xl),
@@ -1334,11 +1360,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       const Icon(Icons.military_tech, color: AppColors.accent),
                       const SizedBox(width: Spacing.sm),
-                      Text(
-                        'Perfil & Sistema de XP • Nível ${lp.level}',
-                        style: AppTypography.title.copyWith(color: AppColors.text),
+                      Expanded(
+                        child: Text(
+                          'Perfil & Sistema de XP • Nível ${lp.level}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.title.copyWith(color: AppColors.text),
+                        ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: Spacing.sm),
                       Text(
                         '${lp.totalXp} XP total',
                         style: AppTypography.mono.copyWith(
@@ -1907,12 +1937,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              Wrap(
+                spacing: Spacing.sm,
+                runSpacing: Spacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   const Icon(Icons.terminal, size: 18, color: AppColors.accent),
-                  const SizedBox(width: Spacing.sm),
                   Text('Sistema, Diagnóstico & Caminhos', style: AppTypography.h3),
-                  const Spacer(),
                   StatusBadge(
                     label: NativeBridge.instance.isAvailable
                         ? 'bridge.dll OK'
@@ -2385,6 +2416,41 @@ class _EdenDropdownRow<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dropdown = Container(
+      padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceAlt,
+        borderRadius: Radii.smAll,
+        border: Border.all(color: AppColors.border),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          value: value,
+          isExpanded: true,
+          dropdownColor: AppColors.surface,
+          style: AppTypography.body.copyWith(fontSize: 13.5),
+          items: items,
+          onChanged: onChanged,
+        ),
+      ),
+    );
+    final isNarrow = MediaQuery.sizeOf(context).width < 640;
+    if (isNarrow) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: AppTypography.body.copyWith(
+              fontSize: 13.5,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: Spacing.xs),
+          SizedBox(width: double.infinity, child: dropdown),
+        ],
+      );
+    }
     return Row(
       children: [
         SizedBox(
@@ -2397,27 +2463,7 @@ class _EdenDropdownRow<T> extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(
-          width: 320,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceAlt,
-              borderRadius: Radii.smAll,
-              border: Border.all(color: AppColors.border),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<T>(
-                value: value,
-                isExpanded: true,
-                dropdownColor: AppColors.surface,
-                style: AppTypography.body.copyWith(fontSize: 13.5),
-                items: items,
-                onChanged: onChanged,
-              ),
-            ),
-          ),
-        ),
+        SizedBox(width: 320, child: dropdown),
       ],
     );
   }

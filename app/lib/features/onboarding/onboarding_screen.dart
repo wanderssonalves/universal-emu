@@ -45,7 +45,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   void initState() {
     super.initState();
     for (final c in widget.cores) {
-      if (c.isStandalone) continue;
+      if (const {'ryujinx', 'cemu', 'vita3k', 'rpcs3', 'ue_switch', 'ue_vita'}.contains(c.id)) continue;
       if (!widget.readyCoreIds.contains(c.id)) {
         // Pré-seleciona os 4 consoles mais populares para facilitar
         if (const {'mgba', 'snes9x', 'melonds', 'pcsx_rearmed'}.contains(c.id)) {
@@ -274,7 +274,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Widget _buildCoresPage() {
-    final available = widget.cores.where((c) => !c.isStandalone).toList();
+    final available = widget.cores
+        .where((c) => !const {'ryujinx', 'cemu', 'vita3k', 'rpcs3', 'ue_switch', 'ue_vita'}.contains(c.id))
+        .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

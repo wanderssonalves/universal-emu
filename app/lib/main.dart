@@ -935,7 +935,7 @@ class _HomeShellState extends State<HomeShell> {
     if (_showOnboarding) {
       return OnboardingScreen(
         onComplete: _completeOnboarding,
-        cores: _catalogCores,
+        cores: _catalog,
         readyCoreIds: _readyCoreIds,
         onInstallCore: (id) async {
           final ok = await NativeBridge.instance.installCore(_catalogJson, id);

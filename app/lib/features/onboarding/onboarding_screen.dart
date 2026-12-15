@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/bridge/native_bridge.dart';
-import '../../core/models/core_info.dart';
+import '../cores/cores_screen.dart';
 import '../../core/profile/player_profile.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
@@ -11,7 +11,7 @@ import '../../core/widgets/brand_mark.dart';
 /// Tour rápido + escolha de motores para baixar + RetroAchievements (opcional).
 class OnboardingScreen extends StatefulWidget {
   final VoidCallback onComplete;
-  final List<CoreInfo> cores;
+  final List<CoreItem> cores;
   final Set<String> readyCoreIds;
   final Future<bool> Function(String coreId)? onInstallCore;
 

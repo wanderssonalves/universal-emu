@@ -24,21 +24,19 @@ $emulatorId = ($devicesOutput -split "`r?`n" | Where-Object { $_ -match "^(emula
 
 if (-not $emulatorId) {
     Write-Host "[1/3] Iniciando emulador Android (UniversalEmu_Pixel)..." -ForegroundColor Yellow
-    $emuProc = Start-Process -FilePath $emulator -ArgumentList "-avd", "UniversalEmu_Pixel", "-no-snapshot-load", "-no-metrics" -PassThru -WindowStyle Normal
+    Start-Process -FilePath $emulator -ArgumentList "-avd", "UniversalEmu_Pixel", "-no-snapshot-load", "-no-metrics" -WindowStyle Hidden
     Write-Host "[2/3] Aguardando o Android terminar de ligar..." -ForegroundColor Yellow
 
     $booted = $false
     for ($i = 0; $i -lt 90; $i++) {
-        if ($emuProc.HasExited) {
-            Write-Host "ERRO: O emulador Android fechou inesperadamente (codigo $($emuProc.ExitCode))." -ForegroundColor Red
-            Write-Host "Verifique a aceleracao com: emulator -accel-check" -ForegroundColor DarkYellow
-            Read-Host "Pressione Enter para fechar"
-            exit 1
-        }
-        $prop = (& $adb shell getprop sys.boot_completed 2>$null | Out-String).Trim()
-        if ($prop -eq "1") {
-            $booted = $true
-            break
+        $devicesOutput = & $adb devices 2>&1 | Out-String
+        $emulatorId = ($devicesOutput -split "`r?`n" | Where-Object { $_ -match "^(emulator-\d+)\s+device" } | ForEach-Object { $Matches[1] } | Select-Object -First 1)
+        if ($emulatorId) {
+            $prop = (& $adb -s $emulatorId shell getprop sys.boot_completed 2>$null | Out-String).Trim()
+            if ($prop -eq "1") {
+                $booted = $true
+                break
+            }
         }
         Start-Sleep -Seconds 2
     }
@@ -46,9 +44,6 @@ if (-not $emulatorId) {
     if (-not $booted) {
         Write-Host "Aviso: O emulador demorou para responder, tentando iniciar mesmo assim..." -ForegroundColor DarkYellow
     }
-
-    $devicesOutput = & $adb devices 2>&1 | Out-String
-    $emulatorId = ($devicesOutput -split "`r?`n" | Where-Object { $_ -match "^(emulator-\d+)\s+device" } | ForEach-Object { $Matches[1] } | Select-Object -First 1)
 } else {
     Write-Host "[1/3] Emulador Android ja ativo: $emulatorId" -ForegroundColor Green
 }

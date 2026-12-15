@@ -256,6 +256,86 @@ class _EmulatorCardState extends State<EmulatorCard> {
                       ],
                     ],
                   ),
+                  if (MediaQuery.sizeOf(context).width < 520) ...[
+                    const SizedBox(height: Spacing.sm),
+                    Wrap(
+                      spacing: Spacing.sm,
+                      runSpacing: Spacing.xs,
+                      children: [
+                        if (widget.installed) ...[
+                          FocusableButton(
+                            onPressed:
+                                widget.busy ? null : widget.onInstallOrUpdate,
+                            backgroundColor: AppColors.surfaceAlt,
+                            borderColor: AppColors.border,
+                            foregroundColor: AppColors.text,
+                            borderRadius: Radii.sm,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: Spacing.md,
+                              vertical: Spacing.xs,
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.refresh_rounded,
+                                    size: 15, color: AppColors.text),
+                                SizedBox(width: 5),
+                                Text('Atualizar', style: TextStyle(fontSize: 12)),
+                              ],
+                            ),
+                          ),
+                          FocusableButton(
+                            onPressed: widget.busy ? null : widget.onRemove,
+                            backgroundColor:
+                                AppColors.danger.withValues(alpha: 0.14),
+                            borderColor:
+                                AppColors.danger.withValues(alpha: 0.55),
+                            foregroundColor: AppColors.danger,
+                            borderRadius: Radii.sm,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: Spacing.md,
+                              vertical: Spacing.xs,
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.delete_outline_rounded,
+                                    size: 15, color: AppColors.danger),
+                                SizedBox(width: 5),
+                                Text('Remover',
+                                    style: TextStyle(
+                                        fontSize: 12, color: AppColors.danger)),
+                              ],
+                            ),
+                          ),
+                        ] else
+                          FocusableButton(
+                            onPressed:
+                                widget.busy ? null : widget.onInstallOrUpdate,
+                            backgroundColor: AppColors.accent,
+                            borderColor: AppColors.accent,
+                            foregroundColor: AppColors.onAccent,
+                            borderRadius: Radii.sm,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: Spacing.md,
+                              vertical: Spacing.xs,
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.download_rounded,
+                                    size: 16, color: AppColors.onAccent),
+                                SizedBox(width: 5),
+                                Text('Instalar',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.onAccent)),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -299,71 +379,74 @@ class _EmulatorCardState extends State<EmulatorCard> {
                 ),
               ),
             ],
-            const SizedBox(width: Spacing.md),
-            if (widget.installed) ...[
-              FocusableButton(
-                onPressed: widget.busy ? null : widget.onInstallOrUpdate,
-                backgroundColor: AppColors.surfaceAlt,
-                borderColor: AppColors.border,
-                foregroundColor: AppColors.text,
-                borderRadius: Radii.sm,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: Spacing.md,
-                  vertical: Spacing.sm,
+            if (MediaQuery.sizeOf(context).width >= 520) ...[
+              const SizedBox(width: Spacing.md),
+              if (widget.installed) ...[
+                FocusableButton(
+                  onPressed: widget.busy ? null : widget.onInstallOrUpdate,
+                  backgroundColor: AppColors.surfaceAlt,
+                  borderColor: AppColors.border,
+                  foregroundColor: AppColors.text,
+                  borderRadius: Radii.sm,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Spacing.md,
+                    vertical: Spacing.sm,
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.refresh_rounded,
+                          size: 16, color: AppColors.text),
+                      SizedBox(width: 6),
+                      Text('Atualizar'),
+                    ],
+                  ),
                 ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.refresh_rounded,
-                        size: 16, color: AppColors.text),
-                    SizedBox(width: 6),
-                    Text('Atualizar'),
-                  ],
+                const SizedBox(width: Spacing.sm),
+                FocusableButton(
+                  onPressed: widget.busy ? null : widget.onRemove,
+                  backgroundColor: AppColors.danger.withValues(alpha: 0.14),
+                  borderColor: AppColors.danger.withValues(alpha: 0.55),
+                  foregroundColor: AppColors.danger,
+                  borderRadius: Radii.sm,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Spacing.md,
+                    vertical: Spacing.sm,
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.delete_outline_rounded,
+                          size: 16, color: AppColors.danger),
+                      SizedBox(width: 6),
+                      Text('Remover',
+                          style: TextStyle(color: AppColors.danger)),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: Spacing.sm),
-              FocusableButton(
-                onPressed: widget.busy ? null : widget.onRemove,
-                backgroundColor: AppColors.danger.withValues(alpha: 0.14),
-                borderColor: AppColors.danger.withValues(alpha: 0.55),
-                foregroundColor: AppColors.danger,
-                borderRadius: Radii.sm,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: Spacing.md,
-                  vertical: Spacing.sm,
+              ] else
+                FocusableButton(
+                  onPressed: widget.busy ? null : widget.onInstallOrUpdate,
+                  backgroundColor: AppColors.accent,
+                  borderColor: AppColors.accent,
+                  foregroundColor: AppColors.onAccent,
+                  borderRadius: Radii.sm,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Spacing.lg,
+                    vertical: Spacing.sm,
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.download_rounded,
+                          size: 17, color: AppColors.onAccent),
+                      SizedBox(width: 6),
+                      Text('Instalar',
+                          style: TextStyle(color: AppColors.onAccent)),
+                    ],
+                  ),
                 ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.delete_outline_rounded,
-                        size: 16, color: AppColors.danger),
-                    SizedBox(width: 6),
-                    Text('Remover', style: TextStyle(color: AppColors.danger)),
-                  ],
-                ),
-              ),
-            ] else
-              FocusableButton(
-                onPressed: widget.busy ? null : widget.onInstallOrUpdate,
-                backgroundColor: AppColors.accent,
-                borderColor: AppColors.accent,
-                foregroundColor: AppColors.onAccent,
-                borderRadius: Radii.sm,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: Spacing.lg,
-                  vertical: Spacing.sm,
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.download_rounded,
-                        size: 17, color: AppColors.onAccent),
-                    SizedBox(width: 6),
-                    Text('Instalar',
-                        style: TextStyle(color: AppColors.onAccent)),
-                  ],
-                ),
-              ),
+            ],
           ],
         ),
       ),

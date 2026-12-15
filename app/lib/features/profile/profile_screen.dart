@@ -133,15 +133,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Container(
               padding: const EdgeInsets.all(Spacing.xl),
               decoration: AppTheme.cardDecoration(radius: Radii.lg),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Avatar com botões de foto
-                  Column(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final avatarCol = Column(
                     children: [
                       Container(
-                        width: 104,
-                        height: 104,
+                        width: 96,
+                        height: 96,
                         decoration: BoxDecoration(
                           color: AppColors.surfaceAlt,
                           borderRadius: Radii.lgAll,
@@ -181,7 +179,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         children: [
                           OutlinedButton.icon(
                             onPressed: () => _pickAvatar(profile),
-                            icon: const Icon(Icons.photo_camera_outlined, size: 15),
+                            icon: const Icon(Icons.photo_camera_outlined,
+                                size: 15),
                             label: const Text('Foto'),
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(
@@ -206,112 +205,127 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ],
                       ),
                     ],
-                  ),
-                  const SizedBox(width: Spacing.xl),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: Spacing.sm,
-                          runSpacing: Spacing.xs,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              profile.displayName,
-                              style: AppTypography.h2.copyWith(
-                                fontWeight: FontWeight.w800,
-                              ),
+                  );
+                  final infoCol = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: Spacing.sm,
+                        runSpacing: Spacing.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            profile.displayName,
+                            style: AppTypography.h2.copyWith(
+                              fontWeight: FontWeight.w800,
                             ),
-                            OutlinedButton.icon(
-                              onPressed: () => _editProfileDialog(profile),
-                              icon: const Icon(Icons.edit_outlined, size: 15),
-                              label: const Text('Editar Perfil'),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: Spacing.xs),
-                        Text(
-                          '${profile.bio}  •  Console favorito: ${profile.favoriteSystem}',
-                          style: AppTypography.body.copyWith(fontSize: 13).copyWith(
-                            color: AppColors.textMuted,
                           ),
-                        ),
-                        const SizedBox(height: Spacing.md),
-                        Wrap(
-                          spacing: Spacing.sm,
-                          runSpacing: Spacing.sm,
-                          children: [
-                            StatusBadge(
-                              label: 'Nível ${lp.level}',
-                              variant: BadgeVariant.warning,
-                              icon: Icons.military_tech,
-                            ),
-                            StatusBadge(
-                              label: '${lp.totalXp} XP total',
-                              variant: BadgeVariant.info,
-                              icon: Icons.bolt,
-                            ),
-                            StatusBadge(
-                              label: '${widget.totalGames} jogos',
-                              variant: BadgeVariant.neutral,
-                              icon: Icons.sports_esports,
-                            ),
+                          OutlinedButton.icon(
+                            onPressed: () => _editProfileDialog(profile),
+                            icon: const Icon(Icons.edit_outlined, size: 15),
+                            label: const Text('Editar Perfil'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: Spacing.xs),
+                      Text(
+                        '${profile.bio}  •  Console favorito: ${profile.favoriteSystem}',
+                        style: AppTypography.body
+                            .copyWith(fontSize: 13)
+                            .copyWith(color: AppColors.textMuted),
+                      ),
+                      const SizedBox(height: Spacing.md),
+                      Wrap(
+                        spacing: Spacing.sm,
+                        runSpacing: Spacing.sm,
+                        children: [
+                          StatusBadge(
+                            label: 'Nível ${lp.level}',
+                            variant: BadgeVariant.warning,
+                            icon: Icons.military_tech,
+                          ),
+                          StatusBadge(
+                            label: '${lp.totalXp} XP total',
+                            variant: BadgeVariant.info,
+                            icon: Icons.bolt,
+                          ),
+                          StatusBadge(
+                            label: '${widget.totalGames} jogos',
+                            variant: BadgeVariant.neutral,
+                            icon: Icons.sports_esports,
+                          ),
+                          StatusBadge(
+                            label:
+                                '${_formatHours(widget.totalPlaySeconds)} jogados',
+                            variant: BadgeVariant.neutral,
+                            icon: Icons.schedule,
+                          ),
+                          if (profile.raConnected)
                             StatusBadge(
                               label:
-                                  '${_formatHours(widget.totalPlaySeconds)} jogados',
-                              variant: BadgeVariant.neutral,
-                              icon: Icons.schedule,
+                                  'RA: ${profile.raUsername} (${profile.raScore} pts)',
+                              variant: BadgeVariant.success,
+                              icon: Icons.emoji_events,
                             ),
-                            if (profile.raConnected)
-                              StatusBadge(
-                                label:
-                                    'RA: ${profile.raUsername} (${profile.raScore} pts)',
-                                variant: BadgeVariant.success,
-                                icon: Icons.emoji_events,
+                        ],
+                      ),
+                      const SizedBox(height: Spacing.md),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Progresso para o Nível ${lp.level + 1}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.textMuted,
                               ),
-                          ],
-                        ),
-                        const SizedBox(height: Spacing.md),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Progresso para o Nível ${lp.level + 1}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTypography.caption.copyWith(
-                                  color: AppColors.textMuted,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '${lp.xpIntoLevel} / ${lp.xpForNextLevel} XP',
-                              style: AppTypography.mono.copyWith(
-                                fontSize: 12,
-                                color: AppColors.accent,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: Spacing.xs),
-                        ClipRRect(
-                          borderRadius: Radii.xsAll,
-                          child: LinearProgressIndicator(
-                            value: lp.fraction,
-                            minHeight: 8,
-                            backgroundColor: AppColors.surfaceAlt,
-                            valueColor: const AlwaysStoppedAnimation<Color>(
-                              AppColors.accent,
                             ),
                           ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${lp.xpIntoLevel} / ${lp.xpForNextLevel} XP',
+                            style: AppTypography.mono.copyWith(
+                              fontSize: 12,
+                              color: AppColors.accent,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: Spacing.xs),
+                      ClipRRect(
+                        borderRadius: Radii.xsAll,
+                        child: LinearProgressIndicator(
+                          value: lp.fraction,
+                          minHeight: 8,
+                          backgroundColor: AppColors.surfaceAlt,
+                          valueColor: const AlwaysStoppedAnimation<Color>(
+                            AppColors.accent,
+                          ),
                         ),
+                      ),
+                    ],
+                  );
+                  if (constraints.maxWidth < 480) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(child: avatarCol),
+                        const SizedBox(height: Spacing.lg),
+                        infoCol,
                       ],
-                    ),
-                  ),
-                ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      avatarCol,
+                      const SizedBox(width: Spacing.xl),
+                      Expanded(child: infoCol),
+                    ],
+                  );
+                },
               ),
             ),
 

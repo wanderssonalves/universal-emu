@@ -156,11 +156,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     children: [
                       const BrandMark(size: 32),
                       const SizedBox(width: 10),
-                      Text(
-                        'Universal Emu',
-                        style: AppTypography.h3.copyWith(fontWeight: FontWeight.w700),
+                      Expanded(
+                        child: Text(
+                          'Universal Emu',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.h3.copyWith(fontWeight: FontWeight.w700),
+                        ),
                       ),
-                      const Spacer(),
                       TextButton(
                         onPressed: widget.onComplete,
                         child: const Text('Pular tour'),

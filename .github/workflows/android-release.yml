@@ -96,7 +96,7 @@ jobs:
       - name: Prepare APK artifact
         run: |
           mkdir -p dist
-          cp app/build/app/outputs/flutter-apk/app-release.apk "dist/UniversalEmu-Android-arm64-${GITHUB_SHA:0:7}.apk"
+          cp app/build/app/outputs/flutter-apk/app-release.apk "dist/UniversalEmu-Android-arm64.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -119,9 +119,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="android-${GITHUB_SHA}"
+          tag="mobile-latest"
+          short_sha="${GITHUB_SHA:0:7}"
+          notes="## 📱 Universal Emu Mobile (Android arm64-v8a)
+          - **Build:** \`${short_sha}\`
+          - **Inclui:** \`libbridge.so\`, \`libc++_shared.so\`, motores Libretro Android embutidos e interface mobile dedicada.
+          - Baixe o arquivo **UniversalEmu-Android-arm64.apk** abaixo para instalar no seu celular Android."
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" package/*.apk --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "📱 Universal Emu Mobile (Android APK)" --notes "$notes"
           else
-            gh release create "$tag" package/*.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Android arm64 · ${GITHUB_SHA:0:7}" --notes "APK Android (arm64-v8a) com libbridge.so embutida e suporte a cores Libretro."
+            gh release create "$tag" package/*.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "📱 Universal Emu Mobile (Android APK)" --notes "$notes"
           fi

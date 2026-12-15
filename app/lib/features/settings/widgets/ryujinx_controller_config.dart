@@ -470,34 +470,64 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
             vertical: Spacing.sm,
           ),
           decoration: AppTheme.cardDecoration(radius: Radii.md),
-          child: Row(
-            children: [
-              OutlinedButton(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final resetBtn = OutlinedButton(
                 onPressed: _confirmReset ? _resetAll : null,
                 child: const Text('Resetar Ajustes'),
-              ),
-              const SizedBox(width: Spacing.sm),
-              Checkbox(
-                value: _confirmReset,
-                activeColor: AppColors.accent,
-                checkColor: AppColors.onAccent,
-                onChanged: (v) => setState(() => _confirmReset = v ?? false),
-              ),
-              Expanded(
-                child: Text(
-                  'Quero resetar minhas configurações.',
-                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
-                ),
-              ),
-              FilledButton(
+              );
+              final checkRow = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Checkbox(
+                    value: _confirmReset,
+                    activeColor: AppColors.accent,
+                    checkColor: AppColors.onAccent,
+                    onChanged: (v) =>
+                        setState(() => _confirmReset = v ?? false),
+                  ),
+                  Flexible(
+                    child: Text(
+                      'Quero resetar minhas configurações.',
+                      style: AppTypography.caption
+                          .copyWith(color: AppColors.textMuted),
+                    ),
+                  ),
+                ],
+              );
+              final saveBtn = FilledButton(
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.accent,
                   foregroundColor: AppColors.onAccent,
                 ),
                 onPressed: _applyAndSave,
                 child: const Text('Aplicar & Salvar'),
-              ),
-            ],
+              );
+              if (constraints.maxWidth < 560) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    checkRow,
+                    const SizedBox(height: Spacing.xs),
+                    Wrap(
+                      spacing: Spacing.sm,
+                      runSpacing: Spacing.sm,
+                      alignment: WrapAlignment.end,
+                      children: [resetBtn, saveBtn],
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  resetBtn,
+                  const SizedBox(width: Spacing.sm),
+                  Expanded(child: checkRow),
+                  const SizedBox(width: Spacing.sm),
+                  saveBtn,
+                ],
+              );
+            },
           ),
         ),
       ],

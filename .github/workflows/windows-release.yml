@@ -93,9 +93,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="windows-${GITHUB_SHA}"
+          tag="windows-latest"
+          short_sha="${GITHUB_SHA:0:7}"
+          zip_file=$(ls package/*.zip | head -n 1)
+          cp "$zip_file" package/UniversalEmu-Windows-x64-Portable.zip
+          notes="## 🖥️ Universal Emu Desktop (Windows x64 Portable)
+          - **Build:** \`${short_sha}\`
+          - **Inclui:** \`universal_emu.exe\`, \`bridge.dll\` e dependências portáteis para Windows.
+          - Baixe o arquivo **UniversalEmu-Windows-x64-Portable.zip** abaixo e extraia em qualquer pasta."
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" package/*.zip --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$tag" package/UniversalEmu-Windows-x64-Portable.zip --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "🖥️ Universal Emu Desktop (Windows Portable)" --notes "$notes"
           else
-            gh release create "$tag" package/*.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Windows x64 · ${GITHUB_SHA:0:7}" --notes "Atualização do aplicativo e da bridge. Os motores são distribuídos separadamente."
+            gh release create "$tag" package/UniversalEmu-Windows-x64-Portable.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "🖥️ Universal Emu Desktop (Windows Portable)" --notes "$notes"
           fi

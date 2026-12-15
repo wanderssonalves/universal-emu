@@ -2062,8 +2062,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const Icon(Icons.info_outline_rounded,
                       size: 18, color: AppColors.accent),
                   const SizedBox(width: Spacing.sm),
-                  Text('Sobre o Universal Emu', style: AppTypography.h3),
-                  const Spacer(),
+                  Expanded(
+                    child: Text(
+                      'Sobre o Universal Emu',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.h3,
+                    ),
+                  ),
+                  const SizedBox(width: Spacing.sm),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,

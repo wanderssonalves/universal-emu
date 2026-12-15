@@ -94,7 +94,6 @@ class _PlayerScreenState extends State<PlayerScreen>
   AspectMode _aspect = AspectMode.original;
   FilterMode _filter = FilterMode.crisp;
   bool _autoSaveLoad = true;
-  bool _showBezel = true;
   bool _emulationStarted = false;
   bool _autoSavedOnExit = false;
   bool _canSaveState = false;
@@ -201,7 +200,6 @@ class _PlayerScreenState extends State<PlayerScreen>
       final map = jsonDecode(raw) as Map<String, dynamic>;
 
       final autoSaveLoad = map['autoSaveLoad'] as bool?;
-      final showBezel = map['showBezel'] as bool?;
       final globalAspect = map['globalAspect'] as String?;
       final globalFilter = map['globalFilter'] as String?;
       final playerVolume = (map['playerVolume'] as num?)?.toDouble();
@@ -222,7 +220,6 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (mounted) {
         setState(() {
           if (autoSaveLoad != null) _autoSaveLoad = autoSaveLoad;
-          if (showBezel != null) _showBezel = showBezel;
           if (globalAspect != null) {
             _aspect = switch (globalAspect) {
               'widescreen' => AspectMode.widescreen,

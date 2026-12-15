@@ -386,13 +386,26 @@ class NativeBridge {
 
   String coreBinaryPath(String coreId) {
     final aliasStem = _resolveBinaryStem(coreId);
-    if (Platform.isAndroid &&
-        _androidNativeLibDir != null &&
-        _androidNativeLibDir!.isNotEmpty) {
-      final primaryAndroid = '$_androidNativeLibDir/lib${coreId}_libretro_android.so';
-      if (File(primaryAndroid).existsSync()) return primaryAndroid;
-      final aliasAndroid = '$_androidNativeLibDir/lib${aliasStem}_libretro_android.so';
-      if (File(aliasAndroid).existsSync()) return aliasAndroid;
+    if (Platform.isAndroid) {
+      if (_androidNativeLibDir != null && _androidNativeLibDir!.isNotEmpty) {
+        final primaryAndroid =
+            '$_androidNativeLibDir/lib${coreId}_libretro_android.so';
+        if (File(primaryAndroid).existsSync()) return primaryAndroid;
+        final aliasAndroid =
+            '$_androidNativeLibDir/lib${aliasStem}_libretro_android.so';
+        if (File(aliasAndroid).existsSync()) return aliasAndroid;
+      }
+      final userPrimaryAndroid =
+          '$coresDir/${coreId}_libretro_android.so';
+      if (File(userPrimaryAndroid).existsSync()) return userPrimaryAndroid;
+      final userAliasAndroid =
+          '$coresDir/${aliasStem}_libretro_android.so';
+      if (File(userAliasAndroid).existsSync()) return userAliasAndroid;
+      final userLibPrimaryAndroid =
+          '$coresDir/lib${coreId}_libretro_android.so';
+      if (File(userLibPrimaryAndroid).existsSync()) {
+        return userLibPrimaryAndroid;
+      }
     }
     final ext = Platform.isWindows
         ? 'dll'

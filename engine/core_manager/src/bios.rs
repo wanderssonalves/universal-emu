@@ -194,12 +194,16 @@ fn ps2_bios_has_rom_directory(path: &Path) -> bool {
     let Ok(bytes) = std::fs::read(path) else {
         return false;
     };
-    let mut entries = bytes.chunks_exact(16);
-    let Some(reset) = entries.position(|entry| entry.starts_with(b"RESET\0")) else {
+    let Some(reset) = bytes
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .position(|entry| entry.starts_with(b"RESET\0"))
+    else {
         return false;
     };
     let mut file_offset = 0usize;
-    for entry in bytes[reset * 16..].chunks_exact(16) {
+    for entry in bytes[reset * 16..].as_chunks::<16>().0 {
         if entry[0] == 0 {
             break;
         }

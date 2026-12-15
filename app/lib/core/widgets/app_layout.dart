@@ -528,14 +528,12 @@ class _HeaderNavPill extends StatefulWidget {
   final IconData icon;
   final String label;
   final bool selected;
-  final bool showLabel;
   final VoidCallback onTap;
 
   const _HeaderNavPill({
     required this.icon,
     required this.label,
     required this.selected,
-    this.showLabel = true,
     required this.onTap,
   });
 
@@ -567,8 +565,8 @@ class _HeaderNavPillState extends State<_HeaderNavPill> {
           child: AnimatedContainer(
             duration: Motion.medium,
             curve: Motion.standard,
-            padding: EdgeInsets.symmetric(
-              horizontal: widget.showLabel ? 12 : 9,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 12,
               vertical: 7,
             ),
             decoration: BoxDecoration(
@@ -594,19 +592,17 @@ class _HeaderNavPillState extends State<_HeaderNavPill> {
                 size: 15,
                 color: widget.selected ? AppColors.accent : AppColors.textSecondary,
               ),
-              if (widget.showLabel) ...[
-                const SizedBox(width: 7),
-                Text(
-                  widget.label,
-                  style: AppTypography.title.copyWith(
-                    fontSize: 12.5,
-                    fontWeight:
-                        widget.selected ? FontWeight.w600 : FontWeight.w500,
-                    color:
-                        widget.selected ? AppColors.accent : AppColors.textSecondary,
-                  ),
+              const SizedBox(width: 7),
+              Text(
+                widget.label,
+                style: AppTypography.title.copyWith(
+                  fontSize: 12.5,
+                  fontWeight:
+                      widget.selected ? FontWeight.w600 : FontWeight.w500,
+                  color:
+                      widget.selected ? AppColors.accent : AppColors.textSecondary,
                 ),
-              ],
+              ),
             ],
           ),
         ),

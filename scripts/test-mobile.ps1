@@ -49,6 +49,19 @@ if (-not $emulatorId) {
 }
 
 Set-Location $appDir
+
+# Copia ROMs de teste para a pasta Download do emulador se ainda nao existirem
+if ($emulatorId) {
+    $hasRom = (& $adb -s $emulatorId shell "ls /sdcard/Download/Pokemon_Emerald_PTBR.gba 2>/dev/null" | Out-String).Trim()
+    if (-not $hasRom) {
+        $rom1 = "C:\Users\wande\Downloads\Pokemon_Emulacao\02_Jogos\01_GBA\PK EMR (PT-BR).gba"
+        if (Test-Path $rom1) {
+            Write-Host "[+] Copiando Pokemon Emerald (PT-BR) para /sdcard/Download/ do emulador..." -ForegroundColor Cyan
+            & $adb -s $emulatorId push "$rom1" "/sdcard/Download/Pokemon_Emerald_PTBR.gba" | Out-Null
+        }
+    }
+}
+
 Write-Host "[3/3] Executando Universal Emu no Android (pressione 'r' para Hot Reload, 'q' para sair)..." -ForegroundColor Green
 
 if ($emulatorId) {

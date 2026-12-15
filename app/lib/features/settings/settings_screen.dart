@@ -416,6 +416,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _addAndScanFolder() async {
+    if (!kIsWeb && Platform.isAndroid) {
+      final importedPaths = await NativeBridge.instance.pickRomFolder();
+      if (importedPaths.isEmpty) return;
+      final folder = File(importedPaths.first).parent.path;
+      if (!_romFolders.contains(folder)) {
+        setState(() => _romFolders.add(folder));
+      }
+      final count = await widget.onScanRomFolder?.call(folder) ?? 0;
+      if (mounted) {
+        setState(() => _folderCounts[folder] = count);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text('$count jogo(s) importado(s) da pasta selecionada.'),
+          ),
+        );
+      }
+      await _saveSettings();
+      return;
+    }
+
     final folder = await NativeBridge.instance.pickFolder();
     if (folder == null || folder.isEmpty) return;
 

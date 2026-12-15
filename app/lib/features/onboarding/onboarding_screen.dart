@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/bridge/native_bridge.dart';
 import '../cores/cores_screen.dart';
 import '../../core/profile/player_profile.dart';
 import '../../core/theme/app_theme.dart';

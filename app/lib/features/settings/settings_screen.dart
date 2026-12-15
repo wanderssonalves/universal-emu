@@ -796,23 +796,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              Wrap(
+                spacing: Spacing.sm,
+                runSpacing: Spacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   const Icon(Icons.memory_rounded,
                       size: 18, color: AppColors.accent),
-                  const SizedBox(width: Spacing.sm),
-                  Expanded(
-                    child: Text(
-                      'Arquivos de BIOS',
-                      style: AppTypography.title.copyWith(color: AppColors.text),
-                    ),
+                  Text(
+                    'Arquivos de BIOS',
+                    style: AppTypography.title.copyWith(color: AppColors.text),
                   ),
                   StatusBadge(
                     label: '$validBiosCount/${_biosEntries.length} válidas'
                         '${missingBiosCount > 0 ? ' • $missingBiosCount ausentes' : ''}',
                     variant: biosSummaryVariant,
                   ),
-                  const SizedBox(width: 6),
                   IconButton(
                     tooltip: 'Abrir pasta de BIOS',
                     icon: const Icon(Icons.folder_open_rounded,
@@ -2656,55 +2655,113 @@ class BiosCard extends StatelessWidget {
                     color: AppColors.textMuted,
                   ),
                 ),
+                if (MediaQuery.sizeOf(context).width < 520) ...[
+                  const SizedBox(height: Spacing.sm),
+                  Wrap(
+                    spacing: Spacing.sm,
+                    runSpacing: Spacing.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      StatusBadge(label: label, variant: variant, icon: icon),
+                      if (entry.status == BiosValidationStatus.missing)
+                        FocusableButton(
+                          onPressed: onImport,
+                          backgroundColor: AppColors.success,
+                          borderColor: AppColors.success,
+                          foregroundColor: AppColors.onAccent,
+                          borderRadius: Radii.sm,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Spacing.md,
+                            vertical: 6,
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.download_rounded,
+                                  size: 15, color: AppColors.onAccent),
+                              SizedBox(width: 5),
+                              Text('Importar',
+                                  style: TextStyle(
+                                      fontSize: 12, color: AppColors.onAccent)),
+                            ],
+                          ),
+                        )
+                      else
+                        FocusableButton(
+                          onPressed: onRevalidate,
+                          backgroundColor: AppColors.surface,
+                          borderColor: AppColors.border,
+                          foregroundColor: AppColors.text,
+                          borderRadius: Radii.sm,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Spacing.md,
+                            vertical: 6,
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.refresh_rounded,
+                                  size: 15, color: AppColors.text),
+                              SizedBox(width: 5),
+                              Text('Revalidar', style: TextStyle(fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
-          const SizedBox(width: Spacing.sm),
-          StatusBadge(label: label, variant: variant, icon: icon),
-          const SizedBox(width: Spacing.sm),
-          if (entry.status == BiosValidationStatus.missing)
-            FocusableButton(
-              onPressed: onImport,
-              backgroundColor: AppColors.success,
-              borderColor: AppColors.success,
-              foregroundColor: AppColors.onAccent,
-              borderRadius: Radii.sm,
-              padding: const EdgeInsets.symmetric(
-                horizontal: Spacing.md,
-                vertical: 7,
+          if (MediaQuery.sizeOf(context).width >= 520) ...[
+            const SizedBox(width: Spacing.sm),
+            StatusBadge(label: label, variant: variant, icon: icon),
+            const SizedBox(width: Spacing.sm),
+            if (entry.status == BiosValidationStatus.missing)
+              FocusableButton(
+                onPressed: onImport,
+                backgroundColor: AppColors.success,
+                borderColor: AppColors.success,
+                foregroundColor: AppColors.onAccent,
+                borderRadius: Radii.sm,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Spacing.md,
+                  vertical: 7,
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.download_rounded,
+                        size: 15, color: AppColors.onAccent),
+                    SizedBox(width: 5),
+                    Text('Importar',
+                        style:
+                            TextStyle(fontSize: 12, color: AppColors.onAccent)),
+                  ],
+                ),
+              )
+            else
+              FocusableButton(
+                onPressed: onRevalidate,
+                backgroundColor: AppColors.surface,
+                borderColor: AppColors.border,
+                foregroundColor: AppColors.text,
+                borderRadius: Radii.sm,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Spacing.md,
+                  vertical: 7,
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.refresh_rounded,
+                        size: 15, color: AppColors.text),
+                    SizedBox(width: 5),
+                    Text('Revalidar', style: TextStyle(fontSize: 12)),
+                  ],
+                ),
               ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.download_rounded,
-                      size: 15, color: AppColors.onAccent),
-                  SizedBox(width: 5),
-                  Text('Importar',
-                      style: TextStyle(fontSize: 12, color: AppColors.onAccent)),
-                ],
-              ),
-            )
-          else
-            FocusableButton(
-              onPressed: onRevalidate,
-              backgroundColor: AppColors.surface,
-              borderColor: AppColors.border,
-              foregroundColor: AppColors.text,
-              borderRadius: Radii.sm,
-              padding: const EdgeInsets.symmetric(
-                horizontal: Spacing.md,
-                vertical: 7,
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.refresh_rounded,
-                      size: 15, color: AppColors.text),
-                  SizedBox(width: 5),
-                  Text('Revalidar', style: TextStyle(fontSize: 12)),
-                ],
-              ),
-            ),
+          ],
         ],
       ),
     );

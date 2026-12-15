@@ -26,31 +26,31 @@ class TouchControlLayout {
     if (isPortrait) {
       return const TouchControlLayout(
         scale: 1.0,
-        opacity: 0.72,
+        opacity: 0.82,
         positions: {
-          'l': Offset(0.08, 0.56),
-          'r': Offset(0.92, 0.56),
-          'l2': Offset(0.24, 0.56),
-          'r2': Offset(0.76, 0.56),
-          'dpad': Offset(0.18, 0.74),
-          'stick': Offset(0.32, 0.88),
-          'abxy': Offset(0.82, 0.74),
-          'center': Offset(0.50, 0.94),
+          'l': Offset(0.11, 0.61),
+          'r': Offset(0.89, 0.61),
+          'l2': Offset(0.28, 0.61),
+          'r2': Offset(0.72, 0.61),
+          'dpad': Offset(0.16, 0.74),
+          'stick': Offset(0.22, 0.90),
+          'abxy': Offset(0.79, 0.87),
+          'center': Offset(0.50, 0.79),
         },
       );
     }
     return const TouchControlLayout(
       scale: 1.0,
-      opacity: 0.72,
+      opacity: 0.82,
       positions: {
-        'l': Offset(0.07, 0.14),
-        'r': Offset(0.93, 0.14),
-        'l2': Offset(0.18, 0.14),
-        'r2': Offset(0.82, 0.14),
-        'dpad': Offset(0.12, 0.68),
-        'stick': Offset(0.27, 0.78),
-        'abxy': Offset(0.88, 0.68),
-        'center': Offset(0.50, 0.90),
+        'l': Offset(0.07, 0.12),
+        'r': Offset(0.93, 0.12),
+        'l2': Offset(0.18, 0.12),
+        'r2': Offset(0.82, 0.12),
+        'dpad': Offset(0.09, 0.60),
+        'stick': Offset(0.19, 0.82),
+        'abxy': Offset(0.88, 0.72),
+        'center': Offset(0.52, 0.90),
       },
     );
   }
@@ -106,7 +106,7 @@ class TouchControlLayout {
   }
 
   static String storageKey({required bool isPortrait}) =>
-      isPortrait ? 'touchLayout_portrait' : 'touchLayout_landscape';
+      isPortrait ? 'touchLayout_v2_portrait' : 'touchLayout_v2_landscape';
 
   static Future<TouchControlLayout> load({required bool isPortrait}) async {
     try {
@@ -138,8 +138,9 @@ class TouchControlLayout {
   }
 }
 
-/// Virtual touch controls overlay with analog thumbstick, L2/R2 for 3D consoles,
-/// haptic feedback, and an interactive per-orientation layout editor.
+/// Custom-drawn vector virtual gamepad overlay (zero emojis) with unified
+/// cross D-Pad, contoured L/R shoulders, Circle Pad analog stick, circular
+/// X/Y/A/B + SELECT/START buttons, haptic feedback, and layout editor.
 class MobileTouchControls extends StatefulWidget {
   final ConsoleBrand brand;
   final String coreId;
@@ -158,7 +159,7 @@ class MobileTouchControls extends StatefulWidget {
     required this.onButton,
   });
 
-  /// Returns true for 3D consoles that benefit from a left analog stick and L2/R2.
+  /// Returns true for 3D consoles that benefit from extra L2/R2 shoulder triggers.
   static bool is3DConsole(String coreId, String system) {
     final c = coreId.toLowerCase();
     final s = system.toLowerCase();
@@ -200,6 +201,10 @@ class MobileTouchControls extends StatefulWidget {
 }
 
 class _MobileTouchControlsState extends State<MobileTouchControls> {
+  static const Color _btnBase = Color(0xFF84878E);
+  static const Color _btnPressed = Color(0xFFB4B8C0);
+  static const Color _glyphDark = Color(0xFF141519);
+
   bool? _loadedPortrait;
   TouchControlLayout _layout = TouchControlLayout.defaultFor(isPortrait: true);
 
@@ -214,18 +219,14 @@ class _MobileTouchControlsState extends State<MobileTouchControls> {
     }
   }
 
-  void _updateControlPosition(
-    String id,
-    Offset delta,
-    Size areaSize,
-  ) {
-    if (areaSize.width <= 0 || areaSize.height <= 0) return;
-    final current = _layout.positions[id] ?? const Offset(0.5, 0.5);
+  void _updatePos(String key, Offset delta, Size area) {
+    if (area.width <= 0 || area.height <= 0) return;
+    final cur = _layout.positions[key] ?? const Offset(0.5, 0.5);
     final next = Offset(
-      (current.dx + delta.dx / areaSize.width).clamp(0.04, 0.96),
-      (current.dy + delta.dy / areaSize.height).clamp(0.04, 0.96),
+      (cur.dx + delta.dx / area.width).clamp(0.04, 0.96),
+      (cur.dy + delta.dy / area.height).clamp(0.04, 0.96),
     );
-    final updated = Map<String, Offset>.from(_layout.positions)..[id] = next;
+    final updated = Map<String, Offset>.from(_layout.positions)..[key] = next;
     setState(() => _layout = _layout.copyWith(positions: updated));
   }
 
@@ -235,16 +236,7 @@ class _MobileTouchControlsState extends State<MobileTouchControls> {
   }
 
   void _resetLayout(bool isPortrait) {
-    setState(() {
-      _layout = TouchControlLayout.defaultFor(isPortrait: isPortrait);
-    });
-  }
-
-  void _pressButton(int bit, bool pressed) {
-    if (pressed) {
-      HapticFeedback.lightImpact();
-    }
-    widget.onButton(bit, pressed);
+    setState(() => _layout = TouchControlLayout.defaultFor(isPortrait: isPortrait));
   }
 
   @override
@@ -252,47 +244,43 @@ class _MobileTouchControlsState extends State<MobileTouchControls> {
     return SafeArea(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final size = constraints.biggest;
-          final isPortrait = size.height >= size.width;
-          if (_loadedPortrait != isPortrait) {
-            _layout = TouchControlLayout.defaultFor(isPortrait: isPortrait);
-            _ensureLayoutLoaded(isPortrait);
-          }
+          final area = Size(constraints.maxWidth, constraints.maxHeight);
+          final isPortrait = area.height > area.width;
+          _ensureLayoutLoaded(isPortrait);
 
-          final scale = _layout.scale;
-          final padSize = (isPortrait ? 118.0 : 128.0) * scale;
-          final btnSize = (isPortrait ? 38.0 : 42.0) * scale;
-          final stickSize = (isPortrait ? 92.0 : 100.0) * scale;
+          final s = _layout.scale;
+          final op = widget.isEditing ? 0.92 : _layout.opacity;
 
-          Widget placeControl({
-            required String id,
-            required Size childSize,
+          final dpadSize = (isPortrait ? 124.0 : 118.0) * s;
+          final stickSize = (isPortrait ? 114.0 : 112.0) * s;
+          final abxySize = (isPortrait ? 136.0 : 132.0) * s;
+          final shoulderW = (isPortrait ? 78.0 : 76.0) * s;
+          final shoulderH = (isPortrait ? 38.0 : 36.0) * s;
+          final sysSize = (isPortrait ? 40.0 : 38.0) * s;
+
+          Widget place({
+            required String keyName,
+            required double width,
+            required double height,
             required Widget child,
           }) {
-            final pos = _layout.positions[id] ?? const Offset(0.5, 0.5);
-            final left = (pos.dx * size.width - childSize.width / 2)
-                .clamp(4.0, math.max(4.0, size.width - childSize.width - 4.0))
+            final frac = _layout.positions[keyName] ?? const Offset(0.5, 0.5);
+            final left = (frac.dx * area.width - width / 2)
+                .clamp(0.0, math.max(0.0, area.width - width))
                 .toDouble();
-            final top = (pos.dy * size.height - childSize.height / 2)
-                .clamp(4.0, math.max(4.0, size.height - childSize.height - 4.0))
+            final top = (frac.dy * area.height - height / 2)
+                .clamp(0.0, math.max(0.0, area.height - height))
                 .toDouble();
 
-            Widget content = Opacity(
-              opacity: widget.isEditing
-                  ? math.max(0.85, _layout.opacity)
-                  : _layout.opacity,
-              child: child,
-            );
-
+            Widget content = Opacity(opacity: op, child: child);
             if (widget.isEditing) {
               content = GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onPanUpdate: (d) => _updateControlPosition(id, d.delta, size),
+                onPanUpdate: (d) => _updatePos(keyName, d.delta, area),
                 child: Container(
                   decoration: BoxDecoration(
                     borderRadius: Radii.mdAll,
                     border: Border.all(
-                      color: AppColors.accent,
+                      color: AppColors.accent.withValues(alpha: 0.9),
                       width: 1.5,
                     ),
                     color: AppColors.accent.withValues(alpha: 0.12),
@@ -305,129 +293,124 @@ class _MobileTouchControlsState extends State<MobileTouchControls> {
             return Positioned(
               left: left,
               top: top,
+              width: width,
+              height: height,
               child: content,
             );
           }
 
-          final dpad = SizedBox(
-            width: padSize,
-            height: padSize,
-            child: Stack(
-              children: [
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: _touchButton('▲', btnSize, JoypadBits.up),
-                ),
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: _touchButton('▼', btnSize, JoypadBits.down),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _touchButton('◀', btnSize, JoypadBits.left),
-                ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: _touchButton('▶', btnSize, JoypadBits.right),
-                ),
-              ],
-            ),
-          );
-
-          final abxy = SizedBox(
-            width: padSize,
-            height: padSize,
-            child: Stack(
-              children: [
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: _touchButton('X', btnSize, JoypadBits.x),
-                ),
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: _touchButton('B', btnSize, JoypadBits.b),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _touchButton('Y', btnSize, JoypadBits.y),
-                ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: _touchButton('A', btnSize, JoypadBits.a),
-                ),
-              ],
-            ),
-          );
-
-          final pillW = 54.0 * scale;
-          final pillH = 28.0 * scale;
-          final centerW = 164.0 * scale;
-          final centerH = 32.0 * scale;
-
-          final centerPills = Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _pillButton('SEL', JoypadBits.select, scale: scale),
-              SizedBox(width: 8 * scale),
-              _pillButton('START', JoypadBits.start, scale: scale),
-            ],
-          );
-
           return Stack(
             children: [
-              placeControl(
-                id: 'l',
-                childSize: Size(pillW, pillH),
-                child: _pillButton('L', JoypadBits.l, scale: scale),
+              // Contoured L / R shoulders
+              place(
+                keyName: 'l',
+                width: shoulderW,
+                height: shoulderH,
+                child: _ShoulderButton(
+                  label: 'L',
+                  isLeft: true,
+                  bit: JoypadBits.l,
+                  onButton: widget.onButton,
+                ),
               ),
-              placeControl(
-                id: 'r',
-                childSize: Size(pillW, pillH),
-                child: _pillButton('R', JoypadBits.r, scale: scale),
+              place(
+                keyName: 'r',
+                width: shoulderW,
+                height: shoulderH,
+                child: _ShoulderButton(
+                  label: 'R',
+                  isLeft: false,
+                  bit: JoypadBits.r,
+                  onButton: widget.onButton,
+                ),
               ),
               if (_is3D) ...[
-                placeControl(
-                  id: 'l2',
-                  childSize: Size(pillW, pillH),
-                  child: _pillButton('L2', JoypadBits.l2, scale: scale),
-                ),
-                placeControl(
-                  id: 'r2',
-                  childSize: Size(pillW, pillH),
-                  child: _pillButton('R2', JoypadBits.r2, scale: scale),
-                ),
-              ],
-              placeControl(
-                id: 'dpad',
-                childSize: Size(padSize, padSize),
-                child: dpad,
-              ),
-              if (_is3D)
-                placeControl(
-                  id: 'stick',
-                  childSize: Size(stickSize, stickSize),
-                  child: _VirtualThumbstick(
-                    size: stickSize,
-                    accentColor: widget.brand.primary,
-                    onDirectionChanged: (up, down, left, right) {
-                      widget.onButton(JoypadBits.up, up);
-                      widget.onButton(JoypadBits.down, down);
-                      widget.onButton(JoypadBits.left, left);
-                      widget.onButton(JoypadBits.right, right);
-                    },
+                place(
+                  keyName: 'l2',
+                  width: shoulderW * 0.85,
+                  height: shoulderH * 0.88,
+                  child: _ShoulderButton(
+                    label: 'L2',
+                    isLeft: true,
+                    bit: JoypadBits.l2,
+                    onButton: widget.onButton,
                   ),
                 ),
-              placeControl(
-                id: 'abxy',
-                childSize: Size(padSize, padSize),
-                child: abxy,
+                place(
+                  keyName: 'r2',
+                  width: shoulderW * 0.85,
+                  height: shoulderH * 0.88,
+                  child: _ShoulderButton(
+                    label: 'R2',
+                    isLeft: false,
+                    bit: JoypadBits.r2,
+                    onButton: widget.onButton,
+                  ),
+                ),
+              ],
+              // Unified cross D-Pad (8-way + diagonal slide)
+              place(
+                keyName: 'dpad',
+                width: dpadSize,
+                height: dpadSize,
+                child: _CrossDpad(
+                  size: dpadSize,
+                  onButton: widget.onButton,
+                ),
               ),
-              placeControl(
-                id: 'center',
-                childSize: Size(centerW, centerH),
-                child: centerPills,
+              // Recessed Circle Pad analog stick
+              place(
+                keyName: 'stick',
+                width: stickSize,
+                height: stickSize,
+                child: _CirclePadStick(
+                  size: stickSize,
+                  onButton: widget.onButton,
+                ),
               ),
+              // Matte circular X/Y/A/B diamond
+              place(
+                keyName: 'abxy',
+                width: abxySize,
+                height: abxySize,
+                child: _AbxyDiamond(
+                  size: abxySize,
+                  baseColor: _btnBase,
+                  pressedColor: _btnPressed,
+                  glyphColor: _glyphDark,
+                  onButton: widget.onButton,
+                ),
+              ),
+              // Compact circular SELECT / START
+              place(
+                keyName: 'center',
+                width: sysSize * 2 + 16 * s,
+                height: sysSize,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    _SystemCircleButton(
+                      label: 'SELECT',
+                      size: sysSize,
+                      bit: JoypadBits.select,
+                      baseColor: _btnBase,
+                      pressedColor: _btnPressed,
+                      glyphColor: _glyphDark,
+                      onButton: widget.onButton,
+                    ),
+                    _SystemCircleButton(
+                      label: 'START',
+                      size: sysSize,
+                      bit: JoypadBits.start,
+                      baseColor: _btnBase,
+                      pressedColor: _btnPressed,
+                      glyphColor: _glyphDark,
+                      onButton: widget.onButton,
+                    ),
+                  ],
+                ),
+              ),
+              // Interactive layout editor bar
               if (widget.isEditing)
                 Positioned(
                   top: 8,
@@ -435,101 +418,85 @@ class _MobileTouchControlsState extends State<MobileTouchControls> {
                   right: 12,
                   child: Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 420),
-                      child: Material(
-                        color: AppColors.surface.withValues(alpha: 0.95),
-                        borderRadius: Radii.mdAll,
-                        elevation: 8,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            borderRadius: Radii.mdAll,
-                            border: Border.all(color: AppColors.accent),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(
-                                    Icons.open_with,
-                                    size: 16,
-                                    color: AppColors.accent,
+                      constraints: const BoxConstraints(maxWidth: 460),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: AppTheme.cardDecoration(radius: Radii.md),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.tune_rounded,
+                                  size: 16,
+                                  color: AppColors.accent,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Editar Controles (${isPortrait ? "Retrato" : "Paisagem"})',
+                                    style: AppTypography.title
+                                        .copyWith(fontSize: 13),
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      'Editar Layout (${isPortrait ? 'Retrato' : 'Paisagem'})',
-                                      style: AppTypography.label.copyWith(
-                                        color: AppColors.text,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                ),
+                                TextButton(
+                                  onPressed: () => _resetLayout(isPortrait),
+                                  child: const Text('Resetar'),
+                                ),
+                                const SizedBox(width: 4),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: AppColors.accent,
+                                    foregroundColor: AppColors.onAccent,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
                                     ),
                                   ),
-                                  TextButton(
-                                    onPressed: () => _resetLayout(isPortrait),
-                                    child: const Text('Resetar'),
-                                  ),
-                                  FilledButton(
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: AppColors.accent,
-                                      foregroundColor: AppColors.onAccent,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 4,
-                                      ),
-                                      minimumSize: const Size(0, 30),
-                                    ),
-                                    onPressed: () => _saveAndExit(isPortrait),
-                                    child: const Text('Salvar'),
-                                  ),
-                                ],
-                              ),
-                              Row(
-                                children: [
-                                  Text(
-                                    'Tam',
-                                    style: AppTypography.caption.copyWith(
-                                      color: AppColors.textMuted,
+                                  onPressed: () => _saveAndExit(isPortrait),
+                                  child: const Text('Salvar'),
+                                ),
+                              ],
+                            ),
+                            Row(
+                              children: [
+                                Text('Tamanho',
+                                    style: AppTypography.caption
+                                        .copyWith(fontSize: 11)),
+                                Expanded(
+                                  child: Slider(
+                                    value: _layout.scale,
+                                    min: 0.70,
+                                    max: 1.35,
+                                    activeColor: AppColors.accent,
+                                    onChanged: (v) => setState(
+                                      () => _layout = _layout.copyWith(scale: v),
                                     ),
                                   ),
-                                  Expanded(
-                                    child: Slider(
-                                      value: _layout.scale,
-                                      min: 0.65,
-                                      max: 1.45,
-                                      activeColor: AppColors.accent,
-                                      onChanged: (v) => setState(
-                                        () => _layout =
-                                            _layout.copyWith(scale: v),
-                                      ),
+                                ),
+                                Text('Opacidade',
+                                    style: AppTypography.caption
+                                        .copyWith(fontSize: 11)),
+                                Expanded(
+                                  child: Slider(
+                                    value: _layout.opacity,
+                                    min: 0.30,
+                                    max: 1.0,
+                                    activeColor: AppColors.accent,
+                                    onChanged: (v) => setState(
+                                      () => _layout =
+                                          _layout.copyWith(opacity: v),
                                     ),
                                   ),
-                                  Text(
-                                    'Opac',
-                                    style: AppTypography.caption.copyWith(
-                                      color: AppColors.textMuted,
-                                    ),
-                                  ),
-                                  Expanded(
-                                    child: Slider(
-                                      value: _layout.opacity,
-                                      min: 0.25,
-                                      max: 1.0,
-                                      activeColor: AppColors.accent,
-                                      onChanged: (v) => setState(
-                                        () => _layout =
-                                            _layout.copyWith(opacity: v),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -541,148 +508,690 @@ class _MobileTouchControlsState extends State<MobileTouchControls> {
       ),
     );
   }
-
-  Widget _pillButton(String label, int bit, {required double scale}) {
-    return GestureDetector(
-      onTapDown: (_) => _pressButton(bit, true),
-      onTapUp: (_) => _pressButton(bit, false),
-      onTapCancel: () => _pressButton(bit, false),
-      child: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: 12 * scale,
-          vertical: 5 * scale,
-        ),
-        decoration: BoxDecoration(
-          color: AppColors.scrim,
-          borderRadius: Radii.lgAll,
-          border: Border.all(
-            color: widget.brand.primary.withValues(alpha: 0.65),
-          ),
-        ),
-        child: Text(
-          label,
-          style: AppTypography.mono.copyWith(
-            fontSize: (11 * scale).clamp(9.0, 15.0),
-            color: AppColors.text,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _touchButton(String label, double size, int bit) {
-    return GestureDetector(
-      onTapDown: (_) => _pressButton(bit, true),
-      onTapUp: (_) => _pressButton(bit, false),
-      onTapCancel: () => _pressButton(bit, false),
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          color: AppColors.scrim,
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: widget.brand.primary.withValues(alpha: 0.65),
-          ),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: AppTypography.title.copyWith(
-            fontSize: (size * 0.32).clamp(10.0, 18.0),
-            color: AppColors.text,
-          ),
-        ),
-      ),
-    );
-  }
 }
 
-class _VirtualThumbstick extends StatefulWidget {
+/// Unified Nintendo/Citra-style rounded cross D-Pad with 4 engraved notch marks
+/// and smooth 8-direction (including diagonal) thumb sliding.
+class _CrossDpad extends StatefulWidget {
   final double size;
-  final Color accentColor;
-  final void Function(bool up, bool down, bool left, bool right)
-      onDirectionChanged;
+  final void Function(int bit, bool pressed) onButton;
 
-  const _VirtualThumbstick({
-    required this.size,
-    required this.accentColor,
-    required this.onDirectionChanged,
-  });
+  const _CrossDpad({required this.size, required this.onButton});
 
   @override
-  State<_VirtualThumbstick> createState() => _VirtualThumbstickState();
+  State<_CrossDpad> createState() => _CrossDpadState();
 }
 
-class _VirtualThumbstickState extends State<_VirtualThumbstick> {
-  Offset _knobOffset = Offset.zero;
-  bool _engaged = false;
+class _CrossDpadState extends State<_CrossDpad> {
+  bool _up = false;
+  bool _down = false;
+  bool _left = false;
+  bool _right = false;
 
-  void _updateFromLocal(Offset localPosition) {
-    final radius = widget.size / 2;
-    final maxTravel = radius * 0.58;
-    final raw = localPosition - Offset(radius, radius);
-    final dist = raw.distance;
-    final clamped =
-        dist > maxTravel && dist > 0 ? raw * (maxTravel / dist) : raw;
+  void _applyVector(Offset localPos) {
+    final c = widget.size / 2;
+    final dx = localPos.dx - c;
+    final dy = localPos.dy - c;
+    final dist = math.sqrt(dx * dx + dy * dy);
+    final deadzone = widget.size * 0.11;
 
-    final nx = maxTravel > 0 ? clamped.dx / maxTravel : 0.0;
-    final ny = maxTravel > 0 ? clamped.dy / maxTravel : 0.0;
-    const deadzone = 0.24;
+    bool up = false;
+    bool down = false;
+    bool left = false;
+    bool right = false;
 
-    final up = ny < -deadzone;
-    final down = ny > deadzone;
-    final left = nx < -deadzone;
-    final right = nx > deadzone;
-    final nowEngaged = up || down || left || right;
-
-    if (nowEngaged && !_engaged) {
-      HapticFeedback.lightImpact();
+    if (dist > deadzone) {
+      final angle = math.atan2(dy, dx); // -pi..pi
+      // 8-way sector mapping (allows crisp cardinal + diagonal inputs)
+      const pi = math.pi;
+      right = angle > -pi * 3 / 8 && angle < pi * 3 / 8;
+      left = angle > pi * 5 / 8 || angle < -pi * 5 / 8;
+      down = angle > pi / 8 && angle < pi * 7 / 8;
+      up = angle < -pi / 8 && angle > -pi * 7 / 8;
     }
-    _engaged = nowEngaged;
 
-    setState(() => _knobOffset = clamped);
-    widget.onDirectionChanged(up, down, left, right);
+    if (up != _up || down != _down || left != _left || right != _right) {
+      if ((up && !_up) ||
+          (down && !_down) ||
+          (left && !_left) ||
+          (right && !_right)) {
+        HapticFeedback.lightImpact();
+      }
+      widget.onButton(JoypadBits.up, up);
+      widget.onButton(JoypadBits.down, down);
+      widget.onButton(JoypadBits.left, left);
+      widget.onButton(JoypadBits.right, right);
+      setState(() {
+        _up = up;
+        _down = down;
+        _left = left;
+        _right = right;
+      });
+    }
   }
 
-  void _reset() {
-    _engaged = false;
-    setState(() => _knobOffset = Offset.zero);
-    widget.onDirectionChanged(false, false, false, false);
+  void _releaseAll() {
+    if (_up || _down || _left || _right) {
+      widget.onButton(JoypadBits.up, false);
+      widget.onButton(JoypadBits.down, false);
+      widget.onButton(JoypadBits.left, false);
+      widget.onButton(JoypadBits.right, false);
+      setState(() {
+        _up = false;
+        _down = false;
+        _left = false;
+        _right = false;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_up) widget.onButton(JoypadBits.up, false);
+    if (_down) widget.onButton(JoypadBits.down, false);
+    if (_left) widget.onButton(JoypadBits.left, false);
+    if (_right) widget.onButton(JoypadBits.right, false);
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final knobSize = widget.size * 0.42;
-    return GestureDetector(
-      onPanStart: (d) => _updateFromLocal(d.localPosition),
-      onPanUpdate: (d) => _updateFromLocal(d.localPosition),
-      onPanEnd: (_) => _reset(),
-      onPanCancel: _reset,
-      child: Container(
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (e) => _applyVector(e.localPosition),
+      onPointerMove: (e) => _applyVector(e.localPosition),
+      onPointerUp: (_) => _releaseAll(),
+      onPointerCancel: (_) => _releaseAll(),
+      child: CustomPaint(
+        size: Size.square(widget.size),
+        painter: _CrossDpadPainter(
+          up: _up,
+          down: _down,
+          left: _left,
+          right: _right,
+        ),
+      ),
+    );
+  }
+}
+
+class _CrossDpadPainter extends CustomPainter {
+  final bool up;
+  final bool down;
+  final bool left;
+  final bool right;
+
+  const _CrossDpadPainter({
+    required this.up,
+    required this.down,
+    required this.left,
+    required this.right,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final arm = w * 0.34;
+    final offset = (w - arm) / 2;
+    final r = Radius.circular(w * 0.065);
+
+    final anyPressed = up || down || left || right;
+    final basePaint = Paint()
+      ..color = anyPressed ? const Color(0xFF9699A1) : const Color(0xFF84878E)
+      ..style = PaintingStyle.fill;
+
+    // Unified rounded cross via Path union
+    final vert = Path()
+      ..addRRect(RRect.fromRectAndRadius(Rect.fromLTWH(offset, 0, arm, h), r));
+    final horiz = Path()
+      ..addRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, offset, w, arm), r));
+    final crossPath = Path.combine(PathOperation.union, vert, horiz);
+    canvas.drawPath(crossPath, basePaint);
+
+    // Subtle highlight on pressed direction arm
+    final hiPaint = Paint()..color = const Color(0x40FFFFFF);
+    if (up) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(offset, 0, arm, offset), r),
+        hiPaint,
+      );
+    }
+    if (down) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(offset, h - offset, arm, offset), r),
+        hiPaint,
+      );
+    }
+    if (left) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(0, offset, offset, arm), r),
+        hiPaint,
+      );
+    }
+    if (right) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(w - offset, offset, offset, arm), r),
+        hiPaint,
+      );
+    }
+
+    // 4 clean engraved dark directional notch bars (zero emojis)
+    final notchPaint = Paint()
+      ..color = const Color(0xFF141519)
+      ..strokeWidth = (w * 0.036).clamp(2.4, 4.8)
+      ..strokeCap = StrokeCap.round;
+
+    final cx = w / 2;
+    final cy = h / 2;
+    final notchLen = w * 0.11;
+    final notchInset = w * 0.095;
+
+    // Top vertical notch
+    canvas.drawLine(
+      Offset(cx, notchInset),
+      Offset(cx, notchInset + notchLen),
+      notchPaint,
+    );
+    // Bottom vertical notch
+    canvas.drawLine(
+      Offset(cx, h - notchInset - notchLen),
+      Offset(cx, h - notchInset),
+      notchPaint,
+    );
+    // Left horizontal notch
+    canvas.drawLine(
+      Offset(notchInset, cy),
+      Offset(notchInset + notchLen, cy),
+      notchPaint,
+    );
+    // Right horizontal notch
+    canvas.drawLine(
+      Offset(w - notchInset - notchLen, cy),
+      Offset(w - notchInset, cy),
+      notchPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CrossDpadPainter old) =>
+      old.up != up || old.down != down || old.left != left || old.right != right;
+}
+
+/// Contoured curved shoulder button (L / R / L2 / R2) matching handheld triggers.
+class _ShoulderButton extends StatefulWidget {
+  final String label;
+  final bool isLeft;
+  final int bit;
+  final void Function(int bit, bool pressed) onButton;
+
+  const _ShoulderButton({
+    required this.label,
+    required this.isLeft,
+    required this.bit,
+    required this.onButton,
+  });
+
+  @override
+  State<_ShoulderButton> createState() => _ShoulderButtonState();
+}
+
+class _ShoulderButtonState extends State<_ShoulderButton> {
+  bool _pressed = false;
+
+  void _set(bool v) {
+    if (_pressed == v) return;
+    if (v) HapticFeedback.lightImpact();
+    setState(() => _pressed = v);
+    widget.onButton(widget.bit, v);
+  }
+
+  @override
+  void dispose() {
+    if (_pressed) widget.onButton(widget.bit, false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (_) => _set(true),
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
+      child: CustomPaint(
+        painter: _ShoulderPainter(isLeft: widget.isLeft, pressed: _pressed),
+        child: Center(
+          child: Text(
+            widget.label,
+            style: const TextStyle(
+              color: Color(0xFF141519),
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.4,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ShoulderPainter extends CustomPainter {
+  final bool isLeft;
+  final bool pressed;
+
+  const _ShoulderPainter({required this.isLeft, required this.pressed});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outer = Radius.circular(size.height * 0.72);
+    final inner = Radius.circular(size.height * 0.22);
+    final rrect = isLeft
+        ? RRect.fromRectAndCorners(
+            Offset.zero & size,
+            topLeft: outer,
+            topRight: inner,
+            bottomLeft: inner,
+            bottomRight: inner,
+          )
+        : RRect.fromRectAndCorners(
+            Offset.zero & size,
+            topLeft: inner,
+            topRight: outer,
+            bottomLeft: inner,
+            bottomRight: inner,
+          );
+
+    final paint = Paint()
+      ..color = pressed ? const Color(0xFFB4B8C0) : const Color(0xFF84878E)
+      ..style = PaintingStyle.fill;
+    canvas.drawRRect(rrect, paint);
+  }
+
+  @override
+  bool shouldRepaint(_ShoulderPainter old) =>
+      old.isLeft != isLeft || old.pressed != pressed;
+}
+
+/// Recessed multi-ring Circle Pad analog stick (3DS / handheld style).
+class _CirclePadStick extends StatefulWidget {
+  final double size;
+  final void Function(int bit, bool pressed) onButton;
+
+  const _CirclePadStick({
+    required this.size,
+    required this.onButton,
+  });
+
+  @override
+  State<_CirclePadStick> createState() => _CirclePadStickState();
+}
+
+class _CirclePadStickState extends State<_CirclePadStick> {
+  Offset _knob = Offset.zero;
+  bool _up = false;
+  bool _down = false;
+  bool _left = false;
+  bool _right = false;
+
+  void _update(Offset localPos) {
+    final center = Offset(widget.size / 2, widget.size / 2);
+    final maxR = widget.size * 0.28;
+    var delta = localPos - center;
+    final dist = delta.distance;
+    if (dist > maxR && dist > 0) {
+      delta = Offset(delta.dx / dist * maxR, delta.dy / dist * maxR);
+    }
+    setState(() => _knob = delta);
+
+    final nx = delta.dx / maxR;
+    final ny = delta.dy / maxR;
+    const dead = 0.28;
+    final nextLeft = nx < -dead;
+    final nextRight = nx > dead;
+    final nextUp = ny < -dead;
+    final nextDown = ny > dead;
+
+    if (nextLeft != _left) {
+      if (nextLeft) HapticFeedback.lightImpact();
+      _left = nextLeft;
+      widget.onButton(JoypadBits.left, _left);
+    }
+    if (nextRight != _right) {
+      if (nextRight) HapticFeedback.lightImpact();
+      _right = nextRight;
+      widget.onButton(JoypadBits.right, _right);
+    }
+    if (nextUp != _up) {
+      if (nextUp) HapticFeedback.lightImpact();
+      _up = nextUp;
+      widget.onButton(JoypadBits.up, _up);
+    }
+    if (nextDown != _down) {
+      if (nextDown) HapticFeedback.lightImpact();
+      _down = nextDown;
+      widget.onButton(JoypadBits.down, _down);
+    }
+  }
+
+  void _release() {
+    setState(() => _knob = Offset.zero);
+    if (_left) {
+      _left = false;
+      widget.onButton(JoypadBits.left, false);
+    }
+    if (_right) {
+      _right = false;
+      widget.onButton(JoypadBits.right, false);
+    }
+    if (_up) {
+      _up = false;
+      widget.onButton(JoypadBits.up, false);
+    }
+    if (_down) {
+      _down = false;
+      widget.onButton(JoypadBits.down, false);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_left) widget.onButton(JoypadBits.left, false);
+    if (_right) widget.onButton(JoypadBits.right, false);
+    if (_up) widget.onButton(JoypadBits.up, false);
+    if (_down) widget.onButton(JoypadBits.down, false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final capSize = widget.size * 0.56;
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (e) {
+        HapticFeedback.lightImpact();
+        _update(e.localPosition);
+      },
+      onPointerMove: (e) => _update(e.localPosition),
+      onPointerUp: (_) => _release(),
+      onPointerCancel: (_) => _release(),
+      child: SizedBox.square(
+        dimension: widget.size,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            // Recessed concave outer housing
+            Container(
+              width: widget.size,
+              height: widget.size,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: const RadialGradient(
+                  colors: [
+                    Color(0xFF0E0F12),
+                    Color(0xFF1F2026),
+                    Color(0xFF474952),
+                    Color(0xFF23252C),
+                  ],
+                  stops: [0.42, 0.72, 0.90, 1.0],
+                ),
+                border: Border.all(
+                  color: const Color(0xFF565963),
+                  width: 1.5,
+                ),
+              ),
+            ),
+            // Movable smooth thumb cap
+            Transform.translate(
+              offset: _knob,
+              child: Container(
+                width: capSize,
+                height: capSize,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xFF9A9DA5),
+                      Color(0xFF6B6E76),
+                    ],
+                  ),
+                  border: Border.all(
+                    color: const Color(0xFF4A4D55),
+                    width: 2.0,
+                  ),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x88000000),
+                      blurRadius: 6,
+                      offset: Offset(0, 3),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Clean matte-gray circular X/Y/A/B diamond cluster.
+class _AbxyDiamond extends StatelessWidget {
+  final double size;
+  final Color baseColor;
+  final Color pressedColor;
+  final Color glyphColor;
+  final void Function(int bit, bool pressed) onButton;
+
+  const _AbxyDiamond({
+    required this.size,
+    required this.baseColor,
+    required this.pressedColor,
+    required this.glyphColor,
+    required this.onButton,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final btn = size * 0.36;
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        children: [
+          Align(
+            alignment: Alignment.topCenter,
+            child: _FaceCircleButton(
+              label: 'X',
+              size: btn,
+              bit: JoypadBits.x,
+              baseColor: baseColor,
+              pressedColor: pressedColor,
+              glyphColor: glyphColor,
+              onButton: onButton,
+            ),
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: _FaceCircleButton(
+              label: 'B',
+              size: btn,
+              bit: JoypadBits.b,
+              baseColor: baseColor,
+              pressedColor: pressedColor,
+              glyphColor: glyphColor,
+              onButton: onButton,
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _FaceCircleButton(
+              label: 'Y',
+              size: btn,
+              bit: JoypadBits.y,
+              baseColor: baseColor,
+              pressedColor: pressedColor,
+              glyphColor: glyphColor,
+              onButton: onButton,
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: _FaceCircleButton(
+              label: 'A',
+              size: btn,
+              bit: JoypadBits.a,
+              baseColor: baseColor,
+              pressedColor: pressedColor,
+              glyphColor: glyphColor,
+              onButton: onButton,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FaceCircleButton extends StatefulWidget {
+  final String label;
+  final double size;
+  final int bit;
+  final Color baseColor;
+  final Color pressedColor;
+  final Color glyphColor;
+  final void Function(int bit, bool pressed) onButton;
+
+  const _FaceCircleButton({
+    required this.label,
+    required this.size,
+    required this.bit,
+    required this.baseColor,
+    required this.pressedColor,
+    required this.glyphColor,
+    required this.onButton,
+  });
+
+  @override
+  State<_FaceCircleButton> createState() => _FaceCircleButtonState();
+}
+
+class _FaceCircleButtonState extends State<_FaceCircleButton> {
+  bool _pressed = false;
+
+  void _set(bool v) {
+    if (_pressed == v) return;
+    if (v) HapticFeedback.lightImpact();
+    setState(() => _pressed = v);
+    widget.onButton(widget.bit, v);
+  }
+
+  @override
+  void dispose() {
+    if (_pressed) widget.onButton(widget.bit, false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (_) => _set(true),
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 55),
         width: widget.size,
         height: widget.size,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: AppColors.scrim.withValues(alpha: 0.72),
-          border: Border.all(
-            color: widget.accentColor.withValues(alpha: 0.6),
-            width: 1.5,
+          color: _pressed ? widget.pressedColor : widget.baseColor,
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          widget.label,
+          style: TextStyle(
+            color: widget.glyphColor,
+            fontSize: (widget.size * 0.44).clamp(15.0, 24.0),
+            fontWeight: FontWeight.w600,
           ),
         ),
-        child: Center(
-          child: Transform.translate(
-            offset: _knobOffset,
-            child: Container(
-              width: knobSize,
-              height: knobSize,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: widget.accentColor.withValues(alpha: 0.85),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.75),
-                  width: 1.5,
-                ),
+      ),
+    );
+  }
+}
+
+class _SystemCircleButton extends StatefulWidget {
+  final String label;
+  final double size;
+  final int bit;
+  final Color baseColor;
+  final Color pressedColor;
+  final Color glyphColor;
+  final void Function(int bit, bool pressed) onButton;
+
+  const _SystemCircleButton({
+    required this.label,
+    required this.size,
+    required this.bit,
+    required this.baseColor,
+    required this.pressedColor,
+    required this.glyphColor,
+    required this.onButton,
+  });
+
+  @override
+  State<_SystemCircleButton> createState() => _SystemCircleButtonState();
+}
+
+class _SystemCircleButtonState extends State<_SystemCircleButton> {
+  bool _pressed = false;
+
+  void _set(bool v) {
+    if (_pressed == v) return;
+    if (v) HapticFeedback.lightImpact();
+    setState(() => _pressed = v);
+    widget.onButton(widget.bit, v);
+  }
+
+  @override
+  void dispose() {
+    if (_pressed) widget.onButton(widget.bit, false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (_) => _set(true),
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 55),
+        width: widget.size,
+        height: widget.size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: _pressed ? widget.pressedColor : widget.baseColor,
+        ),
+        alignment: Alignment.center,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              widget.label,
+              style: TextStyle(
+                color: widget.glyphColor,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.2,
               ),
             ),
           ),

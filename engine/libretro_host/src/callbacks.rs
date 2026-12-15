@@ -426,11 +426,7 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                             mmap.descriptors,
                             mmap.num_descriptors as usize,
                         );
-                        ACTIVE_CTX.with(|cell| {
-                            if let Some(ctx) = cell.borrow_mut().as_mut() {
-                                ctx.memory_map = slice.to_vec();
-                            }
-                        });
+                        ctx.memory_map = slice.to_vec();
                     }
                 }
                 true

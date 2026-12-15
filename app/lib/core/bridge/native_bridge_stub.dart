@@ -124,6 +124,8 @@ class NativeBridge {
 
   Future<List<String>> pickRomFiles({Set<String>? allowedExtensions}) async =>
       const <String>[];
+  Future<List<String>> pickRomFolder({Set<String>? allowedExtensions}) async =>
+      const <String>[];
   Future<String?> pickFolder() async => null;
   Future<String?> pickSingleFile({String title = 'Selecionar arquivo'}) async => null;
   Future<List<String>> scanFolderForRoms(String folderPath, Set<String> extensions) async =>

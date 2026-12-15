@@ -12,6 +12,7 @@ import '../../core/profile/player_profile.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
 import '../../core/theme/tokens.dart';
+import 'mobile_touch_controls.dart';
 
 /// Bitmasks oficiais do libretro Joypad (`RETRO_DEVICE_ID_JOYPAD_*`).
 class JoypadBits {
@@ -27,6 +28,8 @@ class JoypadBits {
   static const int x = 1 << 9;
   static const int l = 1 << 10;
   static const int r = 1 << 11;
+  static const int l2 = 1 << 12;
+  static const int r2 = 1 << 13;
 }
 
 enum AspectMode { original, widescreen, pixelPerfect }
@@ -69,7 +72,8 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
-class _PlayerScreenState extends State<PlayerScreen> {
+class _PlayerScreenState extends State<PlayerScreen>
+    with WidgetsBindingObserver {
   final FocusNode _focusNode = FocusNode();
   final FocusScopeNode _menuFocusScope = FocusScopeNode();
   final DateTime _sessionStartedAt = DateTime.now();
@@ -104,8 +108,27 @@ class _PlayerScreenState extends State<PlayerScreen> {
   static const MethodChannel _windowChannel =
       MethodChannel('universal_emu/window');
   bool _enteredFullscreenOnBoot = false;
+  bool _editingTouchLayout = false;
+  bool _showMobileQuickBar = false;
+  bool _physicalControllerConnected = false;
+  bool? _touchControlsOverride; // null = auto, true = force show, false = force hide
+  int _controllerPollCounter = 0;
+  Offset? _touchPointerPos;
+  DateTime _lastTouchDispatch = DateTime.fromMillisecondsSinceEpoch(0);
 
   ConsoleBrand get _brand => ConsoleBranding.of(widget.coreId);
+
+  bool get _isTouchScreenConsole {
+    final c = widget.coreId.toLowerCase();
+    final s = widget.system.toLowerCase();
+    return c.contains('melonds') ||
+        c.contains('desmume') ||
+        c.contains('citra') ||
+        c.contains('azahar') ||
+        s.contains('nds') ||
+        s.contains('3ds') ||
+        s.contains('nintendo ds');
+  }
 
   String _statePath(int slot) {
     final safeName = widget.gameTitle.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
@@ -120,12 +143,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     PlayerScreen.isActive = true;
     _showMenu = widget.initialShowMenu;
     if (widget.initialCanSaveState != null) {
       _canSaveState = widget.initialCanSaveState!;
     }
     HardwareKeyboard.instance.addHandler(_onHardwareKeyEvent);
+    _physicalControllerConnected =
+        NativeBridge.instance.listInputDevices().isNotEmpty;
     _padShortcutTimer = Timer.periodic(
       const Duration(milliseconds: 30),
       (_) => _pollPlayerGamepad(),
@@ -133,6 +159,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _enterFullscreen();
     _bootEmulation();
     _loadCustomBindings();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      if (_emulationStarted &&
+          _canSaveState &&
+          _autoSaveLoad &&
+          widget.romPath != null) {
+        NativeBridge.instance.saveState(_statePath(0));
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      }
+    }
   }
 
   Future<void> _enterFullscreen() async {
@@ -910,6 +952,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   void _pollPlayerGamepad() {
     if (!mounted) return;
+    _controllerPollCounter++;
+    if (_controllerPollCounter >= 40) {
+      _controllerPollCounter = 0;
+      final connected = NativeBridge.instance.listInputDevices().isNotEmpty;
+      if (connected != _physicalControllerConnected && mounted) {
+        setState(() => _physicalControllerConnected = connected);
+      }
+    }
     final state = NativeBridge.instance.pollUiGamepad();
     final selectStart = ((state & (1 << 2)) != 0) && ((state & (1 << 3)) != 0);
     final l3R3 = ((state & (1 << 14)) != 0) && ((state & (1 << 15)) != 0);
@@ -967,6 +1017,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     PlayerScreen.isActive = false;
     HardwareKeyboard.instance.removeHandler(_onHardwareKeyEvent);
     _padShortcutTimer?.cancel();
@@ -986,6 +1037,219 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _menuFocusScope.dispose();
     _currentFrame?.dispose();
     super.dispose();
+  }
+
+  void _dispatchCanvasTouch(Offset localPos, {bool immediate = false}) {
+    final now = DateTime.now();
+    if (!immediate &&
+        now.difference(_lastTouchDispatch).inMilliseconds < 16) {
+      return;
+    }
+    _lastTouchDispatch = now;
+    NativeBridge.instance.triggerShakeOrTouch(shake: false, touch: true);
+    setState(() => _touchPointerPos = localPos);
+  }
+
+  void _clearCanvasTouch() {
+    if (_touchPointerPos != null) {
+      setState(() => _touchPointerPos = null);
+    }
+  }
+
+  void _exitPlayer() {
+    _autoSaveQuickResume();
+    final secs = DateTime.now().difference(_sessionStartedAt).inSeconds;
+    Navigator.of(context).pop(secs);
+  }
+
+  Widget _buildMobileQuickMenu(ConsoleBrand brand) {
+    return Positioned(
+      top: 6,
+      left: 0,
+      right: 0,
+      child: SafeArea(
+        child: Center(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            child: !_showMobileQuickBar
+                ? GestureDetector(
+                    key: const ValueKey('quick-menu-pill'),
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      setState(() => _showMobileQuickBar = true);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.scrim.withValues(alpha: 0.62),
+                        borderRadius: Radii.lgAll,
+                        border: Border.all(
+                          color: brand.primary.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.tune_rounded,
+                            size: 14,
+                            color: AppColors.text.withValues(alpha: 0.85),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            'Menu',
+                            style: AppTypography.mono.copyWith(
+                              fontSize: 10.5,
+                              color: AppColors.text.withValues(alpha: 0.85),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : Material(
+                    key: const ValueKey('quick-menu-bar'),
+                    color: AppColors.surface.withValues(alpha: 0.94),
+                    borderRadius: Radii.lgAll,
+                    elevation: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: Radii.lgAll,
+                        border: Border.all(
+                          color: brand.primary.withValues(alpha: 0.65),
+                        ),
+                      ),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _quickActionIcon(
+                              icon: Icons.save_outlined,
+                              label: 'Salvar',
+                              onTap: _canSaveState
+                                  ? () {
+                                      setState(
+                                          () => _showMobileQuickBar = false);
+                                      _saveStateSlot(1);
+                                    }
+                                  : null,
+                            ),
+                            _quickActionIcon(
+                              icon: Icons.restore_outlined,
+                              label: 'Carregar',
+                              onTap: _canSaveState
+                                  ? () {
+                                      setState(
+                                          () => _showMobileQuickBar = false);
+                                      _loadStateSlot(1);
+                                    }
+                                  : null,
+                            ),
+                            _quickActionIcon(
+                              icon: Icons.fast_forward_rounded,
+                              label: _speed > 1.0 ? '${_speed.toInt()}x' : '2x',
+                              active: _speed > 1.0,
+                              onTap: () {
+                                final next = _speed > 1.0 ? 1.0 : 2.0;
+                                setState(() => _speed = next);
+                                NativeBridge.instance.setFastForward(next);
+                                _showToast('Velocidade ${next.toInt()}x');
+                              },
+                            ),
+                            _quickActionIcon(
+                              icon: Icons.open_with_rounded,
+                              label: 'Layout',
+                              onTap: () {
+                                setState(() {
+                                  _showMobileQuickBar = false;
+                                  _touchControlsOverride = true;
+                                  _editingTouchLayout = true;
+                                });
+                              },
+                            ),
+                            _quickActionIcon(
+                              icon: Icons.menu_rounded,
+                              label: 'Opções',
+                              onTap: () {
+                                setState(() {
+                                  _showMobileQuickBar = false;
+                                  _showMenu = true;
+                                });
+                              },
+                            ),
+                            _quickActionIcon(
+                              icon: Icons.exit_to_app_rounded,
+                              label: 'Sair',
+                              danger: true,
+                              onTap: _exitPlayer,
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              iconSize: 16,
+                              onPressed: () =>
+                                  setState(() => _showMobileQuickBar = false),
+                              icon: const Icon(
+                                Icons.close,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _quickActionIcon({
+    required IconData icon,
+    required String label,
+    VoidCallback? onTap,
+    bool active = false,
+    bool danger = false,
+  }) {
+    final color = danger
+        ? AppColors.danger
+        : active
+            ? AppColors.accent
+            : (onTap == null ? AppColors.textDisabled : AppColors.text);
+    return InkWell(
+      borderRadius: Radii.smAll,
+      onTap: onTap == null
+          ? null
+          : () {
+              HapticFeedback.lightImpact();
+              onTap();
+            },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 17, color: color),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: AppTypography.mono.copyWith(
+                fontSize: 9.5,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -1079,9 +1343,50 @@ class _PlayerScreenState extends State<PlayerScreen> {
             IgnorePointer(
               child: CustomPaint(painter: _LcdGridPainter()),
             ),
+          if (_isTouchScreenConsole && _touchPointerPos != null)
+            Positioned(
+              left: _touchPointerPos!.dx - 14,
+              top: _touchPointerPos!.dy - 14,
+              child: IgnorePointer(
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: brand.primary.withValues(alpha: 0.9),
+                      width: 2,
+                    ),
+                    color: brand.primary.withValues(alpha: 0.25),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
+
+    final showVirtualControls = isMobile &&
+        (_editingTouchLayout ||
+            (_touchControlsOverride ?? !_physicalControllerConnected));
+
+    final canvasWidget = _isTouchScreenConsole
+        ? GestureDetector(
+            onTapDown: (d) =>
+                _dispatchCanvasTouch(d.localPosition, immediate: true),
+            onTapUp: (_) => _clearCanvasTouch(),
+            onTapCancel: _clearCanvasTouch,
+            onPanStart: (d) =>
+                _dispatchCanvasTouch(d.localPosition, immediate: true),
+            onPanUpdate: (d) => _dispatchCanvasTouch(d.localPosition),
+            onPanEnd: (_) => _clearCanvasTouch(),
+            onPanCancel: _clearCanvasTouch,
+            child: gameViewport,
+          )
+        : GestureDetector(
+            onTap: () => setState(() => _showMenu = !_showMenu),
+            child: gameViewport,
+          );
 
     return Focus(
       focusNode: _focusNode,
@@ -1092,23 +1397,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
           fit: StackFit.expand,
           children: [
             Container(color: AppColors.bg),
-            GestureDetector(
-              onTap: () => setState(() => _showMenu = !_showMenu),
-              child: isWidescreenFill
-                  ? SizedBox.expand(child: gameViewport)
-                  : Center(
-                      child: AspectRatio(
-                        aspectRatio: (_currentFrame != null &&
-                                _currentFrame!.height > 0 &&
-                                _aspect == AspectMode.original)
-                            ? (_currentFrame!.width / _currentFrame!.height)
-                            : _aspectValue,
-                        child: gameViewport,
-                      ),
+            isWidescreenFill
+                ? SizedBox.expand(child: canvasWidget)
+                : Center(
+                    child: AspectRatio(
+                      aspectRatio: (_currentFrame != null &&
+                              _currentFrame!.height > 0 &&
+                              _aspect == AspectMode.original)
+                          ? (_currentFrame!.width / _currentFrame!.height)
+                          : _aspectValue,
+                      child: canvasWidget,
                     ),
-            ),
+                  ),
 
-            if (isMobile) _TouchControlsOverlay(brand: brand, onButton: _setButton),
+            if (showVirtualControls)
+              MobileTouchControls(
+                brand: brand,
+                coreId: widget.coreId,
+                system: widget.system,
+                isEditing: _editingTouchLayout,
+                onExitEditor: () {
+                  setState(() => _editingTouchLayout = false);
+                  _showToast('Layout touch salvo');
+                },
+                onButton: _setButton,
+              ),
+
+            if (isMobile && !_showMenu && !_editingTouchLayout)
+              _buildMobileQuickMenu(brand),
 
             if (_raBanner != null)
               Positioned(
@@ -1383,6 +1699,47 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               label: const Text('Conquistas RetroAchievements'),
                             ),
                           ),
+                          if (isMobile) ...[
+                            const SizedBox(height: Spacing.sm),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () {
+                                      setState(() {
+                                        _showMenu = false;
+                                        _touchControlsOverride = true;
+                                        _editingTouchLayout = true;
+                                      });
+                                    },
+                                    icon: const Icon(Icons.open_with,
+                                        size: 16, color: AppColors.accent),
+                                    label: const Text('Editar Layout'),
+                                  ),
+                                ),
+                                const SizedBox(width: Spacing.sm),
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    setState(() {
+                                      final currentlyVisible =
+                                          _touchControlsOverride ??
+                                              !_physicalControllerConnected;
+                                      _touchControlsOverride = !currentlyVisible;
+                                    });
+                                  },
+                                  icon: Icon(
+                                    showVirtualControls
+                                        ? Icons.visibility_off_outlined
+                                        : Icons.gamepad_outlined,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    showVirtualControls ? 'Ocultar' : 'Mostrar',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                           const SizedBox(height: Spacing.lg),
                           Text('Save States (Slots 1–4)',
                               style: AppTypography.title.copyWith(
@@ -1574,164 +1931,4 @@ class _LcdGridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _TouchControlsOverlay extends StatelessWidget {
-  final ConsoleBrand brand;
-  final void Function(int bit, bool pressed) onButton;
-
-  const _TouchControlsOverlay({required this.brand, required this.onButton});
-
-  @override
-  Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final isPortrait = size.height > size.width;
-    final padSize = isPortrait ? 124.0 : 132.0;
-    final btnSize = isPortrait ? 40.0 : 44.0;
-
-    final dpad = SizedBox(
-      width: padSize,
-      height: padSize,
-      child: Stack(
-        children: [
-          Align(
-            alignment: Alignment.topCenter,
-            child: _touchButton('▲', btnSize, JoypadBits.up),
-          ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: _touchButton('▼', btnSize, JoypadBits.down),
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _touchButton('◀', btnSize, JoypadBits.left),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: _touchButton('▶', btnSize, JoypadBits.right),
-          ),
-        ],
-      ),
-    );
-
-    final abxy = SizedBox(
-      width: padSize,
-      height: padSize,
-      child: Stack(
-        children: [
-          Align(
-            alignment: Alignment.topCenter,
-            child: _touchButton('X', btnSize, JoypadBits.x),
-          ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: _touchButton('B', btnSize, JoypadBits.b),
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _touchButton('Y', btnSize, JoypadBits.y),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: _touchButton('A', btnSize, JoypadBits.a),
-          ),
-        ],
-      ),
-    );
-
-    final centerPills = Row(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        _pillButton('SEL', JoypadBits.select),
-        const SizedBox(width: 10),
-        _pillButton('START', JoypadBits.start),
-      ],
-    );
-
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.all(isPortrait ? 14 : 18),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            // Ombros L / R no topo
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _pillButton('L', JoypadBits.l),
-                _pillButton('R', JoypadBits.r),
-              ],
-            ),
-            if (isPortrait)
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [dpad, abxy],
-                  ),
-                  const SizedBox(height: 14),
-                  centerPills,
-                ],
-              )
-            else
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [dpad, centerPills, abxy],
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _pillButton(String label, int bit) {
-    return GestureDetector(
-      onTapDown: (_) => onButton(bit, true),
-      onTapUp: (_) => onButton(bit, false),
-      onTapCancel: () => onButton(bit, false),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(
-          color: AppColors.scrim,
-          borderRadius: Radii.lgAll,
-          border: Border.all(color: brand.primary.withValues(alpha: 0.6)),
-        ),
-        child: Text(
-          label,
-          style: AppTypography.mono.copyWith(
-            fontSize: 11,
-            color: AppColors.text,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _touchButton(String label, double size, int bit) {
-    return GestureDetector(
-      onTapDown: (_) => onButton(bit, true),
-      onTapUp: (_) => onButton(bit, false),
-      onTapCancel: () => onButton(bit, false),
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          color: AppColors.scrim,
-          shape: BoxShape.circle,
-          border: Border.all(color: brand.primary.withValues(alpha: 0.6)),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: AppTypography.title.copyWith(
-            fontSize: 13,
-            color: AppColors.text,
-          ),
-        ),
-      ),
-    );
-  }
 }

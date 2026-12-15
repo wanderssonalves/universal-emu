@@ -354,9 +354,10 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
         Container(
           padding: const EdgeInsets.all(Spacing.md),
           decoration: AppTheme.cardDecoration(radius: Radii.md),
-          child: Column(
-            children: [
-              Row(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isNarrow = constraints.maxWidth < 560;
+              final playerField = Row(
                 children: [
                   SizedBox(
                     width: 82,
@@ -371,9 +372,12 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
                       onChanged: _onPlayerChanged,
                     ),
                   ),
-                  const SizedBox(width: Spacing.lg),
+                ],
+              );
+              final profileField = Row(
+                children: [
                   SizedBox(
-                    width: 64,
+                    width: isNarrow ? 82 : 64,
                     child: Text('Perfil',
                         style: AppTypography.caption
                             .copyWith(color: AppColors.textMuted)),
@@ -386,11 +390,11 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
                     ),
                   ),
                   const SizedBox(width: Spacing.sm),
-                  _squareIconBtn(Icons.save_outlined, 'Salvar perfil', _applyAndSave),
+                  _squareIconBtn(
+                      Icons.save_outlined, 'Salvar perfil', _applyAndSave),
                 ],
-              ),
-              const SizedBox(height: Spacing.sm),
-              Row(
+              );
+              final deviceField = Row(
                 children: [
                   SizedBox(
                     width: 82,
@@ -413,9 +417,12 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
                     'Atualizar dispositivos',
                     () => _refreshDevices(),
                   ),
-                  const SizedBox(width: Spacing.lg),
+                ],
+              );
+              final typeField = Row(
+                children: [
                   SizedBox(
-                    width: 64,
+                    width: isNarrow ? 82 : 64,
                     child: Text('Tipo',
                         style: AppTypography.caption
                             .copyWith(color: AppColors.textMuted)),
@@ -432,8 +439,42 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
                     ),
                   ),
                 ],
-              ),
-            ],
+              );
+
+              if (isNarrow) {
+                return Column(
+                  children: [
+                    playerField,
+                    const SizedBox(height: Spacing.sm),
+                    profileField,
+                    const SizedBox(height: Spacing.sm),
+                    deviceField,
+                    const SizedBox(height: Spacing.sm),
+                    typeField,
+                  ],
+                );
+              }
+
+              return Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: playerField),
+                      const SizedBox(width: Spacing.lg),
+                      Expanded(child: profileField),
+                    ],
+                  ),
+                  const SizedBox(height: Spacing.sm),
+                  Row(
+                    children: [
+                      Expanded(child: deviceField),
+                      const SizedBox(width: Spacing.lg),
+                      Expanded(child: typeField),
+                    ],
+                  ),
+                ],
+              );
+            },
           ),
         ),
         const SizedBox(height: 12),
@@ -915,11 +956,17 @@ class _RyujinxControllerConfigState extends State<RyujinxControllerConfig> {
               ),
             ),
             const SizedBox(width: 6),
-            Text(label,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: AppTypography.caption.copyWith(
                   fontWeight: FontWeight.w600,
                   color: AppColors.text,
-                )),
+                ),
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 6),

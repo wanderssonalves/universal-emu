@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -44,6 +47,17 @@ class CoresScreen extends StatefulWidget {
 }
 
 class _CoresScreenState extends State<CoresScreen> {
+  static const Set<String> _pcOnlyCoreIds = <String>{
+    'ryujinx',
+    'cemu',
+    'vita3k',
+    'rpcs3',
+    'ue_switch',
+    'ue_wiiu',
+    'ue_ps3',
+    'ue_vita',
+  };
+
   final Set<String> _busyIds = <String>{};
 
   Future<void> _runBusy(String coreId, Future<void> Function() action) async {
@@ -78,8 +92,12 @@ class _CoresScreenState extends State<CoresScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isAndroid = !kIsWeb && Platform.isAndroid;
     final q = widget.searchQuery.trim().toLowerCase();
     final filtered = widget.catalog.where((c) {
+      if (isAndroid && _pcOnlyCoreIds.contains(c.id.toLowerCase())) {
+        return false;
+      }
       if (q.isEmpty) return true;
       final brand = ConsoleBranding.of(c.id);
       return c.system.toLowerCase().contains(q) ||

@@ -163,16 +163,29 @@ void main() {
     expect(errors, isEmpty, reason: errors.join('\n'));
   });
 
-  testWidgets('SettingsScreen aba 4 (Gráficos) sem overflow em 360x800',
+  const settingsTabs = <int, String>{
+    0: 'Geral',
+    1: 'Pastas',
+    2: 'Controles',
+    3: 'Conquistas',
+    4: 'Gráficos',
+    5: 'Sistema',
+  };
+
+  for (final entry in settingsTabs.entries) {
+    testWidgets(
+      'SettingsScreen aba ${entry.key} (${entry.value}) sem overflow em 360x800',
       (tester) async {
-    final errors = await _pumpAtMobileSize(
-      tester,
-      SettingsScreen(
-        selectedTab: 4,
-        onTabChanged: (_) {},
-        onScanRomFolder: (_) async => 0,
-      ),
+        final errors = await _pumpAtMobileSize(
+          tester,
+          SettingsScreen(
+            selectedTab: entry.key,
+            onTabChanged: (_) {},
+            onScanRomFolder: (_) async => 0,
+          ),
+        );
+        expect(errors, isEmpty, reason: errors.join('\n'));
+      },
     );
-    expect(errors, isEmpty, reason: errors.join('\n'));
-  });
+  }
 }

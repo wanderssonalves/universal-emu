@@ -1262,6 +1262,39 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     }
   }
 
+  Future<List<String>> pickRomFolder({Set<String>? allowedExtensions}) async {
+    if (Platform.isAndroid) {
+      try {
+        const ch = MethodChannel('universal_emu/android');
+        final list = await ch.invokeListMethod<String>(
+          'pickRomFolder',
+          <String, dynamic>{
+            if (allowedExtensions != null && allowedExtensions.isNotEmpty)
+              'extensions': allowedExtensions.toList(),
+          },
+        );
+        return list ?? const <String>[];
+      } catch (_) {
+        return const <String>[];
+      }
+    }
+    final folder = await pickFolder();
+    if (folder == null || folder.isEmpty) return const <String>[];
+    final exts = (allowedExtensions != null && allowedExtensions.isNotEmpty)
+        ? allowedExtensions
+            .map((e) => e.trim().toLowerCase().replaceAll('.', ''))
+            .where((e) => e.isNotEmpty)
+            .toSet()
+        : const <String>{
+            'gba', 'gb', 'gbc', 'nes', 'fds', 'sfc', 'smc', 'n64', 'z64', 'v64',
+            'nds', '3ds', 'cci', 'cia', 'md', 'gen', 'smd', 'sms', 'gg', 'chd',
+            'cue', 'iso', 'cso', 'pbp', 'bin', 'a26', 'a78', 'ngp', 'ngc', 'pce',
+            'nsp', 'xci', 'nca', 'nro', 'wua', 'wux', 'wud', 'rpx', 'pkg', 'sfo',
+            'sfb', 'self', 'elf', 'vpk', 'zip', '7z',
+          };
+    return scanFolderForRoms(folder, exts);
+  }
+
   Future<String?> pickFolder() async {
     if (!Platform.isWindows) return null;
     const script = r'''

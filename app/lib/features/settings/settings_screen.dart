@@ -155,6 +155,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _vitaFirmwareReady = false;
 
   static const String _currentAppVersion = '0.1.0';
+  static const String _androidReleaseApiUrl =
+      'https://api.github.com/repos/wanderssonalves/universal-emu/releases/tags/mobile-latest';
+  static const String _androidApkDownloadUrl =
+      'https://github.com/wanderssonalves/universal-emu/releases/download/mobile-latest/UniversalEmu-Android-arm64.apk';
+
+  bool get _isAndroid => !kIsWeb && Platform.isAndroid;
+
   bool _checkingUpdates = false;
   String? _latestReleaseVersion;
   String? _latestReleaseUrl;
@@ -188,8 +195,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
+      final isAndroid = _isAndroid;
       final uri = Uri.parse(
-        'https://api.github.com/repos/wanderssonalves/universal-emu/releases/latest',
+        isAndroid
+            ? _androidReleaseApiUrl
+            : 'https://api.github.com/repos/wanderssonalves/universal-emu/releases/latest',
       );
       final req = await client.getUrl(uri);
       req.headers.set(HttpHeaders.userAgentHeader, 'UniversalEmu/$_currentAppVersion');
@@ -201,15 +211,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
         final data = jsonDecode(body);
         if (data is Map<String, dynamic>) {
           final tag = (data['tag_name'] as String?)?.trim() ?? '';
-          final url = (data['html_url'] as String?)?.trim() ??
-              'https://github.com/wanderssonalves/universal-emu/releases';
-          final newer = tag.isNotEmpty && _isNewerVersion(tag, _currentAppVersion);
+          final releaseName = (data['name'] as String?)?.trim() ?? '';
+          final url = isAndroid
+              ? _androidApkDownloadUrl
+              : ((data['html_url'] as String?)?.trim() ??
+                  'https://github.com/wanderssonalves/universal-emu/releases');
+          final newer = isAndroid
+              ? (tag.isNotEmpty &&
+                  (tag == 'mobile-latest' ||
+                      _isNewerVersion(tag, _currentAppVersion)))
+              : (tag.isNotEmpty && _isNewerVersion(tag, _currentAppVersion));
+          final displayTag =
+              isAndroid && releaseName.isNotEmpty ? releaseName : tag;
           setState(() {
-            _latestReleaseVersion = tag;
+            _latestReleaseVersion = displayTag;
             _latestReleaseUrl = url;
             _updateAvailable = newer;
             _updateStatusMessage = newer
-                ? 'Nova versão disponível: $tag (atual: v$_currentAppVersion)'
+                ? (isAndroid
+                    ? 'Build Android disponível: $displayTag (atual: v$_currentAppVersion)'
+                    : 'Nova versão disponível: $displayTag (atual: v$_currentAppVersion)')
                 : 'Você já está na versão mais recente (v$_currentAppVersion).';
           });
           return;
@@ -244,6 +265,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         await Process.start('cmd', ['/c', 'start', '', url], runInShell: true);
       } else if (Platform.isMacOS) {
         await Process.start('open', [url]);
+      } else if (Platform.isAndroid) {
+        await Process.start(
+          'am',
+          ['start', '-a', 'android.intent.action.VIEW', '-d', url],
+        );
       } else {
         await Process.start('xdg-open', [url]);
       }
@@ -256,8 +282,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _bindings = Map<String, String>.from(_defaultBindings);
     _loadSettings();
     _refreshBiosStatuses();
-    _loadSwitchConfigAndStatus();
-    _refreshNextGenFirmwareStatus();
+    if (!_isAndroid) {
+      _loadSwitchConfigAndStatus();
+      _refreshNextGenFirmwareStatus();
+    }
   }
 
   Future<void> _loadSettings() async {
@@ -749,8 +777,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 Icon(Icons.add_rounded, size: 18, color: AppColors.onAccent),
                 SizedBox(width: Spacing.sm),
-                Text('Adicionar Pasta de ROMs',
-                    style: TextStyle(color: AppColors.onAccent)),
+                Flexible(
+                  child: Text(
+                    'Adicionar Pasta de ROMs',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: AppColors.onAccent),
+                  ),
+                ),
               ],
             ),
           ),
@@ -771,7 +804,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Icon(Icons.create_new_folder_outlined,
                     size: 18, color: AppColors.accent),
                 SizedBox(width: Spacing.sm),
-                Text('Criar Estrutura de Pastas (EmuDeck)'),
+                Flexible(
+                  child: Text(
+                    'Criar Estrutura de Pastas (EmuDeck)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
           ),
@@ -808,8 +846,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     style: AppTypography.title.copyWith(color: AppColors.text),
                   ),
                   StatusBadge(
-                    label: '$validBiosCount/${_biosEntries.length} válidas'
-                        '${missingBiosCount > 0 ? ' • $missingBiosCount ausentes' : ''}',
+                    label: '$validBiosCount/${_biosEntries.length} OK'
+                        '${missingBiosCount > 0 ? ' • $missingBiosCount aus.' : ''}',
                     variant: biosSummaryVariant,
                   ),
                   IconButton(
@@ -839,74 +877,76 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
-        const SizedBox(height: Spacing.lg),
-        Container(
-          padding: const EdgeInsets.all(Spacing.lg),
-          decoration: AppTheme.cardDecoration(radius: Radii.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.system_update_alt_rounded,
-                      size: 18, color: AppColors.accent),
-                  const SizedBox(width: Spacing.sm),
-                  Expanded(
-                    child: Text(
-                      'Firmware & Requisitos — PS3 (RPCS3) & PS Vita (Vita3K)',
-                      style: AppTypography.title.copyWith(color: AppColors.text),
+        if (!_isAndroid) ...[
+          const SizedBox(height: Spacing.lg),
+          Container(
+            padding: const EdgeInsets.all(Spacing.lg),
+            decoration: AppTheme.cardDecoration(radius: Radii.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.system_update_alt_rounded,
+                        size: 18, color: AppColors.accent),
+                    const SizedBox(width: Spacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Firmware & Requisitos — PS3 (RPCS3) & PS Vita (Vita3K)',
+                        style: AppTypography.title.copyWith(color: AppColors.text),
+                      ),
                     ),
+                    IconButton(
+                      tooltip: 'Reverificar status',
+                      icon: const Icon(Icons.refresh_rounded,
+                          size: 18, color: AppColors.textMuted),
+                      onPressed: _refreshNextGenFirmwareStatus,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Spacing.xs),
+                Text(
+                  'Sistemas de 7ª/8ª geração exigem firmware oficial (.PUP) na pasta de BIOS além do motor correspondente.',
+                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                ),
+                const SizedBox(height: Spacing.md),
+                _NextGenFirmwareRow(
+                  brand: ConsoleBranding.of('ue_ps3'),
+                  title: 'PlayStation 3 (RPCS3)',
+                  requirement: _rpcs3Path != null
+                      ? 'RPCS3 detectado: $_rpcs3Path • Requer PS3UPDAT.PUP'
+                      : 'Instale em emulators\\rpcs3\\rpcs3.exe • Requer PS3UPDAT.PUP',
+                  motorReady: _ps3MotorReady,
+                  firmwareReady: _ps3FirmwareReady,
+                  onImport: () => _importNextGenFirmware(
+                    systemName: 'PlayStation 3',
+                    targetFileName: 'PS3UPDAT.PUP',
                   ),
-                  IconButton(
-                    tooltip: 'Reverificar status',
-                    icon: const Icon(Icons.refresh_rounded,
-                        size: 18, color: AppColors.textMuted),
-                    onPressed: _refreshNextGenFirmwareStatus,
+                  onOpenFolder: () => NativeBridge.instance.openFolderInExplorer(
+                    _rpcs3Path != null
+                        ? File(_rpcs3Path!).parent.path
+                        : NativeBridge.instance.biosDir,
                   ),
-                ],
-              ),
-              const SizedBox(height: Spacing.xs),
-              Text(
-                'Sistemas de 7ª/8ª geração exigem firmware oficial (.PUP) na pasta de BIOS além do motor correspondente.',
-                style: AppTypography.caption.copyWith(color: AppColors.textMuted),
-              ),
-              const SizedBox(height: Spacing.md),
-              _NextGenFirmwareRow(
-                brand: ConsoleBranding.of('ue_ps3'),
-                title: 'PlayStation 3 (RPCS3)',
-                requirement: _rpcs3Path != null
-                    ? 'RPCS3 detectado: $_rpcs3Path • Requer PS3UPDAT.PUP'
-                    : 'Instale em emulators\\rpcs3\\rpcs3.exe • Requer PS3UPDAT.PUP',
-                motorReady: _ps3MotorReady,
-                firmwareReady: _ps3FirmwareReady,
-                onImport: () => _importNextGenFirmware(
-                  systemName: 'PlayStation 3',
-                  targetFileName: 'PS3UPDAT.PUP',
                 ),
-                onOpenFolder: () => NativeBridge.instance.openFolderInExplorer(
-                  _rpcs3Path != null
-                      ? File(_rpcs3Path!).parent.path
-                      : NativeBridge.instance.biosDir,
+                const SizedBox(height: Spacing.sm),
+                _NextGenFirmwareRow(
+                  brand: ConsoleBranding.of('ue_vita'),
+                  title: 'PlayStation Vita (vita3k)',
+                  requirement:
+                      'Requer PSP2UPDAT.PUP / PSVUPDAT.PUP (ou pasta vita3k/vs0)',
+                  motorReady: _vitaMotorReady,
+                  firmwareReady: _vitaFirmwareReady,
+                  onImport: () => _importNextGenFirmware(
+                    systemName: 'PlayStation Vita',
+                    targetFileName: 'PSP2UPDAT.PUP',
+                  ),
+                  onOpenFolder: () => NativeBridge.instance
+                      .openFolderInExplorer(NativeBridge.instance.biosDir),
                 ),
-              ),
-              const SizedBox(height: Spacing.sm),
-              _NextGenFirmwareRow(
-                brand: ConsoleBranding.of('ue_vita'),
-                title: 'PlayStation Vita (vita3k)',
-                requirement:
-                    'Requer PSP2UPDAT.PUP / PSVUPDAT.PUP (ou pasta vita3k/vs0)',
-                motorReady: _vitaMotorReady,
-                firmwareReady: _vitaFirmwareReady,
-                onImport: () => _importNextGenFirmware(
-                  systemName: 'PlayStation Vita',
-                  targetFileName: 'PSP2UPDAT.PUP',
-                ),
-                onOpenFolder: () => NativeBridge.instance
-                    .openFolderInExplorer(NativeBridge.instance.biosDir),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+        ],
       ],
     );
 
@@ -954,107 +994,110 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Container(
           padding: const EdgeInsets.all(Spacing.lg),
           decoration: AppTheme.cardDecoration(radius: Radii.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Auto-Save / Auto-Load (Quick Resume)'),
-                subtitle: Text(
-                  'Salva automaticamente ao sair do jogo e retoma do mesmo ponto ao abrir.',
-                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Auto-Save / Auto-Load (Quick Resume)'),
+                  subtitle: Text(
+                    'Salva automaticamente ao sair do jogo e retoma do mesmo ponto ao abrir.',
+                    style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                  ),
+                  value: _autoSaveLoad,
+                  onChanged: (v) async {
+                    setState(() => _autoSaveLoad = v);
+                    await _saveSettings();
+                  },
                 ),
-                value: _autoSaveLoad,
-                onChanged: (v) async {
-                  setState(() => _autoSaveLoad = v);
-                  await _saveSettings();
-                },
-              ),
-              const Divider(height: Spacing.lg, color: AppColors.borderSubtle),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Exibir Bezel / Moldura do Console'),
-                subtitle: Text(
-                  'Mostra a moldura temática do console ao redor da tela do jogo.',
-                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                const Divider(height: Spacing.lg, color: AppColors.borderSubtle),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Exibir Bezel / Moldura do Console'),
+                  subtitle: Text(
+                    'Mostra a moldura temática do console ao redor da tela do jogo.',
+                    style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                  ),
+                  value: _showBezel,
+                  onChanged: (v) async {
+                    setState(() => _showBezel = v);
+                    await _saveSettings();
+                  },
                 ),
-                value: _showBezel,
-                onChanged: (v) async {
-                  setState(() => _showBezel = v);
-                  await _saveSettings();
-                },
-              ),
-              const Divider(height: Spacing.lg, color: AppColors.borderSubtle),
-              Text(
-                'Proporção de Tela Global',
-                style: AppTypography.caption.copyWith(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.text,
+                const Divider(height: Spacing.lg, color: AppColors.borderSubtle),
+                Text(
+                  'Proporção de Tela Global',
+                  style: AppTypography.caption.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.text,
+                  ),
                 ),
-              ),
-              const SizedBox(height: Spacing.sm),
-              Wrap(
-                spacing: Spacing.sm,
-                runSpacing: Spacing.sm,
-                children: [
-                  for (final (value, label) in const [
-                    ('original', 'Original (4:3)'),
-                    ('widescreen', 'Widescreen (16:9)'),
-                    ('pixelPerfect', 'Pixel Perfect'),
-                  ])
-                    ChoiceChip(
-                      label: Text(label),
-                      selected: _globalAspect == value,
-                      selectedColor: AppColors.accentSoft,
-                      side: BorderSide(
-                        color: _globalAspect == value
-                            ? AppColors.accent
-                            : AppColors.border,
+                const SizedBox(height: Spacing.sm),
+                Wrap(
+                  spacing: Spacing.sm,
+                  runSpacing: Spacing.sm,
+                  children: [
+                    for (final (value, label) in const [
+                      ('original', 'Original (4:3)'),
+                      ('widescreen', 'Widescreen (16:9)'),
+                      ('pixelPerfect', 'Pixel Perfect'),
+                    ])
+                      ChoiceChip(
+                        label: Text(label),
+                        selected: _globalAspect == value,
+                        selectedColor: AppColors.accentSoft,
+                        side: BorderSide(
+                          color: _globalAspect == value
+                              ? AppColors.accent
+                              : AppColors.border,
+                        ),
+                        onSelected: (_) async {
+                          setState(() => _globalAspect = value);
+                          await _saveSettings();
+                        },
                       ),
-                      onSelected: (_) async {
-                        setState(() => _globalAspect = value);
-                        await _saveSettings();
-                      },
-                    ),
-                ],
-              ),
-              const SizedBox(height: Spacing.md),
-              Text(
-                'Filtro Visual Global (Shaders)',
-                style: AppTypography.caption.copyWith(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.text,
+                  ],
                 ),
-              ),
-              const SizedBox(height: Spacing.sm),
-              Wrap(
-                spacing: Spacing.sm,
-                runSpacing: Spacing.sm,
-                children: [
-                  for (final (value, label) in const [
-                    ('crisp', 'Nítido (Crisp)'),
-                    ('crtScanlines', 'CRT Scanlines'),
-                    ('lcdGrid', 'Grade LCD'),
-                  ])
-                    ChoiceChip(
-                      label: Text(label),
-                      selected: _globalFilter == value,
-                      selectedColor: AppColors.accentSoft,
-                      side: BorderSide(
-                        color: _globalFilter == value
-                            ? AppColors.accent
-                            : AppColors.border,
+                const SizedBox(height: Spacing.md),
+                Text(
+                  'Filtro Visual Global (Shaders)',
+                  style: AppTypography.caption.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.text,
+                  ),
+                ),
+                const SizedBox(height: Spacing.sm),
+                Wrap(
+                  spacing: Spacing.sm,
+                  runSpacing: Spacing.sm,
+                  children: [
+                    for (final (value, label) in const [
+                      ('crisp', 'Nítido (Crisp)'),
+                      ('crtScanlines', 'CRT Scanlines'),
+                      ('lcdGrid', 'Grade LCD'),
+                    ])
+                      ChoiceChip(
+                        label: Text(label),
+                        selected: _globalFilter == value,
+                        selectedColor: AppColors.accentSoft,
+                        side: BorderSide(
+                          color: _globalFilter == value
+                              ? AppColors.accent
+                              : AppColors.border,
+                        ),
+                        onSelected: (_) async {
+                          setState(() => _globalFilter = value);
+                          await _saveSettings();
+                        },
                       ),
-                      onSelected: (_) async {
-                        setState(() => _globalFilter = value);
-                        await _saveSettings();
-                      },
-                    ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: Spacing.lg),
@@ -1136,119 +1179,124 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
         ),
-        const SizedBox(height: Spacing.xl),
-        Text(
-          'Nintendo Switch — Firmware, Chaves & Desempenho',
-          style: AppTypography.title.copyWith(color: AppColors.text),
-        ),
-        const SizedBox(height: Spacing.xs),
-        Text(
-          'Motor integrado nativo (OpenGL 4.5 + runtime privado). Importe suas chaves e firmware para executar jogos comerciais.',
-          style: AppTypography.caption.copyWith(color: AppColors.textMuted),
-        ),
-        const SizedBox(height: Spacing.md),
-        Container(
-          padding: const EdgeInsets.all(Spacing.lg),
-          decoration: AppTheme.cardDecoration(radius: Radii.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  ConsoleLogo(brand: ConsoleBranding.of('ue_switch'), size: 36),
-                  const SizedBox(width: Spacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _switchMotorReady
-                              ? 'Motor Switch instalado e pronto'
-                              : 'Motor Switch ausente (ue_switch_libretro.dll / ue_switch)',
-                          style: AppTypography.title.copyWith(fontSize: 14),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Firmware: ${(_switchFwVersion != null && _switchFwVersion!.isNotEmpty) ? _switchFwVersion! : 'Não instalado'}  •  prod.keys: ${_hasProdKeys ? 'OK' : 'Ausente'}  •  title.keys: ${_hasTitleKeys ? 'OK' : 'Opcional'}',
-                          style: AppTypography.mono.copyWith(
-                            fontSize: 11.5,
-                            color: (_hasProdKeys && _switchFwVersion != null && _switchFwVersion!.isNotEmpty)
-                                ? AppColors.accent
-                                : AppColors.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: Spacing.md),
-              Wrap(
-                spacing: Spacing.sm,
-                runSpacing: Spacing.sm,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () => _importSwitchKey('prod.keys'),
-                    icon: Icon(
-                      _hasProdKeys ? Icons.check_circle_outline : Icons.vpn_key_outlined,
-                      size: 16,
-                    ),
-                    label: Text(_hasProdKeys ? 'Atualizar prod.keys' : 'Importar prod.keys'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _importSwitchKey('title.keys'),
-                    icon: Icon(
-                      _hasTitleKeys ? Icons.check_circle_outline : Icons.key_outlined,
-                      size: 16,
-                    ),
-                    label: Text(_hasTitleKeys ? 'Atualizar title.keys' : 'Importar title.keys'),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: _installingSwitchFw
-                        ? null
-                        : () => _importSwitchFirmware(fromZip: true),
-                    icon: const Icon(Icons.archive_outlined, size: 16),
-                    label: Text(_installingSwitchFw ? 'Instalando...' : 'Firmware (.zip)'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _installingSwitchFw
-                        ? null
-                        : () => _importSwitchFirmware(fromZip: false),
-                    icon: const Icon(Icons.folder_open_rounded, size: 16),
-                    label: const Text('Firmware (Pasta)'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => NativeBridge.instance.openFolderInExplorer(_switchSavesDir),
-                    icon: const Icon(Icons.save_outlined, size: 16),
-                    label: const Text('Pasta de Saves'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: Spacing.md),
-              const Divider(color: AppColors.borderSubtle),
-              const SizedBox(height: Spacing.sm),
-              Text(
-                'Nintendo Switch roda via Ryujinx standalone (emulators\\ryujinx\\). '
-                'Configurações gráficas, Updates/DLCs e modo Docked são gerenciados diretamente pelo Ryujinx.',
-                style: AppTypography.caption.copyWith(color: AppColors.textMuted),
-              ),
-            ],
+        if (!_isAndroid) ...[
+          const SizedBox(height: Spacing.xl),
+          Text(
+            'Nintendo Switch — Firmware, Chaves & Desempenho',
+            style: AppTypography.title.copyWith(color: AppColors.text),
           ),
-        ),
+          const SizedBox(height: Spacing.xs),
+          Text(
+            'Motor integrado nativo (OpenGL 4.5 + runtime privado). Importe suas chaves e firmware para executar jogos comerciais.',
+            style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+          ),
+          const SizedBox(height: Spacing.md),
+          Container(
+            padding: const EdgeInsets.all(Spacing.lg),
+            decoration: AppTheme.cardDecoration(radius: Radii.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    ConsoleLogo(brand: ConsoleBranding.of('ue_switch'), size: 36),
+                    const SizedBox(width: Spacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _switchMotorReady
+                                ? 'Motor Switch instalado e pronto'
+                                : 'Motor Switch ausente (ue_switch_libretro.dll / ue_switch)',
+                            style: AppTypography.title.copyWith(fontSize: 14),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Firmware: ${(_switchFwVersion != null && _switchFwVersion!.isNotEmpty) ? _switchFwVersion! : 'Não instalado'}  •  prod.keys: ${_hasProdKeys ? 'OK' : 'Ausente'}  •  title.keys: ${_hasTitleKeys ? 'OK' : 'Opcional'}',
+                            style: AppTypography.mono.copyWith(
+                              fontSize: 11.5,
+                              color: (_hasProdKeys && _switchFwVersion != null && _switchFwVersion!.isNotEmpty)
+                                  ? AppColors.accent
+                                  : AppColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Spacing.md),
+                Wrap(
+                  spacing: Spacing.sm,
+                  runSpacing: Spacing.sm,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => _importSwitchKey('prod.keys'),
+                      icon: Icon(
+                        _hasProdKeys ? Icons.check_circle_outline : Icons.vpn_key_outlined,
+                        size: 16,
+                      ),
+                      label: Text(_hasProdKeys ? 'Atualizar prod.keys' : 'Importar prod.keys'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _importSwitchKey('title.keys'),
+                      icon: Icon(
+                        _hasTitleKeys ? Icons.check_circle_outline : Icons.key_outlined,
+                        size: 16,
+                      ),
+                      label: Text(_hasTitleKeys ? 'Atualizar title.keys' : 'Importar title.keys'),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: _installingSwitchFw
+                          ? null
+                          : () => _importSwitchFirmware(fromZip: true),
+                      icon: const Icon(Icons.archive_outlined, size: 16),
+                      label: Text(_installingSwitchFw ? 'Instalando...' : 'Firmware (.zip)'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _installingSwitchFw
+                          ? null
+                          : () => _importSwitchFirmware(fromZip: false),
+                      icon: const Icon(Icons.folder_open_rounded, size: 16),
+                      label: const Text('Firmware (Pasta)'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => NativeBridge.instance.openFolderInExplorer(_switchSavesDir),
+                      icon: const Icon(Icons.save_outlined, size: 16),
+                      label: const Text('Pasta de Saves'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Spacing.md),
+                const Divider(color: AppColors.borderSubtle),
+                const SizedBox(height: Spacing.sm),
+                Text(
+                  'Nintendo Switch roda via Ryujinx standalone (emulators\\ryujinx\\). '
+                  'Configurações gráficas, Updates/DLCs e modo Docked são gerenciados diretamente pelo Ryujinx.',
+                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: Spacing.lg),
         Container(
           decoration: AppTheme.cardDecoration(radius: Radii.md),
-          child: SwitchListTile(
-            title: const Text('Ocultar controles touch com gamepad físico'),
-            subtitle: Text(
-              'Esconde os botões na tela quando um controle USB/Bluetooth estiver conectado.',
-              style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+          child: Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              title: const Text('Ocultar controles touch com gamepad físico'),
+              subtitle: Text(
+                'Esconde os botões na tela quando um controle USB/Bluetooth estiver conectado.',
+                style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+              ),
+              value: _hideTouchWithGamepad,
+              onChanged: (v) async {
+                setState(() => _hideTouchWithGamepad = v);
+                await _saveSettings();
+              },
             ),
-            value: _hideTouchWithGamepad,
-            onChanged: (v) async {
-              setState(() => _hideTouchWithGamepad = v);
-              await _saveSettings();
-            },
           ),
         ),
       ],
@@ -1268,16 +1316,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: Spacing.sm,
+                  runSpacing: Spacing.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     const Icon(Icons.groups_outlined,
                         size: 20, color: AppColors.accent),
-                    const SizedBox(width: Spacing.sm),
-                    Expanded(
-                      child: Text(
-                        'Multiplayer & Controles Locais (Local Pads)',
-                        style: AppTypography.title.copyWith(color: AppColors.text),
-                      ),
+                    Text(
+                      'Multiplayer & Controles Locais (Local Pads)',
+                      style: AppTypography.title.copyWith(color: AppColors.text),
                     ),
                     StatusBadge(
                       label: gamepadActive
@@ -1431,152 +1479,176 @@ class _SettingsScreenState extends State<SettingsScreen> {
             Container(
               padding: const EdgeInsets.all(Spacing.lg),
               decoration: AppTheme.cardDecoration(radius: Radii.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.emoji_events, color: AppColors.accent),
-                      const SizedBox(width: Spacing.sm),
-                      Text(
-                        'RetroAchievements',
-                        style: AppTypography.title.copyWith(color: AppColors.text),
-                      ),
-                      const Spacer(),
-                      StatusBadge(
-                        label: profile.raConnected ? 'Conectado' : 'Desconectado',
-                        variant: profile.raConnected
-                            ? BadgeVariant.success
-                            : BadgeVariant.neutral,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: Spacing.sm),
-                  Text(
-                    'Conecte sua conta gratuita de retroachievements.org para desbloquear conquistas em tempo real durante o jogo e ganhar XP bônus.',
-                    style: AppTypography.caption
-                        .copyWith(color: AppColors.textMuted),
-                  ),
-                  const SizedBox(height: Spacing.md),
-                  if (profile.raConnected) ...[
-                    Container(
-                      padding: const EdgeInsets.all(Spacing.md),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceAlt,
-                        borderRadius: Radii.smAll,
-                        border: Border.all(color: AppColors.borderSubtle),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  profile.raUsername ?? '',
-                                  style: AppTypography.title.copyWith(
-                                    fontSize: 15,
-                                    color: AppColors.text,
-                                  ),
-                                ),
-                                const SizedBox(height: Spacing.xxs),
-                                Text(
-                                  '${profile.raScore} pts (Hardcore) • ${profile.raScoreCasual} pts (Softcore)',
-                                  style: AppTypography.mono
-                                      .copyWith(color: AppColors.textMuted),
-                                ),
-                              ],
-                            ),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () => profile.logoutRetroAchievements(),
-                            icon: const Icon(Icons.logout, size: 16),
-                            label: const Text('Desconectar'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ] else ...[
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Row(
                       children: [
+                        const Icon(Icons.emoji_events, color: AppColors.accent),
+                        const SizedBox(width: Spacing.sm),
                         Expanded(
-                          child: TextField(
+                          child: Text(
+                            'RetroAchievements',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.title.copyWith(color: AppColors.text),
+                          ),
+                        ),
+                        const SizedBox(width: Spacing.sm),
+                        StatusBadge(
+                          label: profile.raConnected ? 'Conectado' : 'Desconectado',
+                          variant: profile.raConnected
+                              ? BadgeVariant.success
+                              : BadgeVariant.neutral,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: Spacing.sm),
+                    Text(
+                      'Conecte sua conta gratuita de retroachievements.org para desbloquear conquistas em tempo real durante o jogo e ganhar XP bônus.',
+                      style: AppTypography.caption
+                          .copyWith(color: AppColors.textMuted),
+                    ),
+                    const SizedBox(height: Spacing.md),
+                    if (profile.raConnected) ...[
+                      Container(
+                        padding: const EdgeInsets.all(Spacing.md),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceAlt,
+                          borderRadius: Radii.smAll,
+                          border: Border.all(color: AppColors.borderSubtle),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    profile.raUsername ?? '',
+                                    style: AppTypography.title.copyWith(
+                                      fontSize: 15,
+                                      color: AppColors.text,
+                                    ),
+                                  ),
+                                  const SizedBox(height: Spacing.xxs),
+                                  Text(
+                                    '${profile.raScore} pts (Hardcore) • ${profile.raScoreCasual} pts (Softcore)',
+                                    style: AppTypography.mono
+                                        .copyWith(color: AppColors.textMuted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () => profile.logoutRetroAchievements(),
+                              icon: const Icon(Icons.logout, size: 16),
+                              label: const Text('Desconectar'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else ...[
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final userField = TextField(
                             controller: _raUserCtrl,
                             decoration: const InputDecoration(
                               labelText: 'Usuário RetroAchievements',
                               isDense: true,
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
+                          );
+                          final passField = TextField(
                             controller: _raPassCtrl,
                             obscureText: true,
                             decoration: const InputDecoration(
                               labelText: 'Senha',
                               isDense: true,
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        FilledButton.icon(
-                          onPressed: profile.raConnecting
-                              ? null
-                              : () async {
-                                  final err = await profile.loginRetroAchievements(
-                                    _raUserCtrl.text,
-                                    _raPassCtrl.text,
-                                  );
-                                  if (err == null) {
-                                    _raPassCtrl.clear();
-                                  }
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        behavior: SnackBarBehavior.floating,
-                                        content: Text(
-                                          err == null
-                                              ? 'Conectado ao RetroAchievements!'
-                                              : 'Erro: $err',
-                                        ),
-                                      ),
+                          );
+                          final loginBtn = FilledButton.icon(
+                            onPressed: profile.raConnecting
+                                ? null
+                                : () async {
+                                    final err = await profile.loginRetroAchievements(
+                                      _raUserCtrl.text,
+                                      _raPassCtrl.text,
                                     );
-                                  }
-                                },
-                          icon: profile.raConnecting
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Icon(Icons.login, size: 16),
-                          label: Text(profile.raConnecting ? 'Conectando...' : 'Entrar'),
+                                    if (err == null) {
+                                      _raPassCtrl.clear();
+                                    }
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          behavior: SnackBarBehavior.floating,
+                                          content: Text(
+                                            err == null
+                                                ? 'Conectado ao RetroAchievements!'
+                                                : 'Erro: $err',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  },
+                            icon: profile.raConnecting
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.login, size: 16),
+                            label: Text(
+                                profile.raConnecting ? 'Conectando...' : 'Entrar'),
+                          );
+
+                          if (constraints.maxWidth < 520) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                userField,
+                                const SizedBox(height: Spacing.sm),
+                                passField,
+                                const SizedBox(height: Spacing.sm),
+                                loginBtn,
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Expanded(child: userField),
+                              const SizedBox(width: 10),
+                              Expanded(child: passField),
+                              const SizedBox(width: 10),
+                              loginBtn,
+                            ],
+                          );
+                        },
+                      ),
+                      if (profile.raError != null) ...[
+                        const SizedBox(height: Spacing.sm),
+                        Text(
+                          profile.raError!,
+                          style: AppTypography.caption
+                              .copyWith(color: AppColors.danger),
                         ),
                       ],
-                    ),
-                    if (profile.raError != null) ...[
-                      const SizedBox(height: Spacing.sm),
-                      Text(
-                        profile.raError!,
-                        style: AppTypography.caption
-                            .copyWith(color: AppColors.danger),
-                      ),
                     ],
-                  ],
-                  const SizedBox(height: Spacing.sm),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Modo Hardcore (+50% XP por conquista)'),
-                    subtitle: Text(
-                      'Desbloqueia conquistas no ranking Hardcore oficial do RetroAchievements.',
-                      style: AppTypography.caption
-                          .copyWith(color: AppColors.textMuted),
+                    const SizedBox(height: Spacing.sm),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Modo Hardcore (+50% XP por conquista)'),
+                      subtitle: Text(
+                        'Desbloqueia conquistas no ranking Hardcore oficial do RetroAchievements.',
+                        style: AppTypography.caption
+                            .copyWith(color: AppColors.textMuted),
+                      ),
+                      value: profile.raHardcore,
+                      onChanged: (v) => profile.setHardcore(v),
                     ),
-                    value: profile.raHardcore,
-                    onChanged: (v) => profile.setHardcore(v),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
@@ -1754,24 +1826,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Container(
           padding: const EdgeInsets.all(Spacing.lg),
           decoration: AppTheme.cardDecoration(radius: Radii.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.display_settings_outlined,
-                      size: 18, color: AppColors.accent),
-                  const SizedBox(width: Spacing.sm),
-                  Text('Vídeo & Renderização', style: AppTypography.h3),
-                ],
-              ),
-              const SizedBox(height: Spacing.md),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Proporção de Tela Padrão'),
-                trailing: DropdownButton<String>(
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.display_settings_outlined,
+                        size: 18, color: AppColors.accent),
+                    const SizedBox(width: Spacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Vídeo & Renderização',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.h3,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Spacing.md),
+                _EdenDropdownRow<String>(
+                  label: 'Proporção de Tela Padrão',
                   value: _globalAspect,
-                  dropdownColor: AppColors.surfaceAlt,
                   items: const [
                     DropdownMenuItem(value: 'original', child: Text('Original (4:3)')),
                     DropdownMenuItem(value: 'widescreen', child: Text('Widescreen (16:9)')),
@@ -1783,13 +1861,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     await _saveSettings();
                   },
                 ),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Shader / Filtro de Imagem'),
-                trailing: DropdownButton<String>(
+                const SizedBox(height: Spacing.sm),
+                _EdenDropdownRow<String>(
+                  label: 'Shader / Filtro de Imagem',
                   value: _globalFilter,
-                  dropdownColor: AppColors.surfaceAlt,
                   items: const [
                     DropdownMenuItem(value: 'crisp', child: Text('Nítido (Nearest)')),
                     DropdownMenuItem(value: 'crtScanlines', child: Text('CRT Scanlines')),
@@ -1801,50 +1876,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     await _saveSettings();
                   },
                 ),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('V-Sync (Sincronização Vertical)'),
-                subtitle: Text(
-                  'Sincroniza quadros a 60 Hz para evitar tearing.',
-                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                const SizedBox(height: Spacing.sm),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('V-Sync (Sincronização Vertical)'),
+                  subtitle: Text(
+                    'Sincroniza quadros a 60 Hz para evitar tearing.',
+                    style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                  ),
+                  value: _vsyncEnabled,
+                  onChanged: (v) async {
+                    setState(() => _vsyncEnabled = v);
+                    await _saveSettings();
+                  },
                 ),
-                value: _vsyncEnabled,
-                onChanged: (v) async {
-                  setState(() => _vsyncEnabled = v);
-                  await _saveSettings();
-                },
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Aceleração de Hardware (OpenGL HW Render)'),
-                subtitle: Text(
-                  'Habilita contexto OpenGL offscreen para cores 3D (N64, Wii U, PS3, Vita).',
-                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Aceleração de Hardware (OpenGL HW Render)'),
+                  subtitle: Text(
+                    _isAndroid
+                        ? 'Habilita contexto OpenGL ES para cores 3D (N64, PSP, Dreamcast, 3DS).'
+                        : 'Habilita contexto OpenGL offscreen para cores 3D (N64, Wii U, PS3, Vita).',
+                    style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                  ),
+                  value: _hardwareAccel,
+                  onChanged: (v) async {
+                    setState(() => _hardwareAccel = v);
+                    await _saveSettings();
+                  },
                 ),
-                value: _hardwareAccel,
-                onChanged: (v) async {
-                  setState(() => _hardwareAccel = v);
-                  await _saveSettings();
-                },
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Aceleração Hardware (N64 / PSP — OpenGL)'),
-                subtitle: Text(
-                  _hwAccelN64Psp
-                      ? 'Desempenho (GLideN64 / PPSSPP Hardware OpenGL)'
-                      : 'Compatibilidade máxima (Angrylion / PPSSPP Software)',
-                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Aceleração Hardware (N64 / PSP — OpenGL)'),
+                  subtitle: Text(
+                    _hwAccelN64Psp
+                        ? 'Desempenho (GLideN64 / PPSSPP Hardware OpenGL)'
+                        : 'Compatibilidade máxima (Angrylion / PPSSPP Software)',
+                    style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                  ),
+                  value: _hwAccelN64Psp,
+                  onChanged: (v) async {
+                    setState(() => _hwAccelN64Psp = v);
+                    NativeBridge.instance.setHwAccel(v);
+                    await _saveSettings();
+                  },
                 ),
-                value: _hwAccelN64Psp,
-                onChanged: (v) async {
-                  setState(() => _hwAccelN64Psp = v);
-                  NativeBridge.instance.setHwAccel(v);
-                  await _saveSettings();
-                },
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         const SizedBox(height: Spacing.lg),
@@ -1853,28 +1931,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Container(
           padding: const EdgeInsets.all(Spacing.lg),
           decoration: AppTheme.cardDecoration(radius: Radii.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.graphic_eq, size: 18, color: AppColors.accent),
-                  const SizedBox(width: Spacing.sm),
-                  Text('Áudio', style: AppTypography.h3),
-                ],
-              ),
-              const SizedBox(height: Spacing.md),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.graphic_eq, size: 18, color: AppColors.accent),
+                    const SizedBox(width: Spacing.sm),
+                    Text('Áudio', style: AppTypography.h3),
+                  ],
+                ),
+                const SizedBox(height: Spacing.md),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final label = Text(
                       'Volume Master: ${(_masterVolume * 100).round()}%',
                       style: AppTypography.body.copyWith(fontSize: 13),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 240,
-                    child: Slider(
+                    );
+                    final slider = Slider(
                       value: _masterVolume,
                       min: 0.0,
                       max: 1.0,
@@ -1885,16 +1961,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         NativeBridge.instance.setVolume(v);
                       },
                       onChangeEnd: (_) => _saveSettings(),
-                    ),
-                  ),
-                ],
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Latência do Buffer de Áudio'),
-                trailing: DropdownButton<int>(
+                    );
+                    if (constraints.maxWidth < 460) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [label, slider],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: label),
+                        SizedBox(width: 240, child: slider),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: Spacing.sm),
+                _EdenDropdownRow<int>(
+                  label: 'Latência do Buffer de Áudio',
                   value: _audioLatencyMs,
-                  dropdownColor: AppColors.surfaceAlt,
                   items: const [
                     DropdownMenuItem(value: 32, child: Text('Baixa (32 ms)')),
                     DropdownMenuItem(value: 64, child: Text('Padrão (64 ms)')),
@@ -1906,13 +1991,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     await _saveSettings();
                   },
                 ),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Taxa de Amostragem'),
-                trailing: DropdownButton<int>(
+                const SizedBox(height: Spacing.sm),
+                _EdenDropdownRow<int>(
+                  label: 'Taxa de Amostragem',
                   value: _audioSampleRate,
-                  dropdownColor: AppColors.surfaceAlt,
                   items: const [
                     DropdownMenuItem(value: 44100, child: Text('44.100 Hz')),
                     DropdownMenuItem(value: 48000, child: Text('48.000 Hz')),
@@ -1923,8 +2005,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     await _saveSettings();
                   },
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         const SizedBox(height: Spacing.lg),
@@ -1933,46 +2015,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Container(
           padding: const EdgeInsets.all(Spacing.lg),
           decoration: AppTheme.cardDecoration(radius: Radii.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                spacing: Spacing.sm,
-                runSpacing: Spacing.xs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  const Icon(Icons.terminal, size: 18, color: AppColors.accent),
-                  Text('Sistema, Diagnóstico & Caminhos', style: AppTypography.h3),
-                  StatusBadge(
-                    label: NativeBridge.instance.isAvailable
-                        ? 'bridge.dll OK'
-                        : 'Bridge indisponível',
-                    variant: NativeBridge.instance.isAvailable
-                        ? BadgeVariant.success
-                        : BadgeVariant.danger,
-                  ),
-                ],
-              ),
-              const SizedBox(height: Spacing.sm),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Rebobinar (Rewind) em memória'),
-                subtitle: Text(
-                  'Permite voltar alguns segundos durante o jogo (consome RAM extra).',
-                  style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: Spacing.sm,
+                  runSpacing: Spacing.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Icon(Icons.terminal, size: 18, color: AppColors.accent),
+                    Text('Sistema, Diagnóstico & Caminhos', style: AppTypography.h3),
+                    StatusBadge(
+                      label: NativeBridge.instance.isAvailable
+                          ? (_isAndroid ? 'libbridge.so OK' : 'bridge.dll OK')
+                          : 'Bridge indisponível',
+                      variant: NativeBridge.instance.isAvailable
+                          ? BadgeVariant.success
+                          : BadgeVariant.danger,
+                    ),
+                  ],
                 ),
-                value: _rewindEnabled,
-                onChanged: (v) async {
-                  setState(() => _rewindEnabled = v);
-                  await _saveSettings();
-                },
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Nível de Log do Motor'),
-                trailing: DropdownButton<String>(
+                const SizedBox(height: Spacing.sm),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Rebobinar (Rewind) em memória'),
+                  subtitle: Text(
+                    'Permite voltar alguns segundos durante o jogo (consome RAM extra).',
+                    style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+                  ),
+                  value: _rewindEnabled,
+                  onChanged: (v) async {
+                    setState(() => _rewindEnabled = v);
+                    await _saveSettings();
+                  },
+                ),
+                const SizedBox(height: Spacing.sm),
+                _EdenDropdownRow<String>(
+                  label: 'Nível de Log do Motor',
                   value: _logLevel,
-                  dropdownColor: AppColors.surfaceAlt,
                   items: const [
                     DropdownMenuItem(value: 'error', child: Text('Apenas Erros')),
                     DropdownMenuItem(value: 'warn', child: Text('Avisos')),
@@ -1985,67 +2067,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     await _saveSettings();
                   },
                 ),
-              ),
-              const Divider(height: 24, color: AppColors.borderSubtle),
-              for (final p in paths) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 130,
-                        child: Text(
-                          p.$1,
-                          style: AppTypography.caption.copyWith(
-                            color: AppColors.textMuted,
-                            fontWeight: FontWeight.w600,
+                const Divider(height: 24, color: AppColors.borderSubtle),
+                for (final p in paths) ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 110,
+                          child: Text(
+                            p.$1,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.textMuted,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          p.$2,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.mono.copyWith(fontSize: 11.5),
+                        Expanded(
+                          child: Text(
+                            p.$2,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.mono.copyWith(fontSize: 11.5),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: Spacing.sm),
-                      TextButton.icon(
-                        onPressed: () =>
-                            NativeBridge.instance.openFolderInExplorer(p.$2),
-                        icon: const Icon(Icons.folder_open, size: 15),
-                        label: const Text('Abrir'),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: Spacing.md),
-              Wrap(
-                spacing: Spacing.md,
-                runSpacing: Spacing.sm,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _clearCoverCache,
-                    icon: const Icon(Icons.cleaning_services_outlined, size: 16),
-                    label: const Text('Limpar Cache de Capas'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _backingUpSaves ? null : _backupSavesZip,
-                    icon: const Icon(Icons.archive_outlined, size: 16),
-                    label: Text(
-                      _backingUpSaves ? 'Gerando .zip...' : 'Backup de Saves (.zip)',
+                        const SizedBox(width: Spacing.sm),
+                        TextButton.icon(
+                          onPressed: () =>
+                              NativeBridge.instance.openFolderInExplorer(p.$2),
+                          icon: const Icon(Icons.folder_open, size: 15),
+                          label: const Text('Abrir'),
+                        ),
+                      ],
                     ),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: _openDiagnosticExportDialog,
-                    icon: const Icon(Icons.bug_report_outlined, size: 16),
-                    label: const Text('Exportar diagnóstico'),
-                  ),
                 ],
-              ),
-            ],
+                const SizedBox(height: Spacing.md),
+                Wrap(
+                  spacing: Spacing.md,
+                  runSpacing: Spacing.sm,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _clearCoverCache,
+                      icon: const Icon(Icons.cleaning_services_outlined, size: 16),
+                      label: const Text('Limpar Cache de Capas'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _backingUpSaves ? null : _backupSavesZip,
+                      icon: const Icon(Icons.archive_outlined, size: 16),
+                      label: Text(
+                        _backingUpSaves ? 'Gerando .zip...' : 'Backup de Saves (.zip)',
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _openDiagnosticExportDialog,
+                      icon: const Icon(Icons.bug_report_outlined, size: 16),
+                      label: const Text('Exportar diagnóstico'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: Spacing.lg),
@@ -2118,8 +2202,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const SizedBox(width: Spacing.sm),
                       FilledButton.icon(
                         onPressed: () => _openReleaseUrl(_latestReleaseUrl!),
-                        icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                        label: const Text('Abrir Release'),
+                        icon: Icon(
+                          _isAndroid
+                              ? Icons.download_rounded
+                              : Icons.open_in_new_rounded,
+                          size: 15,
+                        ),
+                        label: Text(_isAndroid ? 'Baixar APK' : 'Abrir Release'),
                       ),
                     ],
                   ),
@@ -2502,9 +2591,11 @@ class _EdenCheckRow extends StatelessWidget {
               onChanged: (v) => onChanged(v ?? false),
             ),
             const SizedBox(width: Spacing.xs),
-            Text(
-              label,
-              style: AppTypography.body.copyWith(fontSize: 13.5),
+            Expanded(
+              child: Text(
+                label,
+                style: AppTypography.body.copyWith(fontSize: 13.5),
+              ),
             ),
           ],
         ),
@@ -2948,10 +3039,14 @@ class _LocalPadChip extends StatelessWidget {
             ),
           ),
           const SizedBox(width: Spacing.xs),
-          Text(
-            device,
-            style: AppTypography.caption.copyWith(
-              color: active ? AppColors.text : AppColors.textMuted,
+          Flexible(
+            child: Text(
+              device,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.caption.copyWith(
+                color: active ? AppColors.text : AppColors.textMuted,
+              ),
             ),
           ),
         ],

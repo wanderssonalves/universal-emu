@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer subtle emblem ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#2A2F3D"
+        android:strokeWidth="2.5"
+        android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z" />
+    <!-- Minimalist gamepad body -->
+    <path
+        android:fillColor="#6C8CFF"
+        android:pathData="M34,46 C34,41.6 37.6,38 42,38 L66,38 C70.4,38 74,41.6 74,46 L76,62 C76.6,66.2 73.3,70 69,70 C66.2,70 63.7,68.4 62.5,65.9 L60.5,62 L47.5,62 L45.5,65.9 C44.3,68.4 41.8,70 39,70 C34.7,70 31.4,66.2 32,62 Z" />
+    <!-- D-Pad vertical -->
+    <path
+        android:fillColor="#0D0E12"
+        android:pathData="M43,45 L47,45 L47,57 L43,57 Z" />
+    <!-- D-Pad horizontal -->
+    <path
+        android:fillColor="#0D0E12"
+        android:pathData="M39,49 L51,49 L51,53 L39,53 Z" />
+    <!-- Action buttons -->
+    <path
+        android:fillColor="#0D0E12"
+        android:pathData="M65,45.5 A2.5,2.5 0 1,1 64.99,45.5 Z" />
+    <path
+        android:fillColor="#0D0E12"
+        android:pathData="M65,53.5 A2.5,2.5 0 1,1 64.99,53.5 Z" />
+    <path
+        android:fillColor="#0D0E12"
+        android:pathData="M61,49.5 A2.5,2.5 0 1,1 60.99,49.5 Z" />
+    <path
+        android:fillColor="#0D0E12"
+        android:pathData="M69,49.5 A2.5,2.5 0 1,1 68.99,49.5 Z" />
+</vector>

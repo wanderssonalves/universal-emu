@@ -72,6 +72,86 @@ use crate::ffi_types::*;
 use crate::hw_render::{get_proc_address, GlOffscreen};
 use crate::video::{convert_to_rgba8888, FrameBuffer, PixelFormat};
 
+const RETRO_HW_CONTEXT_OPENGLES_VERSION: c_uint = 5;
+
+const fn preferred_hw_render_context() -> c_uint {
+    #[cfg(target_os = "android")]
+    {
+        RETRO_HW_CONTEXT_OPENGLES3
+    }
+    #[cfg(target_os = "windows")]
+    {
+        RETRO_HW_CONTEXT_OPENGL_CORE
+    }
+    #[cfg(not(any(target_os = "android", target_os = "windows")))]
+    {
+        RETRO_HW_CONTEXT_OPENGL
+    }
+}
+
+/// Valida o tipo/versão do contexto HW Render solicitado pelo core e retorna o perfil
+/// `(major, minor)` a repassar para `GlOffscreen::new` (ou `None` se o pedido for inválido).
+fn resolve_hw_render_profile(hw: &retro_hw_render_callback) -> Option<Option<(u32, u32)>> {
+    match hw.context_type {
+        RETRO_HW_CONTEXT_OPENGL => {
+            #[cfg(target_os = "android")]
+            {
+                None
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                Some(None)
+            }
+        }
+        RETRO_HW_CONTEXT_OPENGL_CORE => {
+            #[cfg(target_os = "android")]
+            {
+                None
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                Some((hw.version_major > 0).then_some((hw.version_major, hw.version_minor)))
+            }
+        }
+        RETRO_HW_CONTEXT_OPENGLES2 => {
+            #[cfg(target_os = "android")]
+            {
+                Some(Some((2, 0)))
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                Some(None)
+            }
+        }
+        RETRO_HW_CONTEXT_OPENGLES3 => {
+            #[cfg(target_os = "android")]
+            {
+                Some(Some((3, 0)))
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                Some(None)
+            }
+        }
+        RETRO_HW_CONTEXT_OPENGLES_VERSION => {
+            let valid = (hw.version_major == 2 && hw.version_minor == 0)
+                || (hw.version_major == 3 && hw.version_minor <= 2);
+            if !valid {
+                return None;
+            }
+            #[cfg(target_os = "android")]
+            {
+                Some(Some((hw.version_major, hw.version_minor)))
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                Some(None)
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Estado da thread de emulação acessível pelos callbacks C do libretro.
 pub struct CallbackContext {
     pub pixel_format: PixelFormat,
@@ -565,9 +645,10 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                 true
             }
             RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER => {
-                if !data.is_null() {
-                    *(data as *mut c_uint) = RETRO_HW_CONTEXT_OPENGL;
+                if data.is_null() {
+                    return false;
                 }
+                *(data as *mut c_uint) = preferred_hw_render_context();
                 true
             }
             RETRO_ENVIRONMENT_SET_HW_RENDER => {
@@ -575,32 +656,26 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                     return false;
                 }
                 let cb = &mut *(data as *mut retro_hw_render_callback);
-                match cb.context_type {
-                    RETRO_HW_CONTEXT_OPENGL
-                    | RETRO_HW_CONTEXT_OPENGL_CORE
-                    | RETRO_HW_CONTEXT_OPENGLES2
-                    | RETRO_HW_CONTEXT_OPENGLES3 => {
-                        let profile = |hw: &retro_hw_render_callback| {
-                            (hw.context_type == RETRO_HW_CONTEXT_OPENGL_CORE && hw.version_major > 0)
-                                .then_some((hw.version_major, hw.version_minor))
-                        };
-                        let requested = profile(cb);
-                        if ctx.hw_render.as_ref().is_some_and(|old| profile(old) != requested) {
-                            return false;
-                        }
-                        if ctx.gl_ctx.is_none() {
-                            let Some(gl) = GlOffscreen::new(640, 480, requested) else {
-                                return false;
-                            };
-                            ctx.gl_ctx = Some(gl);
-                        }
-                        cb.get_current_framebuffer = Some(hw_get_current_framebuffer);
-                        cb.get_proc_address = Some(get_proc_address);
-                        ctx.hw_render = Some(*cb);
-                        true
-                    }
-                    _ => false,
+                let Some(requested) = resolve_hw_render_profile(cb) else {
+                    return false;
+                };
+                if ctx
+                    .hw_render
+                    .as_ref()
+                    .is_some_and(|old| resolve_hw_render_profile(old) != Some(requested))
+                {
+                    return false;
                 }
+                if ctx.gl_ctx.is_none() {
+                    let Some(gl) = GlOffscreen::new(640, 480, requested) else {
+                        return false;
+                    };
+                    ctx.gl_ctx = Some(gl);
+                }
+                cb.get_current_framebuffer = Some(hw_get_current_framebuffer);
+                cb.get_proc_address = Some(get_proc_address);
+                ctx.hw_render = Some(*cb);
+                true
             }
             RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE => {
                 if data.is_null() {
@@ -928,5 +1003,51 @@ mod tests {
             assert_ne!((sensors.get_sensor_input)(0, 0), 0.0);
         }
         clear_context();
+    }
+
+    #[test]
+    fn preferred_hw_render_matches_target_platform() {
+        install_test_context(None);
+        let mut preferred: c_uint = 0;
+        unsafe {
+            assert!(!environment_callback(
+                RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER,
+                std::ptr::null_mut(),
+            ));
+            assert!(environment_callback(
+                RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER,
+                (&mut preferred as *mut c_uint).cast(),
+            ));
+        }
+        #[cfg(target_os = "android")]
+        assert_eq!(preferred, RETRO_HW_CONTEXT_OPENGLES3);
+        #[cfg(target_os = "windows")]
+        assert_eq!(preferred, RETRO_HW_CONTEXT_OPENGL_CORE);
+        clear_context();
+    }
+
+    #[test]
+    fn hw_render_profile_validates_gles_versions() {
+        let mk = |context_type: c_uint, major: c_uint, minor: c_uint| retro_hw_render_callback {
+            context_type,
+            version_major: major,
+            version_minor: minor,
+            ..Default::default()
+        };
+
+        assert!(resolve_hw_render_profile(&mk(RETRO_HW_CONTEXT_OPENGLES2, 0, 0)).is_some());
+        assert!(resolve_hw_render_profile(&mk(RETRO_HW_CONTEXT_OPENGLES3, 0, 0)).is_some());
+        assert!(resolve_hw_render_profile(&mk(RETRO_HW_CONTEXT_OPENGLES_VERSION, 2, 0)).is_some());
+        assert!(resolve_hw_render_profile(&mk(RETRO_HW_CONTEXT_OPENGLES_VERSION, 3, 0)).is_some());
+        assert!(resolve_hw_render_profile(&mk(RETRO_HW_CONTEXT_OPENGLES_VERSION, 3, 1)).is_some());
+        assert!(resolve_hw_render_profile(&mk(RETRO_HW_CONTEXT_OPENGLES_VERSION, 3, 2)).is_some());
+
+        // Versões inválidas devem ser rejeitadas
+        assert!(resolve_hw_render_profile(&mk(RETRO_HW_CONTEXT_OPENGLES_VERSION, 0, 0)).is_none());
+        assert!(resolve_hw_render_profile(&mk(RETRO_HW_CONTEXT_OPENGLES_VERSION, 1, 1)).is_none());
+        assert!(resolve_hw_render_profile(&mk(RETRO_HW_CONTEXT_OPENGLES_VERSION, 2, 1)).is_none());
+        assert!(resolve_hw_render_profile(&mk(RETRO_HW_CONTEXT_OPENGLES_VERSION, 3, 3)).is_none());
+        assert!(resolve_hw_render_profile(&mk(RETRO_HW_CONTEXT_OPENGLES_VERSION, 4, 0)).is_none());
+        assert!(resolve_hw_render_profile(&mk(99, 0, 0)).is_none());
     }
 }

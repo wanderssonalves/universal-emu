@@ -1,9 +1,32 @@
-//! Contexto OpenGL offscreen nativo no Windows (Win32 WGL + FBO) para suportar
-//! cores 3D libretro (`RETRO_ENVIRONMENT_SET_HW_RENDER`: N64, PSP, Dreamcast, PS2, 3DS, GC/Wii).
+//! Contexto OpenGL/OpenGL ES offscreen nativo (Win32 WGL no Windows, EGL + GLES no Android)
+//! para suportar cores 3D libretro (`RETRO_ENVIRONMENT_SET_HW_RENDER`: N64, PSP, Dreamcast, PS2, 3DS, GC/Wii).
 
 #![allow(non_snake_case, dead_code)]
 
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
+use std::ffi::{c_char, c_int, c_uint, c_void};
+#[cfg(target_os = "windows")]
+use std::ffi::CString;
+
+/// Inverte verticalmente um buffer RGBA8888 in-place.
+#[cfg(any(target_os = "windows", target_os = "android", test))]
+fn flip_rgba_rows(dst: &mut [u8], width: u32, height: u32) {
+    if height <= 1 || width == 0 {
+        return;
+    }
+    let row_bytes = (width as usize).saturating_mul(4);
+    let h = height as usize;
+    if row_bytes == 0 || dst.len() < row_bytes.saturating_mul(h) {
+        return;
+    }
+    let mut temp = vec![0u8; row_bytes];
+    for y in 0..(h / 2) {
+        let top = y * row_bytes;
+        let bot = (h - 1 - y) * row_bytes;
+        temp.copy_from_slice(&dst[top..top + row_bytes]);
+        dst.copy_within(bot..bot + row_bytes, top);
+        dst[bot..bot + row_bytes].copy_from_slice(&temp);
+    }
+}
 
 #[cfg(target_os = "windows")]
 mod win_gl {
@@ -437,16 +460,7 @@ mod win_gl {
                 );
             }
             if flip_y && height > 1 {
-                let row_bytes = (width as usize) * 4;
-                let h = height as usize;
-                let mut temp = vec![0u8; row_bytes];
-                for y in 0..(h / 2) {
-                    let top = y * row_bytes;
-                    let bot = (h - 1 - y) * row_bytes;
-                    temp.copy_from_slice(&dst[top..top + row_bytes]);
-                    dst.copy_within(bot..bot + row_bytes, top);
-                    dst[bot..bot + row_bytes].copy_from_slice(&temp);
-                }
+                flip_rgba_rows(dst, width, height);
             }
         }
     }
@@ -506,24 +520,632 @@ mod win_gl {
     }
 }
 
+#[cfg(target_os = "android")]
+#[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+mod android_egl {
+    use super::*;
+    use std::ffi::CStr;
+    use std::ptr;
+    use std::sync::OnceLock;
+
+    type EGLDisplay = *mut c_void;
+    type EGLConfig = *mut c_void;
+    type EGLContext = *mut c_void;
+    type EGLSurface = *mut c_void;
+    type EGLNativeDisplayType = *mut c_void;
+    type EGLint = i32;
+    type EGLBoolean = c_uint;
+    type EGLenum = c_uint;
+
+    const EGL_FALSE: EGLBoolean = 0;
+    const EGL_DEFAULT_DISPLAY: EGLNativeDisplayType = ptr::null_mut();
+    const EGL_NO_DISPLAY: EGLDisplay = ptr::null_mut();
+    const EGL_NO_CONTEXT: EGLContext = ptr::null_mut();
+    const EGL_NO_SURFACE: EGLSurface = ptr::null_mut();
+
+    const EGL_ALPHA_SIZE: EGLint = 0x3021;
+    const EGL_BLUE_SIZE: EGLint = 0x3022;
+    const EGL_GREEN_SIZE: EGLint = 0x3023;
+    const EGL_RED_SIZE: EGLint = 0x3024;
+    const EGL_SURFACE_TYPE: EGLint = 0x3033;
+    const EGL_NONE: EGLint = 0x3038;
+    const EGL_RENDERABLE_TYPE: EGLint = 0x3040;
+    const EGL_HEIGHT: EGLint = 0x3056;
+    const EGL_WIDTH: EGLint = 0x3057;
+    const EGL_CONTEXT_CLIENT_VERSION: EGLint = 0x3098;
+    const EGL_CONTEXT_MINOR_VERSION: EGLint = 0x30FB;
+
+    const EGL_PBUFFER_BIT: EGLint = 0x0001;
+    const EGL_OPENGL_ES2_BIT: EGLint = 0x0004;
+    const EGL_OPENGL_ES3_BIT: EGLint = 0x0040;
+    const EGL_OPENGL_ES_API: EGLenum = 0x30A0;
+
+    const GL_RGBA: c_uint = 0x1908;
+    const GL_UNSIGNED_BYTE: c_uint = 0x1401;
+    const GL_TEXTURE_2D: c_uint = 0x0DE1;
+    const GL_FRAMEBUFFER: c_uint = 0x8D40;
+    const GL_RENDERBUFFER: c_uint = 0x8D41;
+    const GL_COLOR_ATTACHMENT0: c_uint = 0x8CE0;
+    const GL_DEPTH_ATTACHMENT: c_uint = 0x8D00;
+    const GL_STENCIL_ATTACHMENT: c_uint = 0x8D20;
+    const GL_DEPTH_STENCIL_ATTACHMENT: c_uint = 0x821A;
+    const GL_DEPTH24_STENCIL8: c_uint = 0x88F0;
+    const GL_DEPTH_COMPONENT16: c_uint = 0x81A5;
+    const GL_FRAMEBUFFER_COMPLETE: c_uint = 0x8CD5;
+    const GL_TEXTURE_MIN_FILTER: c_uint = 0x2801;
+    const GL_TEXTURE_MAG_FILTER: c_uint = 0x2800;
+    const GL_NEAREST: c_int = 0x2600;
+
+    type EglGetProcAddressFn = unsafe extern "C" fn(*const c_char) -> *const c_void;
+    type EglGetDisplayFn = unsafe extern "C" fn(EGLNativeDisplayType) -> EGLDisplay;
+    type EglInitializeFn = unsafe extern "C" fn(EGLDisplay, *mut EGLint, *mut EGLint) -> EGLBoolean;
+    type EglTerminateFn = unsafe extern "C" fn(EGLDisplay) -> EGLBoolean;
+    type EglBindApiFn = unsafe extern "C" fn(EGLenum) -> EGLBoolean;
+    type EglChooseConfigFn = unsafe extern "C" fn(
+        EGLDisplay,
+        *const EGLint,
+        *mut EGLConfig,
+        EGLint,
+        *mut EGLint,
+    ) -> EGLBoolean;
+    type EglCreatePbufferSurfaceFn =
+        unsafe extern "C" fn(EGLDisplay, EGLConfig, *const EGLint) -> EGLSurface;
+    type EglDestroySurfaceFn = unsafe extern "C" fn(EGLDisplay, EGLSurface) -> EGLBoolean;
+    type EglCreateContextFn =
+        unsafe extern "C" fn(EGLDisplay, EGLConfig, EGLContext, *const EGLint) -> EGLContext;
+    type EglDestroyContextFn = unsafe extern "C" fn(EGLDisplay, EGLContext) -> EGLBoolean;
+    type EglMakeCurrentFn =
+        unsafe extern "C" fn(EGLDisplay, EGLSurface, EGLSurface, EGLContext) -> EGLBoolean;
+
+    type GlGenTexturesFn = unsafe extern "C" fn(c_int, *mut c_uint);
+    type GlDeleteTexturesFn = unsafe extern "C" fn(c_int, *const c_uint);
+    type GlBindTextureFn = unsafe extern "C" fn(c_uint, c_uint);
+    type GlTexParameteriFn = unsafe extern "C" fn(c_uint, c_uint, c_int);
+    type GlTexImage2DFn = unsafe extern "C" fn(
+        c_uint,
+        c_int,
+        c_int,
+        c_int,
+        c_int,
+        c_int,
+        c_uint,
+        c_uint,
+        *const c_void,
+    );
+    type GlReadPixelsFn =
+        unsafe extern "C" fn(c_int, c_int, c_int, c_int, c_uint, c_uint, *mut c_void);
+    type GlGenFramebuffersFn = unsafe extern "C" fn(c_int, *mut c_uint);
+    type GlDeleteFramebuffersFn = unsafe extern "C" fn(c_int, *const c_uint);
+    type GlBindFramebufferFn = unsafe extern "C" fn(c_uint, c_uint);
+    type GlFramebufferTexture2DFn = unsafe extern "C" fn(c_uint, c_uint, c_uint, c_uint, c_int);
+    type GlGenRenderbuffersFn = unsafe extern "C" fn(c_int, *mut c_uint);
+    type GlDeleteRenderbuffersFn = unsafe extern "C" fn(c_int, *const c_uint);
+    type GlBindRenderbufferFn = unsafe extern "C" fn(c_uint, c_uint);
+    type GlRenderbufferStorageFn = unsafe extern "C" fn(c_uint, c_uint, c_int, c_int);
+    type GlFramebufferRenderbufferFn = unsafe extern "C" fn(c_uint, c_uint, c_uint, c_uint);
+    type GlCheckFramebufferStatusFn = unsafe extern "C" fn(c_uint) -> c_uint;
+
+    struct EglLibs {
+        _egl: libloading::Library,
+        gles_primary: libloading::Library,
+        gles_fallback: Option<libloading::Library>,
+        egl_get_proc_address: EglGetProcAddressFn,
+        egl_get_display: EglGetDisplayFn,
+        egl_initialize: EglInitializeFn,
+        egl_terminate: EglTerminateFn,
+        egl_bind_api: Option<EglBindApiFn>,
+        egl_choose_config: EglChooseConfigFn,
+        egl_create_pbuffer_surface: EglCreatePbufferSurfaceFn,
+        egl_destroy_surface: EglDestroySurfaceFn,
+        egl_create_context: EglCreateContextFn,
+        egl_destroy_context: EglDestroyContextFn,
+        egl_make_current: EglMakeCurrentFn,
+    }
+
+    static EGL_LIBS: OnceLock<Option<EglLibs>> = OnceLock::new();
+
+    fn egl_libs() -> Option<&'static EglLibs> {
+        EGL_LIBS
+            .get_or_init(|| unsafe {
+                let egl = libloading::Library::new("libEGL.so").ok()?;
+                let (gles_primary, gles_fallback) =
+                    if let Ok(v3) = libloading::Library::new("libGLESv3.so") {
+                        let v2 = libloading::Library::new("libGLESv2.so").ok();
+                        (v3, v2)
+                    } else {
+                        let v2 = libloading::Library::new("libGLESv2.so").ok()?;
+                        (v2, None)
+                    };
+
+                let egl_get_proc_address = *egl.get::<EglGetProcAddressFn>(b"eglGetProcAddress\0").ok()?;
+                let egl_get_display = *egl.get::<EglGetDisplayFn>(b"eglGetDisplay\0").ok()?;
+                let egl_initialize = *egl.get::<EglInitializeFn>(b"eglInitialize\0").ok()?;
+                let egl_terminate = *egl.get::<EglTerminateFn>(b"eglTerminate\0").ok()?;
+                let egl_bind_api = egl.get::<EglBindApiFn>(b"eglBindAPI\0").ok().map(|s| *s);
+                let egl_choose_config = *egl.get::<EglChooseConfigFn>(b"eglChooseConfig\0").ok()?;
+                let egl_create_pbuffer_surface = *egl
+                    .get::<EglCreatePbufferSurfaceFn>(b"eglCreatePbufferSurface\0")
+                    .ok()?;
+                let egl_destroy_surface = *egl
+                    .get::<EglDestroySurfaceFn>(b"eglDestroySurface\0")
+                    .ok()?;
+                let egl_create_context = *egl
+                    .get::<EglCreateContextFn>(b"eglCreateContext\0")
+                    .ok()?;
+                let egl_destroy_context = *egl
+                    .get::<EglDestroyContextFn>(b"eglDestroyContext\0")
+                    .ok()?;
+                let egl_make_current = *egl.get::<EglMakeCurrentFn>(b"eglMakeCurrent\0").ok()?;
+
+                Some(EglLibs {
+                    _egl: egl,
+                    gles_primary,
+                    gles_fallback,
+                    egl_get_proc_address,
+                    egl_get_display,
+                    egl_initialize,
+                    egl_terminate,
+                    egl_bind_api,
+                    egl_choose_config,
+                    egl_create_pbuffer_surface,
+                    egl_destroy_surface,
+                    egl_create_context,
+                    egl_destroy_context,
+                    egl_make_current,
+                })
+            })
+            .as_ref()
+    }
+
+    /// Resolve um símbolo OpenGL ES via `eglGetProcAddress` com fallback para `dlsym`
+    /// em `libGLESv3.so` / `libGLESv2.so`.
+    ///
+    /// # Safety
+    /// `sym` deve ser nulo ou uma string C terminada em NUL válida.
+    pub unsafe extern "C" fn get_proc_address(sym: *const c_char) -> *const c_void {
+        if sym.is_null() {
+            return ptr::null();
+        }
+        let Some(libs) = egl_libs() else {
+            return ptr::null();
+        };
+        let p = (libs.egl_get_proc_address)(sym);
+        if !p.is_null() {
+            return p;
+        }
+        let name_bytes = CStr::from_ptr(sym).to_bytes_with_nul();
+        if let Ok(func) = libs.gles_primary.get::<unsafe extern "C" fn()>(name_bytes) {
+            let ptr = (*func) as *const c_void;
+            if !ptr.is_null() {
+                return ptr;
+            }
+        }
+        if let Some(ref fallback) = libs.gles_fallback {
+            if let Ok(func) = fallback.get::<unsafe extern "C" fn()>(name_bytes) {
+                let ptr = (*func) as *const c_void;
+                if !ptr.is_null() {
+                    return ptr;
+                }
+            }
+        }
+        ptr::null()
+    }
+
+    struct GlesFns {
+        gen_textures: GlGenTexturesFn,
+        delete_textures: GlDeleteTexturesFn,
+        bind_texture: GlBindTextureFn,
+        tex_parameteri: GlTexParameteriFn,
+        tex_image2d: GlTexImage2DFn,
+        read_pixels: GlReadPixelsFn,
+        gen_framebuffers: GlGenFramebuffersFn,
+        delete_framebuffers: GlDeleteFramebuffersFn,
+        bind_framebuffer: GlBindFramebufferFn,
+        framebuffer_texture2d: GlFramebufferTexture2DFn,
+        gen_renderbuffers: GlGenRenderbuffersFn,
+        delete_renderbuffers: GlDeleteRenderbuffersFn,
+        bind_renderbuffer: GlBindRenderbufferFn,
+        renderbuffer_storage: GlRenderbufferStorageFn,
+        framebuffer_renderbuffer: GlFramebufferRenderbufferFn,
+        check_framebuffer_status: GlCheckFramebufferStatusFn,
+    }
+
+    impl GlesFns {
+        unsafe fn load() -> Option<Self> {
+            macro_rules! load_gles {
+                ($name:literal, $ty:ty) => {{
+                    let p = get_proc_address($name.as_ptr() as *const c_char);
+                    if p.is_null() {
+                        return None;
+                    }
+                    std::mem::transmute::<*const c_void, $ty>(p)
+                }};
+            }
+
+            Some(Self {
+                gen_textures: load_gles!(b"glGenTextures\0", GlGenTexturesFn),
+                delete_textures: load_gles!(b"glDeleteTextures\0", GlDeleteTexturesFn),
+                bind_texture: load_gles!(b"glBindTexture\0", GlBindTextureFn),
+                tex_parameteri: load_gles!(b"glTexParameteri\0", GlTexParameteriFn),
+                tex_image2d: load_gles!(b"glTexImage2D\0", GlTexImage2DFn),
+                read_pixels: load_gles!(b"glReadPixels\0", GlReadPixelsFn),
+                gen_framebuffers: load_gles!(b"glGenFramebuffers\0", GlGenFramebuffersFn),
+                delete_framebuffers: load_gles!(b"glDeleteFramebuffers\0", GlDeleteFramebuffersFn),
+                bind_framebuffer: load_gles!(b"glBindFramebuffer\0", GlBindFramebufferFn),
+                framebuffer_texture2d: load_gles!(
+                    b"glFramebufferTexture2D\0",
+                    GlFramebufferTexture2DFn
+                ),
+                gen_renderbuffers: load_gles!(b"glGenRenderbuffers\0", GlGenRenderbuffersFn),
+                delete_renderbuffers: load_gles!(
+                    b"glDeleteRenderbuffers\0",
+                    GlDeleteRenderbuffersFn
+                ),
+                bind_renderbuffer: load_gles!(b"glBindRenderbuffer\0", GlBindRenderbufferFn),
+                renderbuffer_storage: load_gles!(
+                    b"glRenderbufferStorage\0",
+                    GlRenderbufferStorageFn
+                ),
+                framebuffer_renderbuffer: load_gles!(
+                    b"glFramebufferRenderbuffer\0",
+                    GlFramebufferRenderbufferFn
+                ),
+                check_framebuffer_status: load_gles!(
+                    b"glCheckFramebufferStatus\0",
+                    GlCheckFramebufferStatusFn
+                ),
+            })
+        }
+    }
+
+    pub struct GlOffscreen {
+        display: EGLDisplay,
+        surface: EGLSurface,
+        context: EGLContext,
+        pub fbo: c_uint,
+        color_tex: c_uint,
+        depth_rbo: c_uint,
+        width: u32,
+        height: u32,
+        gl: GlesFns,
+    }
+
+    impl GlOffscreen {
+        pub fn new(width: u32, height: u32, core: Option<(u32, u32)>) -> Option<Self> {
+            let libs = egl_libs()?;
+            unsafe {
+                let display = (libs.egl_get_display)(EGL_DEFAULT_DISPLAY);
+                if display == EGL_NO_DISPLAY {
+                    return None;
+                }
+                let mut egl_major: EGLint = 0;
+                let mut egl_minor: EGLint = 0;
+                if (libs.egl_initialize)(display, &mut egl_major, &mut egl_minor) == EGL_FALSE {
+                    return None;
+                }
+                if let Some(bind_api) = libs.egl_bind_api {
+                    let _ = bind_api(EGL_OPENGL_ES_API);
+                }
+
+                let choose_cfg = |renderable_bit: EGLint| -> Option<EGLConfig> {
+                    let attribs = [
+                        EGL_SURFACE_TYPE,
+                        EGL_PBUFFER_BIT,
+                        EGL_RENDERABLE_TYPE,
+                        renderable_bit,
+                        EGL_RED_SIZE,
+                        8,
+                        EGL_GREEN_SIZE,
+                        8,
+                        EGL_BLUE_SIZE,
+                        8,
+                        EGL_ALPHA_SIZE,
+                        8,
+                        EGL_NONE,
+                    ];
+                    let mut cfg: EGLConfig = ptr::null_mut();
+                    let mut num_cfg: EGLint = 0;
+                    let ok = (libs.egl_choose_config)(
+                        display,
+                        attribs.as_ptr(),
+                        &mut cfg,
+                        1,
+                        &mut num_cfg,
+                    );
+                    if ok != EGL_FALSE && num_cfg > 0 && !cfg.is_null() {
+                        Some(cfg)
+                    } else {
+                        None
+                    }
+                };
+
+                let prefer_es3 = !matches!(core, Some((2, _)));
+                let (config, is_es3_cfg) = if prefer_es3 {
+                    if let Some(cfg) = choose_cfg(EGL_OPENGL_ES3_BIT) {
+                        (cfg, true)
+                    } else if let Some(cfg) = choose_cfg(EGL_OPENGL_ES2_BIT) {
+                        (cfg, false)
+                    } else {
+                        (libs.egl_terminate)(display);
+                        return None;
+                    }
+                } else if let Some(cfg) = choose_cfg(EGL_OPENGL_ES2_BIT) {
+                    (cfg, false)
+                } else if let Some(cfg) = choose_cfg(EGL_OPENGL_ES3_BIT) {
+                    (cfg, true)
+                } else {
+                    (libs.egl_terminate)(display);
+                    return None;
+                };
+
+                let pbuffer_attribs = [EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE];
+                let surface =
+                    (libs.egl_create_pbuffer_surface)(display, config, pbuffer_attribs.as_ptr());
+                if surface == EGL_NO_SURFACE {
+                    (libs.egl_terminate)(display);
+                    return None;
+                }
+
+                let mut context = EGL_NO_CONTEXT;
+                if is_es3_cfg {
+                    if let Some((maj, min)) = core {
+                        if maj >= 3 && min > 0 {
+                            let attrs = [
+                                EGL_CONTEXT_CLIENT_VERSION,
+                                maj as EGLint,
+                                EGL_CONTEXT_MINOR_VERSION,
+                                min as EGLint,
+                                EGL_NONE,
+                            ];
+                            context = (libs.egl_create_context)(
+                                display,
+                                config,
+                                EGL_NO_CONTEXT,
+                                attrs.as_ptr(),
+                            );
+                        }
+                    }
+                    if context == EGL_NO_CONTEXT {
+                        let attrs = [EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE];
+                        context = (libs.egl_create_context)(
+                            display,
+                            config,
+                            EGL_NO_CONTEXT,
+                            attrs.as_ptr(),
+                        );
+                    }
+                }
+                if context == EGL_NO_CONTEXT {
+                    let attrs = [EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE];
+                    context = (libs.egl_create_context)(
+                        display,
+                        config,
+                        EGL_NO_CONTEXT,
+                        attrs.as_ptr(),
+                    );
+                }
+
+                if context == EGL_NO_CONTEXT {
+                    (libs.egl_destroy_surface)(display, surface);
+                    (libs.egl_terminate)(display);
+                    return None;
+                }
+
+                if (libs.egl_make_current)(display, surface, surface, context) == EGL_FALSE {
+                    (libs.egl_destroy_context)(display, context);
+                    (libs.egl_destroy_surface)(display, surface);
+                    (libs.egl_terminate)(display);
+                    return None;
+                }
+
+                let Some(gl) = GlesFns::load() else {
+                    (libs.egl_make_current)(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+                    (libs.egl_destroy_context)(display, context);
+                    (libs.egl_destroy_surface)(display, surface);
+                    (libs.egl_terminate)(display);
+                    return None;
+                };
+
+                let mut fbo = 0u32;
+                let mut color_tex = 0u32;
+                let mut depth_rbo = 0u32;
+                (gl.gen_framebuffers)(1, &mut fbo);
+                (gl.gen_textures)(1, &mut color_tex);
+                (gl.gen_renderbuffers)(1, &mut depth_rbo);
+
+                let mut ctx = Self {
+                    display,
+                    surface,
+                    context,
+                    fbo,
+                    color_tex,
+                    depth_rbo,
+                    width: 0,
+                    height: 0,
+                    gl,
+                };
+                if !ctx.ensure_size(width.max(640), height.max(480)) {
+                    return None;
+                }
+                Some(ctx)
+            }
+        }
+
+        pub fn ensure_size(&mut self, w: u32, h: u32) -> bool {
+            if w == 0 || h == 0 || w > 16384 || h > 16384 || self.fbo == 0 {
+                return false;
+            }
+            if self.width >= w && self.height >= h {
+                return true;
+            }
+            let (w, h) = (w.max(self.width), h.max(self.height));
+            unsafe {
+                (self.gl.bind_framebuffer)(GL_FRAMEBUFFER, self.fbo);
+                (self.gl.bind_texture)(GL_TEXTURE_2D, self.color_tex);
+                (self.gl.tex_parameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                (self.gl.tex_parameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                (self.gl.tex_image2d)(
+                    GL_TEXTURE_2D,
+                    0,
+                    GL_RGBA as c_int,
+                    w as c_int,
+                    h as c_int,
+                    0,
+                    GL_RGBA,
+                    GL_UNSIGNED_BYTE,
+                    ptr::null(),
+                );
+                (self.gl.framebuffer_texture2d)(
+                    GL_FRAMEBUFFER,
+                    GL_COLOR_ATTACHMENT0,
+                    GL_TEXTURE_2D,
+                    self.color_tex,
+                    0,
+                );
+
+                (self.gl.bind_renderbuffer)(GL_RENDERBUFFER, self.depth_rbo);
+                (self.gl.renderbuffer_storage)(
+                    GL_RENDERBUFFER,
+                    GL_DEPTH24_STENCIL8,
+                    w as c_int,
+                    h as c_int,
+                );
+                (self.gl.framebuffer_renderbuffer)(
+                    GL_FRAMEBUFFER,
+                    GL_DEPTH_STENCIL_ATTACHMENT,
+                    GL_RENDERBUFFER,
+                    self.depth_rbo,
+                );
+
+                let mut status = (self.gl.check_framebuffer_status)(GL_FRAMEBUFFER);
+                if status != GL_FRAMEBUFFER_COMPLETE {
+                    // Fallback para GPUs/contextos ES2 sem packed depth24+stencil8.
+                    (self.gl.framebuffer_renderbuffer)(
+                        GL_FRAMEBUFFER,
+                        GL_STENCIL_ATTACHMENT,
+                        GL_RENDERBUFFER,
+                        0,
+                    );
+                    (self.gl.renderbuffer_storage)(
+                        GL_RENDERBUFFER,
+                        GL_DEPTH_COMPONENT16,
+                        w as c_int,
+                        h as c_int,
+                    );
+                    (self.gl.framebuffer_renderbuffer)(
+                        GL_FRAMEBUFFER,
+                        GL_DEPTH_ATTACHMENT,
+                        GL_RENDERBUFFER,
+                        self.depth_rbo,
+                    );
+                    status = (self.gl.check_framebuffer_status)(GL_FRAMEBUFFER);
+                }
+
+                if status != GL_FRAMEBUFFER_COMPLETE {
+                    return false;
+                }
+                self.width = w;
+                self.height = h;
+                true
+            }
+        }
+
+        pub fn fits(&self, w: u32, h: u32) -> bool {
+            w <= self.width && h <= self.height
+        }
+
+        pub fn read_rgba(&mut self, width: u32, height: u32, flip_y: bool, dst: &mut Vec<u8>) {
+            let byte_len = (width as usize).saturating_mul(height as usize).saturating_mul(4);
+            if dst.len() != byte_len {
+                dst.resize(byte_len, 0);
+            }
+            unsafe {
+                (self.gl.bind_framebuffer)(GL_FRAMEBUFFER, self.fbo);
+                (self.gl.read_pixels)(
+                    0,
+                    0,
+                    width as c_int,
+                    height as c_int,
+                    GL_RGBA,
+                    GL_UNSIGNED_BYTE,
+                    dst.as_mut_ptr() as *mut c_void,
+                );
+            }
+            if flip_y && height > 1 {
+                flip_rgba_rows(dst, width, height);
+            }
+        }
+    }
+
+    impl Drop for GlOffscreen {
+        fn drop(&mut self) {
+            unsafe {
+                let libs = egl_libs();
+                if let Some(libs) = libs {
+                    if self.display != EGL_NO_DISPLAY
+                        && self.surface != EGL_NO_SURFACE
+                        && self.context != EGL_NO_CONTEXT
+                    {
+                        let _ = (libs.egl_make_current)(
+                            self.display,
+                            self.surface,
+                            self.surface,
+                            self.context,
+                        );
+                    }
+                }
+                if self.fbo != 0 {
+                    (self.gl.delete_framebuffers)(1, &self.fbo);
+                }
+                if self.color_tex != 0 {
+                    (self.gl.delete_textures)(1, &self.color_tex);
+                }
+                if self.depth_rbo != 0 {
+                    (self.gl.delete_renderbuffers)(1, &self.depth_rbo);
+                }
+                if let Some(libs) = libs {
+                    if self.display != EGL_NO_DISPLAY {
+                        (libs.egl_make_current)(
+                            self.display,
+                            EGL_NO_SURFACE,
+                            EGL_NO_SURFACE,
+                            EGL_NO_CONTEXT,
+                        );
+                        if self.context != EGL_NO_CONTEXT {
+                            (libs.egl_destroy_context)(self.display, self.context);
+                        }
+                        if self.surface != EGL_NO_SURFACE {
+                            (libs.egl_destroy_surface)(self.display, self.surface);
+                        }
+                        (libs.egl_terminate)(self.display);
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[cfg(target_os = "windows")]
 pub use win_gl::{get_proc_address, GlOffscreen};
 
-/// Stub não-Windows para resolução de símbolos OpenGL.
+#[cfg(target_os = "android")]
+pub use android_egl::{get_proc_address, GlOffscreen};
+
+/// Stub para plataformas sem backend OpenGL/EGL offscreen implementado.
 ///
 /// # Safety
 /// `_sym` deve ser nulo ou uma string C terminada em NUL válida.
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "android")))]
 pub unsafe extern "C" fn get_proc_address(_sym: *const c_char) -> *const c_void {
     std::ptr::null()
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "android")))]
 pub struct GlOffscreen {
     pub fbo: c_uint,
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "android")))]
 impl GlOffscreen {
     pub fn new(_w: u32, _h: u32, _core: Option<(u32, u32)>) -> Option<Self> {
         None
@@ -531,4 +1153,31 @@ impl GlOffscreen {
     pub fn ensure_size(&mut self, _w: u32, _h: u32) -> bool { false }
     pub fn fits(&self, _w: u32, _h: u32) -> bool { false }
     pub fn read_rgba(&mut self, _w: u32, _h: u32, _flip_y: bool, _dst: &mut Vec<u8>) {}
+}
+
+#[cfg(test)]
+mod common_tests {
+    use super::flip_rgba_rows;
+
+    #[test]
+    fn flip_rgba_rows_reverses_vertical_order() {
+        let mut buf = vec![
+            1, 2, 3, 4, // row 0
+            5, 6, 7, 8, // row 1
+            9, 10, 11, 12, // row 2
+        ];
+        flip_rgba_rows(&mut buf, 1, 3);
+        assert_eq!(buf, vec![9, 10, 11, 12, 5, 6, 7, 8, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn flip_rgba_rows_handles_single_row_and_empty() {
+        let mut single = vec![10, 20, 30, 40];
+        flip_rgba_rows(&mut single, 1, 1);
+        assert_eq!(single, vec![10, 20, 30, 40]);
+
+        let mut empty: Vec<u8> = Vec::new();
+        flip_rgba_rows(&mut empty, 0, 0);
+        assert!(empty.is_empty());
+    }
 }

@@ -5,7 +5,8 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart'
+    show EventChannel, MethodChannel, PlatformException;
 
 import '../../features/library/rom_archive.dart';
 
@@ -321,19 +322,52 @@ class NativeBridge {
   _EmuPollUiSticksDart? _pollUiSticks;
   Pointer<Float>? _stickBuf;
 
+  static const MethodChannel _androidChannel =
+      MethodChannel('universal_emu/android');
+  static const EventChannel _androidImportProgressChannel =
+      EventChannel('universal_emu/android_import_progress');
+  Stream<Map<String, dynamic>>? _androidImportProgressStream;
+
   String? _androidDataDir;
   String? _androidNativeLibDir;
+
+  /// Stream de progresso da importação SAF no Android
+  /// (`current`, `total`, `fileName`, `percent`, `done`, `cancelled`, `error`).
+  /// Retorna stream vazia em plataformas não-Android.
+  Stream<Map<String, dynamic>> get androidImportProgressStream {
+    if (!Platform.isAndroid) {
+      return const Stream<Map<String, dynamic>>.empty();
+    }
+    return _androidImportProgressStream ??= _androidImportProgressChannel
+        .receiveBroadcastStream()
+        .map<Map<String, dynamic>>((dynamic event) {
+      if (event is Map) {
+        return event.map<String, dynamic>(
+          (dynamic key, dynamic value) => MapEntry(key.toString(), value),
+        );
+      }
+      return const <String, dynamic>{};
+    });
+  }
+
+  /// Solicita o cancelamento da importação SAF em andamento no Android.
+  Future<void> cancelAndroidImport() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _androidChannel.invokeMethod<void>('cancelImport');
+    } catch (_) {}
+  }
 
   /// Inicializa os diretórios nativos no Android via MethodChannel (`filesDir` e `nativeLibraryDir`).
   Future<void> initPlatformStorage() async {
     if (!Platform.isAndroid || _androidDataDir != null) return;
     try {
-      const ch = MethodChannel('universal_emu/android');
-      final dir = await ch.invokeMethod<String>('getAppFilesDir');
+      final dir = await _androidChannel.invokeMethod<String>('getAppFilesDir');
       if (dir != null && dir.isNotEmpty) {
         _androidDataDir = dir;
       }
-      final nativeDir = await ch.invokeMethod<String>('getNativeLibDir');
+      final nativeDir =
+          await _androidChannel.invokeMethod<String>('getNativeLibDir');
       if (nativeDir != null && nativeDir.isNotEmpty) {
         _androidNativeLibDir = nativeDir;
       }
@@ -1235,9 +1269,12 @@ class NativeBridge {
   Future<List<String>> pickRomFiles({Set<String>? allowedExtensions}) async {
     if (Platform.isAndroid) {
       try {
-        const ch = MethodChannel('universal_emu/android');
-        final list = await ch.invokeListMethod<String>('pickRomFiles');
+        final list =
+            await _androidChannel.invokeListMethod<String>('pickRomFiles');
         return list ?? const <String>[];
+      } on PlatformException catch (e) {
+        if (e.code == 'INSUFFICIENT_STORAGE') rethrow;
+        return const <String>[];
       } catch (_) {
         return const <String>[];
       }
@@ -1278,8 +1315,7 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
   Future<List<String>> pickRomFolder({Set<String>? allowedExtensions}) async {
     if (Platform.isAndroid) {
       try {
-        const ch = MethodChannel('universal_emu/android');
-        final list = await ch.invokeListMethod<String>(
+        final list = await _androidChannel.invokeListMethod<String>(
           'pickRomFolder',
           <String, dynamic>{
             if (allowedExtensions != null && allowedExtensions.isNotEmpty)
@@ -1287,6 +1323,9 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
           },
         );
         return list ?? const <String>[];
+      } on PlatformException catch (e) {
+        if (e.code == 'INSUFFICIENT_STORAGE') rethrow;
+        return const <String>[];
       } catch (_) {
         return const <String>[];
       }

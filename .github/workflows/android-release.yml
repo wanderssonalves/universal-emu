@@ -3,6 +3,18 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      # Android API 29+ (targetSdk >= 29) enforces W^X / SELinux policies that block
+      # dlopen() on shared libraries outside the APK's nativeLibraryDir. Bundling
+      # libretro .so cores into jniLibs/arm64-v8a/ is therefore required for Google Play
+      # and Android 10-15 compatibility.
+      bundle_all_cores:
+        description: >-
+          Bundle all Android arm64-v8a libretro cores into jniLibs/arm64-v8a/
+          (when false, only essential cores are bundled).
+        required: false
+        type: boolean
+        default: true
 permissions:
   contents: read
 jobs:
@@ -27,6 +39,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
+          components: clippy
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
@@ -35,6 +48,12 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine
+
+      - name: Verify Rust engine (host tests & clippy)
+        working-directory: engine
+        run: |
+          cargo test --workspace --locked
+          cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Build libbridge.so (arm64-v8a)
         working-directory: engine
@@ -50,37 +69,85 @@ jobs:
             exit 1
           fi
 
+      # Android API 29+ (targetSdk >= 29) W^X policy prohibits dlopen() on binaries
+      # downloaded to writable app storage outside nativeLibraryDir. Pre-bundling
+      # verified ELF .so cores into app/android/app/src/main/jniLibs/arm64-v8a/
+      # ensures Play Store and Android 10-15 compatibility out of the box.
       - name: Bundle Android libretro cores (arm64-v8a)
+        env:
+          BUNDLE_ALL_CORES: ${{ github.event_name != 'workflow_dispatch' || inputs.bundle_all_cores }}
         run: |
           python3 - <<'PY'
-          import json, os, urllib.request, zipfile, io
+          import io
+          import json
+          import os
+          import sys
+          import urllib.request
+          import zipfile
+
+          ELF_MAGIC = b"\x7fELF"
+          MIN_SO_BYTES = 32768
+          ESSENTIAL_CORES = {"mgba", "snes9x", "fceumm", "pcsx_rearmed"}
+          bundle_all = os.environ.get("BUNDLE_ALL_CORES", "true").strip().lower() != "false"
+
           out_dir = "app/android/app/src/main/jniLibs/arm64-v8a"
           os.makedirs(out_dir, exist_ok=True)
           with open("cores_catalog.json", "r", encoding="utf-8") as f:
               cat = json.load(f)
-          bundled = 0
+
+          bundled_ids = set()
+          essential_failures = []
+
           for core in cat.get("cores", []):
+              cid = core.get("id", "unknown")
+              is_essential = cid in ESSENTIAL_CORES
+              if not bundle_all and not is_essential:
+                  continue
               url = core.get("downloads", {}).get("android-arm64")
               if not url:
+                  if is_essential:
+                      essential_failures.append(f"{cid}: missing android-arm64 download URL")
                   continue
-              cid = core.get("id", "unknown")
               try:
                   req = urllib.request.Request(url, headers={"User-Agent": "UniversalEmu-CI"})
                   with urllib.request.urlopen(req, timeout=45) as resp:
                       data = resp.read()
                   with zipfile.ZipFile(io.BytesIO(data)) as zf:
-                      for name in zf.namelist():
-                          if name.endswith(".so"):
-                              base = os.path.basename(name)
-                              target = base if base.startswith("lib") else f"lib{base}"
-                              with open(os.path.join(out_dir, target), "wb") as out:
-                                  out.write(zf.read(name))
-                              print(f"Bundled {cid} -> {target}")
-                              bundled += 1
-                              break
+                      so_member = next((n for n in zf.namelist() if n.endswith(".so")), None)
+                      if not so_member:
+                          raise ValueError("archive contains no .so binary")
+                      so_bytes = zf.read(so_member)
+                      if not so_bytes.startswith(ELF_MAGIC):
+                          raise ValueError(
+                              f"invalid ELF magic ({so_bytes[:4]!r}) in {so_member}"
+                          )
+                      if len(so_bytes) < MIN_SO_BYTES:
+                          raise ValueError(
+                              f"binary too small ({len(so_bytes)} bytes < {MIN_SO_BYTES}) in {so_member}"
+                          )
+                      base = os.path.basename(so_member)
+                      target = base if base.startswith("lib") else f"lib{base}"
+                      with open(os.path.join(out_dir, target), "wb") as out:
+                          out.write(so_bytes)
+                      print(f"Bundled {cid} -> {target} ({len(so_bytes)} bytes, ELF verified)")
+                      bundled_ids.add(cid)
               except Exception as e:
-                  print(f"Warning: skipped {cid} ({e})")
-          print(f"Total bundled Android cores: {bundled}")
+                  if is_essential:
+                      print(f"ERROR: essential core {cid} failed ({e})", file=sys.stderr)
+                      essential_failures.append(f"{cid}: {e}")
+                  else:
+                      print(f"Warning: skipped optional core {cid} ({e})")
+
+          missing_essential = sorted(ESSENTIAL_CORES - bundled_ids)
+          if essential_failures or missing_essential:
+              print(
+                  f"FATAL: essential Android cores missing or invalid: "
+                  f"missing={missing_essential}, errors={essential_failures}",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          print(f"Total bundled Android cores: {len(bundled_ids)} (bundle_all={bundle_all})")
           PY
 
       - name: Flutter dependencies & tests

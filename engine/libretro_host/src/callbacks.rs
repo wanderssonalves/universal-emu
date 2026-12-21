@@ -306,6 +306,10 @@ pub fn current_fps() -> f64 {
     })
 }
 
+/// Retorna o ID do framebuffer OpenGL atual para cores com HW render.
+///
+/// # Safety
+/// Deve ser chamado apenas pela thread do core libretro com contexto ativo.
 pub unsafe extern "C" fn hw_get_current_framebuffer() -> usize {
     ACTIVE_CTX.with(|cell| {
         cell.borrow()
@@ -348,6 +352,10 @@ pub fn notify_hw_context_destroy() {
     }
 }
 
+/// Callback de log libretro.
+///
+/// # Safety
+/// `fmt` deve ser nulo ou apontar para uma string C terminada em NUL válida.
 pub unsafe extern "C" fn log_callback(level: c_uint, fmt: *const c_char) {
     if fmt.is_null() {
         return;
@@ -362,6 +370,10 @@ pub unsafe extern "C" fn log_callback(level: c_uint, fmt: *const c_char) {
     }
 }
 
+/// Callback de ambiente libretro (`RETRO_ENVIRONMENT_*`).
+///
+/// # Safety
+/// `data` deve obedecer ao contrato de ponteiro/tipo definido pela especificação libretro para `cmd`.
 pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) -> bool {
     ACTIVE_CTX.with(|cell| {
         let mut borrow = cell.borrow_mut();
@@ -633,6 +645,11 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
     })
 }
 
+/// Callback de atualização de vídeo libretro.
+///
+/// # Safety
+/// Quando `data` não for nulo nem `RETRO_HW_FRAME_BUFFER_VALID`, deve apontar para ao menos
+/// `pitch * height` bytes legíveis no formato de pixel negociado com o core.
 pub unsafe extern "C" fn video_refresh_callback(
     data: *const c_void,
     width: c_uint,
@@ -709,6 +726,10 @@ pub unsafe extern "C" fn video_refresh_callback(
     });
 }
 
+/// Callback de amostra de áudio estéreo libretro.
+///
+/// # Safety
+/// Deve ser chamado apenas na thread de execução do core libretro.
 pub unsafe extern "C" fn audio_sample_callback(left: i16, right: i16) {
     if let Some(probe) = crate::PROBE.get() {
         probe.pcm(&[left, right], f64::from_bits(PROBE_RATE.load(Ordering::Relaxed)));
@@ -721,6 +742,10 @@ pub unsafe extern "C" fn audio_sample_callback(left: i16, right: i16) {
     });
 }
 
+/// Callback de lote de áudio estéreo libretro.
+///
+/// # Safety
+/// Quando `data` não for nulo e `frames > 0`, `data` deve apontar para ao menos `frames * 2` valores `i16` legíveis.
 pub unsafe extern "C" fn audio_sample_batch_callback(data: *const i16, frames: usize) -> usize {
     if data.is_null() || frames == 0 {
         return 0;
@@ -740,10 +765,18 @@ pub unsafe extern "C" fn audio_sample_batch_callback(data: *const i16, frames: u
     })
 }
 
+/// Callback de polling de entrada libretro.
+///
+/// # Safety
+/// Deve ser chamado apenas na thread de execução do core libretro.
 pub unsafe extern "C" fn input_poll_callback() {
     // Input é atualizado assincronamente via EmuCommand::UpdateInput.
 }
 
+/// Callback de leitura de estado de entrada libretro.
+///
+/// # Safety
+/// Deve ser chamado apenas na thread de execução do core libretro.
 pub unsafe extern "C" fn input_state_callback(
     port: c_uint,
     device: c_uint,
@@ -806,8 +839,10 @@ pub unsafe extern "C" fn input_state_callback(
             6 /* RETRO_DEVICE_POINTER */ => match id {
                 0 /* RETRO_DEVICE_ID_POINTER_X */ => ctx.touch_x,
                 1 /* RETRO_DEVICE_ID_POINTER_Y */ => ctx.touch_y,
-                2 /* RETRO_DEVICE_ID_POINTER_PRESSED */ => {
-                    if ctx.touch_frames_remaining > 0 { 1 } else { 0 }
+                2 /* RETRO_DEVICE_ID_POINTER_PRESSED */
+                    if ctx.touch_frames_remaining > 0 =>
+                {
+                    1
                 }
                 _ => 0,
             },

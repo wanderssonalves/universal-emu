@@ -1,11 +1,48 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+}
+
+fun signingProp(key: String, vararg legacyKeys: String): String? {
+    val envVal = System.getenv(key)?.trim()
+    if (!envVal.isNullOrEmpty()) return envVal
+    val propVal = keystoreProperties.getProperty(key)?.trim()
+    if (!propVal.isNullOrEmpty()) return propVal
+    for (legacy in legacyKeys) {
+        val legacyVal = keystoreProperties.getProperty(legacy)?.trim()
+        if (!legacyVal.isNullOrEmpty()) return legacyVal
+    }
+    return null
+}
+
+val releaseKeystorePath = signingProp("KEYSTORE_PATH", "storeFile")
+val releaseKeystorePassword = signingProp("KEYSTORE_PASSWORD", "storePassword")
+val releaseKeyAlias = signingProp("KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = signingProp("KEY_PASSWORD", "keyPassword")
+
+val releaseStoreFile = releaseKeystorePath?.let { path ->
+    val direct = file(path)
+    if (direct.exists()) direct else rootProject.file(path)
+}
+
+val hasReleaseSigning = releaseStoreFile != null &&
+    releaseStoreFile.exists() &&
+    !releaseKeystorePassword.isNullOrEmpty() &&
+    !releaseKeyAlias.isNullOrEmpty() &&
+    !releaseKeyPassword.isNullOrEmpty()
+
 android {
-    namespace = "com.example.universal_emu"
+    namespace = "io.github.wanderssonalves.universal_emu"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,8 +52,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.universal_emu"
+        applicationId = "io.github.wanderssonalves.universal_emu"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -35,11 +71,24 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

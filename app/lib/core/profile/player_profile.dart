@@ -1,9 +1,133 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
 import '../bridge/native_bridge.dart';
+
+/// Armazena credenciais do RetroAchievements fora de `profile.json`, em
+/// `ra_credentials.dat` com envelope versionado e ofuscação XOR/Base64.
+class RaCredentialStore {
+  static const String fileName = 'ra_credentials.dat';
+  static const int envelopeVersion = 1;
+  static const String algorithm = 'xor-b64-v1';
+
+  static final Uint8List _appKey = Uint8List.fromList(
+    utf8.encode('UniversalEmu::RA::CredentialStore::v1::KeyMaterial'),
+  );
+
+  final String Function() _dirProvider;
+
+  RaCredentialStore({String Function()? dirProvider})
+      : _dirProvider = dirProvider ?? (() => NativeBridge.instance.dataRootDir);
+
+  File get _file => File('${_dirProvider()}${Platform.pathSeparator}$fileName');
+
+  static Uint8List _xorBytes(Uint8List input, Uint8List salt) {
+    final out = Uint8List(input.length);
+    var state = 0x9E3779B9;
+    for (final b in salt) {
+      state = ((state * 31) ^ b) & 0xFFFFFFFF;
+    }
+    for (var i = 0; i < input.length; i++) {
+      final k = _appKey[i % _appKey.length];
+      final s = salt[i % salt.length];
+      state = ((state * 1664525 + 1013904223) ^ k ^ s) & 0xFFFFFFFF;
+      final mask = (state >> 16) & 0xFF;
+      out[i] = input[i] ^ mask;
+    }
+    return out;
+  }
+
+  static String encodeEnvelope({String? username, required String token}) {
+    final rng = Random.secure();
+    final salt = Uint8List.fromList(
+      List<int>.generate(16, (_) => rng.nextInt(256)),
+    );
+    final plain = Uint8List.fromList(
+      utf8.encode(jsonEncode(<String, dynamic>{
+        'username': username,
+        'token': token,
+      })),
+    );
+    final obfuscated = _xorBytes(plain, salt);
+    return jsonEncode(<String, dynamic>{
+      'v': envelopeVersion,
+      'alg': algorithm,
+      'salt': base64Encode(salt),
+      'payload': base64Encode(obfuscated),
+    });
+  }
+
+  static ({String? username, String token})? decodeEnvelope(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      if (decoded['v'] != envelopeVersion) return null;
+      if (decoded['alg'] != algorithm) return null;
+      final saltB64 = decoded['salt'] as String?;
+      final payloadB64 = decoded['payload'] as String?;
+      if (saltB64 == null || payloadB64 == null) return null;
+      final salt = Uint8List.fromList(base64Decode(saltB64));
+      final payload = Uint8List.fromList(base64Decode(payloadB64));
+      if (salt.isEmpty || payload.isEmpty) return null;
+      final plainBytes = _xorBytes(payload, salt);
+      final inner = jsonDecode(utf8.decode(plainBytes));
+      if (inner is! Map<String, dynamic>) return null;
+      final token = inner['token'] as String?;
+      if (token == null || token.isEmpty) return null;
+      return (username: inner['username'] as String?, token: token);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<({String? username, String token})?> read() async {
+    if (kIsWeb) return null;
+    try {
+      final file = _file;
+      if (!file.existsSync()) return null;
+      final raw = await file.readAsString();
+      if (raw.trim().isEmpty) return null;
+      return decodeEnvelope(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> write({String? username, required String token}) async {
+    if (kIsWeb) return;
+    final file = _file;
+    final dir = file.parent;
+    if (!dir.existsSync()) {
+      dir.createSync(recursive: true);
+    }
+    final envelope = encodeEnvelope(username: username, token: token);
+    final tmp = File('${file.path}.tmp');
+    await tmp.writeAsString(envelope, flush: true);
+    try {
+      await tmp.rename(file.path);
+    } catch (_) {
+      await file.writeAsString(envelope, flush: true);
+      if (tmp.existsSync()) {
+        try {
+          tmp.deleteSync();
+        } catch (_) {}
+      }
+    }
+  }
+
+  Future<void> clear() async {
+    if (kIsWeb) return;
+    try {
+      final file = _file;
+      if (file.existsSync()) {
+        await file.delete();
+      }
+    } catch (_) {}
+  }
+}
 
 class UnlockedAchievementRecord {
   final int id;
@@ -94,10 +218,66 @@ class LevelProgress {
 }
 
 class PlayerProfileStore extends ChangeNotifier {
-  PlayerProfileStore._();
+  static const String defaultDisplayName = 'Jogador';
+
+  final Future<String?> Function() _loadProfileJson;
+  final Future<void> Function(String json) _saveProfileJson;
+  final RaCredentialStore _credentialStore;
+  final void Function(bool enabled) _setHardcoreNative;
+  final void Function() _logoutNative;
+  final Future<({Map<String, dynamic>? user, String? error})> Function(
+    String username,
+    String token,
+  ) _raLoginToken;
+
+  PlayerProfileStore._({
+    Future<String?> Function()? loadProfileJson,
+    Future<void> Function(String json)? saveProfileJson,
+    RaCredentialStore? credentialStore,
+    void Function(bool enabled)? setHardcoreNative,
+    void Function()? logoutNative,
+    Future<({Map<String, dynamic>? user, String? error})> Function(
+      String username,
+      String token,
+    )? raLoginToken,
+  })  : _loadProfileJson =
+            loadProfileJson ?? (() => NativeBridge.instance.loadProfileJson()),
+        _saveProfileJson = saveProfileJson ??
+            ((json) => NativeBridge.instance.saveProfileJson(json)),
+        _credentialStore = credentialStore ?? RaCredentialStore(),
+        _setHardcoreNative = setHardcoreNative ??
+            ((enabled) => NativeBridge.instance.raSetHardcore(enabled)),
+        _logoutNative =
+            logoutNative ?? (() => NativeBridge.instance.raLogout()),
+        _raLoginToken = raLoginToken ??
+            ((username, token) =>
+                NativeBridge.instance.raLoginToken(username, token));
+
+  @visibleForTesting
+  factory PlayerProfileStore.forTesting({
+    required Future<String?> Function() loadProfileJson,
+    required Future<void> Function(String json) saveProfileJson,
+    required RaCredentialStore credentialStore,
+    void Function(bool enabled)? setHardcoreNative,
+    void Function()? logoutNative,
+    Future<({Map<String, dynamic>? user, String? error})> Function(
+      String username,
+      String token,
+    )? raLoginToken,
+  }) =>
+      PlayerProfileStore._(
+        loadProfileJson: loadProfileJson,
+        saveProfileJson: saveProfileJson,
+        credentialStore: credentialStore,
+        setHardcoreNative: setHardcoreNative ?? (_) {},
+        logoutNative: logoutNative ?? () {},
+        raLoginToken: raLoginToken ??
+            (_, __) async => (user: null, error: 'offline-test'),
+      );
+
   static final PlayerProfileStore instance = PlayerProfileStore._();
 
-  String displayName = 'Wandersson';
+  String displayName = defaultDisplayName;
   String bio = 'Colecionador Retrô';
   String favoriteSystem = 'Game Boy Advance';
   String? avatarPath;
@@ -141,22 +321,32 @@ class PlayerProfileStore extends ChangeNotifier {
   LevelProgress get levelProgress => computeLevel(totalXp);
 
   Future<void> load() async {
+    var needsMigrationSave = false;
+    String? legacyToken;
+
     try {
-      final raw = await NativeBridge.instance.loadProfileJson();
+      final raw = await _loadProfileJson();
       if (raw != null && raw.isNotEmpty) {
         final m = jsonDecode(raw) as Map<String, dynamic>;
-        displayName = (m['displayName'] as String?) ?? 'Wandersson';
+        displayName = (m['displayName'] as String?) ?? defaultDisplayName;
         bio = (m['bio'] as String?) ?? 'Colecionador Retrô';
         favoriteSystem = (m['favoriteSystem'] as String?) ?? 'Game Boy Advance';
         avatarPath = m['avatarPath'] as String?;
         totalXp = (m['totalXp'] as int?) ?? 0;
         pendingPlaySeconds = (m['pendingPlaySeconds'] as int?) ?? 0;
         raUsername = m['raUsername'] as String?;
-        raToken = m['raToken'] as String?;
         raAvatarUrl = m['raAvatarUrl'] as String?;
         raScore = (m['raScore'] as int?) ?? 0;
         raScoreCasual = (m['raScoreCasual'] as int?) ?? 0;
         raHardcore = (m['raHardcore'] as bool?) ?? true;
+
+        if (m.containsKey('raToken')) {
+          final rawLegacy = m['raToken'] as String?;
+          if (rawLegacy != null && rawLegacy.isNotEmpty) {
+            legacyToken = rawLegacy;
+          }
+          needsMigrationSave = true;
+        }
 
         unlockedRaIds
           ..clear()
@@ -179,7 +369,25 @@ class PlayerProfileStore extends ChangeNotifier {
       }
     } catch (_) {}
 
-    NativeBridge.instance.raSetHardcore(raHardcore);
+    final storedCreds = await _credentialStore.read();
+    if (storedCreds != null) {
+      raToken = storedCreds.token;
+      if ((raUsername == null || raUsername!.isEmpty) &&
+          storedCreds.username != null &&
+          storedCreds.username!.isNotEmpty) {
+        raUsername = storedCreds.username;
+      }
+    } else if (legacyToken != null) {
+      raToken = legacyToken;
+    } else {
+      raToken = null;
+    }
+
+    if (needsMigrationSave) {
+      await save();
+    }
+
+    _setHardcoreNative(raHardcore);
     notifyListeners();
 
     if (raUsername != null &&
@@ -195,7 +403,7 @@ class PlayerProfileStore extends ChangeNotifier {
     raError = null;
     notifyListeners();
 
-    final res = await NativeBridge.instance.raLoginToken(raUsername!, raToken!);
+    final res = await _raLoginToken(raUsername!, raToken!);
     raConnecting = false;
     if (res.user != null) {
       _applyRaUser(res.user!);
@@ -231,7 +439,7 @@ class PlayerProfileStore extends ChangeNotifier {
   }
 
   Future<void> logoutRetroAchievements() async {
-    NativeBridge.instance.raLogout();
+    _logoutNative();
     raUsername = null;
     raToken = null;
     raScore = 0;
@@ -254,7 +462,7 @@ class PlayerProfileStore extends ChangeNotifier {
     if (avatar != null && avatar.isNotEmpty) {
       raAvatarUrl = avatar;
     }
-    if (displayName == 'Wandersson' &&
+    if (displayName == defaultDisplayName &&
         (user['displayName'] as String?)?.isNotEmpty == true) {
       displayName = user['displayName'] as String;
     }
@@ -297,7 +505,7 @@ class PlayerProfileStore extends ChangeNotifier {
 
   Future<void> setHardcore(bool enabled) async {
     raHardcore = enabled;
-    NativeBridge.instance.raSetHardcore(enabled);
+    _setHardcoreNative(enabled);
     await save();
     notifyListeners();
   }
@@ -430,26 +638,32 @@ class PlayerProfileStore extends ChangeNotifier {
     }
   }
 
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'displayName': displayName,
+        'bio': bio,
+        'favoriteSystem': favoriteSystem,
+        'avatarPath': avatarPath,
+        'totalXp': totalXp,
+        'pendingPlaySeconds': pendingPlaySeconds,
+        'raUsername': raUsername,
+        'raAvatarUrl': raAvatarUrl,
+        'raScore': raScore,
+        'raScoreCasual': raScoreCasual,
+        'raHardcore': raHardcore,
+        'unlockedRaIds': unlockedRaIds.toList(),
+        'unlockedMilestones': unlockedMilestones.toList(),
+        'recentLog': recentLog.map((e) => e.toJson()).toList(),
+        'unlockedAchievements':
+            unlockedAchievements.map((e) => e.toJson()).toList(),
+      };
+
   Future<void> save() async {
-    final data = <String, dynamic>{
-      'displayName': displayName,
-      'bio': bio,
-      'favoriteSystem': favoriteSystem,
-      'avatarPath': avatarPath,
-      'totalXp': totalXp,
-      'pendingPlaySeconds': pendingPlaySeconds,
-      'raUsername': raUsername,
-      'raToken': raToken,
-      'raAvatarUrl': raAvatarUrl,
-      'raScore': raScore,
-      'raScoreCasual': raScoreCasual,
-      'raHardcore': raHardcore,
-      'unlockedRaIds': unlockedRaIds.toList(),
-      'unlockedMilestones': unlockedMilestones.toList(),
-      'recentLog': recentLog.map((e) => e.toJson()).toList(),
-      'unlockedAchievements':
-          unlockedAchievements.map((e) => e.toJson()).toList(),
-    };
-    await NativeBridge.instance.saveProfileJson(jsonEncode(data));
+    final token = raToken;
+    if (token != null && token.isNotEmpty) {
+      await _credentialStore.write(username: raUsername, token: token);
+    } else {
+      await _credentialStore.clear();
+    }
+    await _saveProfileJson(jsonEncode(toJson()));
   }
 }

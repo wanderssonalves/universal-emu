@@ -28,6 +28,11 @@ unsafe fn cstr_to_string(ptr: *const c_char) -> Option<String> {
     CStr::from_ptr(ptr).to_str().ok().map(String::from)
 }
 
+/// Inicia uma sessão de emulação libretro.
+///
+/// # Safety
+/// Os ponteiros `core_path`, `rom_path`, `system_dir` e `save_dir` devem ser nulos
+/// ou strings C terminadas em NUL válidas durante a chamada.
 #[no_mangle]
 pub unsafe extern "C" fn emu_start(
     core_path: *const c_char,
@@ -35,9 +40,23 @@ pub unsafe extern "C" fn emu_start(
     system_dir: *const c_char,
     save_dir: *const c_char,
 ) -> i32 {
-    emu_start_with_error(core_path, rom_path, system_dir, save_dir, std::ptr::null_mut(), 0)
+    ffi_catch(-3, || {
+        emu_start_with_error(
+            core_path,
+            rom_path,
+            system_dir,
+            save_dir,
+            std::ptr::null_mut(),
+            0,
+        )
+    })
 }
 
+/// Inicia uma sessão de emulação libretro gravando eventual mensagem de erro em `out_msg`.
+///
+/// # Safety
+/// Os ponteiros de entrada devem ser nulos ou strings C terminadas em NUL válidas.
+/// Se `out_msg` não for nulo e `out_cap > 0`, `out_msg` deve apontar para um buffer gravável de ao menos `out_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_start_with_error(
     core_path: *const c_char,
@@ -47,8 +66,8 @@ pub unsafe extern "C" fn emu_start_with_error(
     out_msg: *mut u8,
     out_cap: usize,
 ) -> i32 {
-    write_c_message(out_msg, out_cap, "");
     ffi_catch(-3, || {
+        write_c_message(out_msg, out_cap, "");
         let (Some(c), Some(r), Some(sys), Some(sav)) = (
             cstr_to_string(core_path),
             cstr_to_string(rom_path),
@@ -92,42 +111,42 @@ pub unsafe extern "C" fn emu_start_with_error(
 
 #[no_mangle]
 pub extern "C" fn emu_stop() {
-    ffi_catch((), || crate::stop_emulation());
+    ffi_catch((), crate::stop_emulation);
 }
 
 #[no_mangle]
 pub extern "C" fn emu_pause() {
-    crate::pause_emulation();
+    ffi_catch((), crate::pause_emulation);
 }
 
 #[no_mangle]
 pub extern "C" fn emu_resume() {
-    crate::resume_emulation();
+    ffi_catch((), crate::resume_emulation);
 }
 
 #[no_mangle]
 pub extern "C" fn emu_reset() {
-    crate::reset_emulation();
+    ffi_catch((), crate::reset_emulation);
 }
 
 #[no_mangle]
 pub extern "C" fn emu_send_input(port: u32, bitmask: u16) {
-    crate::send_input(port as usize, bitmask);
+    ffi_catch((), || crate::send_input(port as usize, bitmask));
 }
 
 #[no_mangle]
 pub extern "C" fn emu_set_volume(volume: f32) {
-    crate::set_volume(volume);
+    ffi_catch((), || crate::set_volume(volume));
 }
 
 #[no_mangle]
 pub extern "C" fn emu_set_fast_forward(multiplier: f32) {
-    crate::set_fast_forward(multiplier);
+    ffi_catch((), || crate::set_fast_forward(multiplier));
 }
 
 #[no_mangle]
 pub extern "C" fn emu_swap_disc(disc_index: u32) {
-    crate::swap_disc(disc_index);
+    ffi_catch((), || crate::swap_disc(disc_index));
 }
 
 #[no_mangle]
@@ -151,6 +170,10 @@ pub extern "C" fn emu_set_hw_accel(enabled: i32) {
     });
 }
 
+/// Define a escala de resolução interna para um core específico.
+///
+/// # Safety
+/// `core_id` deve ser nulo ou uma string C terminada em NUL válida.
 #[no_mangle]
 pub unsafe extern "C" fn emu_set_core_resolution(core_id: *const c_char, scale: u32) -> i32 {
     ffi_catch(-1, || {
@@ -162,6 +185,10 @@ pub unsafe extern "C" fn emu_set_core_resolution(core_id: *const c_char, scale: 
     })
 }
 
+/// Retorna as atribuições de controles por porta em JSON.
+///
+/// # Safety
+/// Se `out_json` não for nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_get_player_assignments(out_json: *mut u8, out_cap: usize) -> i32 {
     ffi_catch(-1, || {
@@ -182,6 +209,10 @@ pub unsafe extern "C" fn emu_get_player_assignments(out_json: *mut u8, out_cap: 
     })
 }
 
+/// Atribui um dispositivo de entrada a uma porta de jogador (`0..4`).
+///
+/// # Safety
+/// `device_name` deve ser nulo ou uma string C terminada em NUL válida.
 #[no_mangle]
 pub unsafe extern "C" fn emu_set_player_assignment(port: u32, device_name: *const c_char) -> i32 {
     ffi_catch(-1, || {
@@ -200,9 +231,16 @@ pub unsafe extern "C" fn emu_set_player_assignment(port: u32, device_name: *cons
     })
 }
 
+/// Lista os dispositivos de entrada conectados em formato JSON.
+///
+/// # Safety
+/// Se `out_json` não for nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_list_input_devices(out_json: *mut u8, out_cap: usize) -> i32 {
     ffi_catch(-1, || {
+        if out_json.is_null() || out_cap == 0 {
+            return -1;
+        }
         let devs = libretro_host::winmm_pad::list_connected_devices();
         let items: Vec<serde_json::Value> = devs
             .into_iter()
@@ -226,6 +264,10 @@ pub extern "C" fn emu_poll_port_gamepad(port: u32) -> u32 {
     })
 }
 
+/// Faz polling dos eixos analógicos da porta especificada (`[lx, ly, rx, ry]`).
+///
+/// # Safety
+/// Se `out_xy` não for nulo, deve apontar para um array gravável de ao menos 4 `f32`.
 #[no_mangle]
 pub unsafe extern "C" fn emu_poll_port_sticks(port: u32, out_xy: *mut f32) -> i32 {
     ffi_catch(0, || {
@@ -247,6 +289,10 @@ pub unsafe extern "C" fn emu_poll_port_sticks(port: u32, out_xy: *mut f32) -> i3
     })
 }
 
+/// Enfileira um comando assíncrono de save state.
+///
+/// # Safety
+/// `path` deve ser nulo ou uma string C terminada em NUL válida.
 #[no_mangle]
 pub unsafe extern "C" fn emu_save_state(path: *const c_char) {
     ffi_catch((), || {
@@ -256,6 +302,10 @@ pub unsafe extern "C" fn emu_save_state(path: *const c_char) {
     });
 }
 
+/// Enfileira um comando assíncrono de load state.
+///
+/// # Safety
+/// `path` deve ser nulo ou uma string C terminada em NUL válida.
 #[no_mangle]
 pub unsafe extern "C" fn emu_load_state(path: *const c_char) {
     ffi_catch((), || {
@@ -274,12 +324,16 @@ pub extern "C" fn emu_can_save_state() -> i32 {
 /// Retorna o `session_id` (> 0) da sessão ativa, ou `0` se não houver sessão ativa.
 #[no_mangle]
 pub extern "C" fn emu_current_session_id() -> u64 {
-    ffi_catch(0, || crate::current_session_id())
+    ffi_catch(0, crate::current_session_id)
 }
 
 /// Salva o estado de forma confirmada (síncrona com timeout) e atômica.
 /// Retorno: `0=Ok`, `2=Unsupported`, `3=DiskError`, `4=IncompatibleState`,
 /// `5=SessionClosed`, `6=CoreFailed`, `7=Timeout`, `-1=InvalidArgs`.
+///
+/// # Safety
+/// `path` deve ser nulo ou string C válida. `out_op_id`, se não nulo, deve apontar para um `u64` gravável.
+/// `out_msg`, se não nulo e `out_msg_cap > 0`, deve apontar para um buffer gravável de ao menos `out_msg_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_save_state_ex(
     path: *const c_char,
@@ -306,6 +360,10 @@ pub unsafe extern "C" fn emu_save_state_ex(
 /// Carrega o estado de forma confirmada (síncrona com timeout) e validada.
 /// Retorno: `0=Ok`, `2=Unsupported`, `3=DiskError`, `4=IncompatibleState`,
 /// `5=SessionClosed`, `6=CoreFailed`, `7=Timeout`, `-1=InvalidArgs`.
+///
+/// # Safety
+/// `path` deve ser nulo ou string C válida. `out_op_id`, se não nulo, deve apontar para um `u64` gravável.
+/// `out_msg`, se não nulo e `out_msg_cap > 0`, deve apontar para um buffer gravável de ao menos `out_msg_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_load_state_ex(
     path: *const c_char,
@@ -331,6 +389,10 @@ pub unsafe extern "C" fn emu_load_state_ex(
 
 /// Copia o último framebuffer RGBA8888 para `out_buf` se `frame_id != last_frame_id`.
 /// Retorna o novo `frame_id` (> 0) em caso de atualização, ou `0` se não houver frame novo.
+///
+/// # Safety
+/// `out_buf` deve apontar para um buffer gravável de ao menos `out_cap` bytes (quando não nulo).
+/// `out_width` e `out_height`, quando não nulos, devem apontar para `u32` graváveis.
 #[no_mangle]
 pub unsafe extern "C" fn emu_copy_frame(
     last_frame_id: u64,
@@ -339,75 +401,101 @@ pub unsafe extern "C" fn emu_copy_frame(
     out_width: *mut u32,
     out_height: *mut u32,
 ) -> u64 {
-    if out_buf.is_null() || out_width.is_null() || out_height.is_null() {
-        return 0;
-    }
-    let Some(fb) = crate::latest_frame() else {
-        return 0;
-    };
-    if fb.frame_id == 0 || fb.frame_id == last_frame_id {
-        return 0;
-    }
-    // O Flutter usa as dimensões para ampliar o buffer e tentar de novo.
-    if fb.pixels_rgba.len() > out_cap {
+    ffi_catch(0, || {
+        if out_buf.is_null() || out_width.is_null() || out_height.is_null() {
+            return 0;
+        }
+        let Some(fb) = crate::latest_frame() else {
+            return 0;
+        };
+        if fb.frame_id == 0 || fb.frame_id == last_frame_id {
+            return 0;
+        }
+        // O Flutter usa as dimensões para ampliar o buffer e tentar de novo.
+        if out_cap == 0 || fb.pixels_rgba.len() > out_cap {
+            *out_width = fb.width;
+            *out_height = fb.height;
+            return 0;
+        }
+
+        if !fb.pixels_rgba.is_empty() {
+            let dst = slice::from_raw_parts_mut(out_buf, fb.pixels_rgba.len());
+            dst.copy_from_slice(&fb.pixels_rgba);
+        }
         *out_width = fb.width;
         *out_height = fb.height;
-        return 0;
-    }
-
-    let dst = slice::from_raw_parts_mut(out_buf, fb.pixels_rgba.len());
-    dst.copy_from_slice(&fb.pixels_rgba);
-    *out_width = fb.width;
-    *out_height = fb.height;
-    fb.frame_id
+        fb.frame_id
+    })
 }
 
+/// Verifica se um core está instalado em `cores_dir`.
+///
+/// # Safety
+/// `cores_dir` e `core_id` devem ser nulos ou strings C terminadas em NUL válidas.
 #[no_mangle]
 pub unsafe extern "C" fn emu_is_core_installed(
     cores_dir: *const c_char,
     core_id: *const c_char,
 ) -> i32 {
-    let (Some(dir), Some(id)) = (cstr_to_string(cores_dir), cstr_to_string(core_id)) else {
-        return 0;
-    };
-    if crate::is_core_installed(dir, id) { 1 } else { 0 }
+    ffi_catch(0, || {
+        let (Some(dir), Some(id)) = (cstr_to_string(cores_dir), cstr_to_string(core_id)) else {
+            return 0;
+        };
+        if crate::is_core_installed(dir, id) { 1 } else { 0 }
+    })
 }
 
+/// Instala um core a partir do JSON do catálogo.
+///
+/// # Safety
+/// `cores_dir`, `catalog_json` e `core_id` devem ser nulos ou strings C terminadas em NUL válidas.
 #[no_mangle]
 pub unsafe extern "C" fn emu_install_core(
     cores_dir: *const c_char,
     catalog_json: *const c_char,
     core_id: *const c_char,
 ) -> i32 {
-    let (Some(dir), Some(cat), Some(id)) = (
-        cstr_to_string(cores_dir),
-        cstr_to_string(catalog_json),
-        cstr_to_string(core_id),
-    ) else {
-        return -1;
-    };
-    match crate::install_core(dir, cat, id) {
-        Ok(_) => 0,
-        Err(_) => -2,
-    }
+    ffi_catch(-3, || {
+        let (Some(dir), Some(cat), Some(id)) = (
+            cstr_to_string(cores_dir),
+            cstr_to_string(catalog_json),
+            cstr_to_string(core_id),
+        ) else {
+            return -1;
+        };
+        match crate::install_core(dir, cat, id) {
+            Ok(_) => 0,
+            Err(_) => -2,
+        }
+    })
 }
 
+/// Remove um core instalado de `cores_dir`.
+///
+/// # Safety
+/// `cores_dir` e `core_id` devem ser nulos ou strings C terminadas em NUL válidas.
 #[no_mangle]
 pub unsafe extern "C" fn emu_remove_core(
     cores_dir: *const c_char,
     core_id: *const c_char,
 ) -> i32 {
-    let (Some(dir), Some(id)) = (cstr_to_string(cores_dir), cstr_to_string(core_id)) else {
-        return -1;
-    };
-    match crate::remove_core(dir, id) {
-        Ok(()) => 0,
-        Err(_) => -2,
-    }
+    ffi_catch(-3, || {
+        let (Some(dir), Some(id)) = (cstr_to_string(cores_dir), cstr_to_string(core_id)) else {
+            return -1;
+        };
+        match crate::remove_core(dir, id) {
+            Ok(()) => 0,
+            Err(_) => -2,
+        }
+    })
 }
 
 /// Baixa/retorna o caminho local da capa (`libretro-thumbnails`) gravando UTF-8 em `out_buf`.
 /// Retorna o tamanho em bytes (>0) em caso de sucesso, ou 0 se não encontrada.
+///
+/// # Safety
+/// Os ponteiros de entrada devem ser nulos ou strings C válidas.
+/// `out_buf`, se não nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_fetch_cover(
     cache_root: *const c_char,
@@ -417,46 +505,55 @@ pub unsafe extern "C" fn emu_fetch_cover(
     out_buf: *mut u8,
     out_cap: usize,
 ) -> usize {
-    if out_buf.is_null() || out_cap == 0 {
-        return 0;
-    }
-    let (Some(root), Some(sys), Some(t), Some(crc)) = (
-        cstr_to_string(cache_root),
-        cstr_to_string(system),
-        cstr_to_string(title),
-        cstr_to_string(crc32),
-    ) else {
-        return 0;
-    };
-    let Ok(path) = crate::fetch_cover(root, sys, t, crc) else {
-        return 0;
-    };
-    let bytes = path.as_bytes();
-    if bytes.len() >= out_cap {
-        return 0;
-    }
-    let dst = slice::from_raw_parts_mut(out_buf, bytes.len());
-    dst.copy_from_slice(bytes);
-    *out_buf.add(bytes.len()) = 0;
-    bytes.len()
+    ffi_catch(0, || {
+        if out_buf.is_null() || out_cap == 0 {
+            return 0;
+        }
+        let (Some(root), Some(sys), Some(t), Some(crc)) = (
+            cstr_to_string(cache_root),
+            cstr_to_string(system),
+            cstr_to_string(title),
+            cstr_to_string(crc32),
+        ) else {
+            return 0;
+        };
+        let Ok(path) = crate::fetch_cover(root, sys, t, crc) else {
+            return 0;
+        };
+        let bytes = path.as_bytes();
+        if bytes.len() >= out_cap {
+            return 0;
+        }
+        if !bytes.is_empty() {
+            let dst = slice::from_raw_parts_mut(out_buf, bytes.len());
+            dst.copy_from_slice(bytes);
+        }
+        *out_buf.add(bytes.len()) = 0;
+        bytes.len()
+    })
 }
 
 /// Valida um arquivo de BIOS contra o hash MD5 esperado.
 /// Retorna `1` se válido, `0` se inválido, `-1` se erro de leitura.
+///
+/// # Safety
+/// `path` e `expected_md5` devem ser nulos ou strings C terminadas em NUL válidas.
 #[no_mangle]
 pub unsafe extern "C" fn emu_validate_bios(
     path: *const c_char,
     expected_md5: *const c_char,
 ) -> i32 {
-    let (Some(p), Some(md5)) = (cstr_to_string(path), cstr_to_string(expected_md5)) else {
-        return -1;
-    };
-    match crate::validate_bios(p, md5) {
-        Ok(res) => {
-            if res.valid { 1 } else { 0 }
+    ffi_catch(-1, || {
+        let (Some(p), Some(md5)) = (cstr_to_string(path), cstr_to_string(expected_md5)) else {
+            return -1;
+        };
+        match crate::validate_bios(p, md5) {
+            Ok(res) => {
+                if res.valid { 1 } else { 0 }
+            }
+            Err(_) => -1,
         }
-        Err(_) => -1,
-    }
+    })
 }
 
 /// Abre um emulador standalone externo (ex: RPCS3, Cemu, Ryujinx, Vita3K) passando a ROM.
@@ -525,7 +622,7 @@ fn spawn_standalone_exit_watcher(
 
                 // Periodically check if the process already exited on its own.
                 idle_ticks = idle_ticks.wrapping_add(1);
-                if idle_ticks % 20 == 0 {
+                if idle_ticks.is_multiple_of(20) {
                     let still_running = LAST_STANDALONE
                         .lock()
                         .ok()
@@ -602,6 +699,9 @@ fn resolve_rpcs3_target(rom: &str) -> String {
 /// Consulta o status da sessão standalone atual.
 /// Retorna `1` enquanto o processo está rodando, `0` quando encerrou (gravando segundos decorridos
 /// em `out_elapsed_secs`), ou `-1` se não houver sessão ativa.
+///
+/// # Safety
+/// `out_elapsed_secs`, se não nulo, deve apontar para um `u32` gravável.
 #[no_mangle]
 pub unsafe extern "C" fn emu_poll_standalone_session(out_elapsed_secs: *mut u32) -> i32 {
     ffi_catch(-1, || {
@@ -643,93 +743,103 @@ pub unsafe extern "C" fn emu_poll_standalone_session(out_elapsed_secs: *mut u32)
     })
 }
 
+/// Inicia um emulador standalone externo passando a ROM informada.
+///
+/// # Safety
+/// `exe_path` e `rom_path` devem ser nulos ou strings C terminadas em NUL válidas.
 #[no_mangle]
 pub unsafe extern "C" fn emu_launch_standalone(
     exe_path: *const c_char,
     rom_path: *const c_char,
 ) -> i32 {
-    let (Some(exe), Some(rom)) = (cstr_to_string(exe_path), cstr_to_string(rom_path)) else {
-        return -1;
-    };
-    // Encerra qualquer instância anterior travada em segundo plano para evitar lock de saves/NAND.
-    if let Ok(mut guard) = LAST_STANDALONE.lock() {
-        if let Some(mut prev) = guard.take() {
-            prev.stop_watcher
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-            if prev.child.try_wait().ok().flatten().is_none() {
-                let _ = prev.child.kill();
-                let _ = prev.child.wait();
-            }
-        }
-    }
-    let exe_lower = std::path::Path::new(&exe)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("")
-        .to_lowercase();
-    let mut cmd = std::process::Command::new(&exe);
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW: oculta completamente janelas de console (ex.: Ryujinx Console).
-        cmd.creation_flags(0x0800_0000);
-    }
-    if let Some(parent) = std::path::Path::new(&exe).parent() {
-        cmd.current_dir(parent);
-        if exe_lower.contains("ryujinx") || exe_lower.contains("eden") {
-            let cfg_path = parent.join("portable").join("Config.json");
-            if let Ok(raw) = std::fs::read_to_string(&cfg_path) {
-                let updated = raw
-                    .replace("\"show_console\": true", "\"show_console\": false")
-                    .replace("\"show_confirm_exit\": true", "\"show_confirm_exit\": false")
-                    .replace("\"check_updates_on_start\": true", "\"check_updates_on_start\": false");
-                if updated != raw {
-                    let _ = std::fs::write(&cfg_path, updated);
+    ffi_catch(-3, || {
+        let (Some(exe), Some(rom)) = (cstr_to_string(exe_path), cstr_to_string(rom_path)) else {
+            return -1;
+        };
+        // Encerra qualquer instância anterior travada em segundo plano para evitar lock de saves/NAND.
+        if let Ok(mut guard) = LAST_STANDALONE.lock() {
+            if let Some(mut prev) = guard.take() {
+                prev.stop_watcher
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                if prev.child.try_wait().ok().flatten().is_none() {
+                    let _ = prev.child.kill();
+                    let _ = prev.child.wait();
                 }
             }
         }
-        if exe_lower.contains("rpcs3") {
-            let gui_dir = parent.join("GuiConfigs");
-            let qss_path = gui_dir.join("UniversalEmu.qss");
-            if !qss_path.exists() {
-                let _ = std::fs::create_dir_all(&gui_dir);
-                let _ = std::fs::write(
-                    &qss_path,
-                    include_str!("../../../app/assets/themes/UniversalEmu.qss"),
-                );
+        let exe_lower = std::path::Path::new(&exe)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        let mut cmd = std::process::Command::new(&exe);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            // CREATE_NO_WINDOW: oculta completamente janelas de console (ex.: Ryujinx Console).
+            cmd.creation_flags(0x0800_0000);
+        }
+        if let Some(parent) = std::path::Path::new(&exe).parent() {
+            cmd.current_dir(parent);
+            if exe_lower.contains("ryujinx") || exe_lower.contains("eden") {
+                let cfg_path = parent.join("portable").join("Config.json");
+                if let Ok(raw) = std::fs::read_to_string(&cfg_path) {
+                    let updated = raw
+                        .replace("\"show_console\": true", "\"show_console\": false")
+                        .replace("\"show_confirm_exit\": true", "\"show_confirm_exit\": false")
+                        .replace(
+                            "\"check_updates_on_start\": true",
+                            "\"check_updates_on_start\": false",
+                        );
+                    if updated != raw {
+                        let _ = std::fs::write(&cfg_path, updated);
+                    }
+                }
+            }
+            if exe_lower.contains("rpcs3") {
+                let gui_dir = parent.join("GuiConfigs");
+                let qss_path = gui_dir.join("UniversalEmu.qss");
+                if !qss_path.exists() {
+                    let _ = std::fs::create_dir_all(&gui_dir);
+                    let _ = std::fs::write(
+                        &qss_path,
+                        include_str!("../../../app/assets/themes/UniversalEmu.qss"),
+                    );
+                }
             }
         }
-    }
-    if exe_lower.contains("ryujinx") || exe_lower.contains("eden") || exe_lower.contains("yuzu") {
-        cmd.arg("--fullscreen").arg(&rom);
-    } else if exe_lower.contains("cemu") {
-        cmd.arg("-f").arg("-g").arg(&rom);
-    } else if exe_lower.contains("rpcs3") {
-        let target = resolve_rpcs3_target(&rom);
-        cmd.arg("--no-gui").arg(&target);
-    } else if exe_lower.contains("vita3k") {
-        // Vita3K takes a content path as a positional argument. Its -r
-        // option takes an already installed title ID.
-        cmd.arg("--fullscreen").arg(&rom);
-    } else {
-        cmd.arg(&rom);
-    }
-    match cmd.spawn() {
-        Ok(child) => {
-            let pid = child.id();
-            let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            if let Ok(mut guard) = LAST_STANDALONE.lock() {
-                *guard = Some(StandaloneSession {
-                    child,
-                    started_at: std::time::Instant::now(),
-                    stop_watcher: std::sync::Arc::clone(&stop),
-                });
-            }
-            spawn_standalone_exit_watcher(pid, stop);
-            0
+        if exe_lower.contains("ryujinx") || exe_lower.contains("eden") || exe_lower.contains("yuzu")
+        {
+            cmd.arg("--fullscreen").arg(&rom);
+        } else if exe_lower.contains("cemu") {
+            cmd.arg("-f").arg("-g").arg(&rom);
+        } else if exe_lower.contains("rpcs3") {
+            let target = resolve_rpcs3_target(&rom);
+            cmd.arg("--no-gui").arg(&target);
+        } else if exe_lower.contains("vita3k") {
+            // Vita3K takes a content path as a positional argument. Its -r
+            // option takes an already installed title ID.
+            cmd.arg("--fullscreen").arg(&rom);
+        } else {
+            cmd.arg(&rom);
         }
-        Err(_) => -2,
-    }
+        match cmd.spawn() {
+            Ok(child) => {
+                let pid = child.id();
+                let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                if let Ok(mut guard) = LAST_STANDALONE.lock() {
+                    *guard = Some(StandaloneSession {
+                        child,
+                        started_at: std::time::Instant::now(),
+                        stop_watcher: std::sync::Arc::clone(&stop),
+                    });
+                }
+                spawn_standalone_exit_watcher(pid, stop);
+                0
+            }
+            Err(_) => -2,
+        }
+    })
 }
 
 /// Faz polling do primeiro gamepad físico conectado para navegação de UI.
@@ -739,25 +849,30 @@ pub unsafe extern "C" fn emu_launch_standalone(
 /// 8=A(East), 9=X(North), 10=L1(LeftTrigger), 11=R1(RightTrigger).
 #[no_mangle]
 pub extern "C" fn emu_poll_ui_gamepad() -> u32 {
-    // Combina TODAS as portas conectadas. Um backend pode expor um controle
-    // "fantasma" ocioso em uma porta (XInput/gilrs/WinMM) enquanto o controle
-    // real aparece em outra (HID). Ler apenas a primeira porta faria a UI
-    // ignorar os botões do controle ativo.
-    let ports = libretro_host::winmm_pad::poll_all_ports();
-    let mut mask = 0u32;
-    let mut connected = false;
-    for pad in ports.iter().filter(|pad| pad.connected) {
-        connected = true;
-        mask |= pad.bitmask as u32;
-    }
-    if connected {
-        (1 << 31) | mask
-    } else {
-        0
-    }
+    ffi_catch(0, || {
+        // Combina TODAS as portas conectadas. Um backend pode expor um controle
+        // "fantasma" ocioso em uma porta (XInput/gilrs/WinMM) enquanto o controle
+        // real aparece em outra (HID). Ler apenas a primeira porta faria a UI
+        // ignorar os botões do controle ativo.
+        let ports = libretro_host::winmm_pad::poll_all_ports();
+        let mut mask = 0u32;
+        let mut connected = false;
+        for pad in ports.iter().filter(|pad| pad.connected) {
+            connected = true;
+            mask |= pad.bitmask as u32;
+        }
+        if connected {
+            (1 << 31) | mask
+        } else {
+            0
+        }
+    })
 }
 
 /// Retorna a posição atual dos analógicos (`lx, ly, rx, ry` em -1.0..1.0) para visualização ao vivo.
+///
+/// # Safety
+/// `out_lx`, `out_ly`, `out_rx` e `out_ry`, quando não nulos, devem apontar para `f32` graváveis.
 #[no_mangle]
 pub unsafe extern "C" fn emu_poll_ui_sticks(
     out_lx: *mut f32,
@@ -765,34 +880,41 @@ pub unsafe extern "C" fn emu_poll_ui_sticks(
     out_rx: *mut f32,
     out_ry: *mut f32,
 ) -> i32 {
-    if out_lx.is_null() || out_ly.is_null() || out_rx.is_null() || out_ry.is_null() {
-        return 0;
-    }
-    let ports = libretro_host::winmm_pad::poll_all_ports();
-    // Escolhe a porta com maior deflexão para o preview refletir o controle
-    // que o jogador está realmente usando, mesmo que exista um pad ocioso
-    // enumerado antes dele.
-    let mut best: Option<&libretro_host::winmm_pad::PadSnapshot> = None;
-    let mut best_mag = -1.0f32;
-    for pad in ports.iter().filter(|pad| pad.connected) {
-        let mag = pad.lx.abs().max(pad.ly.abs()).max(pad.rx.abs()).max(pad.ry.abs());
-        if mag > best_mag {
-            best_mag = mag;
-            best = Some(pad);
+    ffi_catch(0, || {
+        if out_lx.is_null() || out_ly.is_null() || out_rx.is_null() || out_ry.is_null() {
+            return 0;
         }
-    }
-    if let Some(pad) = best {
-        *out_lx = pad.lx;
-        *out_ly = pad.ly;
-        *out_rx = pad.rx;
-        *out_ry = pad.ry;
-        return 1;
-    }
-    *out_lx = 0.0;
-    *out_ly = 0.0;
-    *out_rx = 0.0;
-    *out_ry = 0.0;
-    0
+        let ports = libretro_host::winmm_pad::poll_all_ports();
+        // Escolhe a porta com maior deflexão para o preview refletir o controle
+        // que o jogador está realmente usando, mesmo que exista um pad ocioso
+        // enumerado antes dele.
+        let mut best: Option<&libretro_host::winmm_pad::PadSnapshot> = None;
+        let mut best_mag = -1.0f32;
+        for pad in ports.iter().filter(|pad| pad.connected) {
+            let mag = pad
+                .lx
+                .abs()
+                .max(pad.ly.abs())
+                .max(pad.rx.abs())
+                .max(pad.ry.abs());
+            if mag > best_mag {
+                best_mag = mag;
+                best = Some(pad);
+            }
+        }
+        if let Some(pad) = best {
+            *out_lx = pad.lx;
+            *out_ly = pad.ly;
+            *out_rx = pad.rx;
+            *out_ry = pad.ry;
+            return 1;
+        }
+        *out_lx = 0.0;
+        *out_ly = 0.0;
+        *out_rx = 0.0;
+        *out_ry = 0.0;
+        0
+    })
 }
 
 unsafe fn write_bytes_to_buf(out_buf: *mut u8, out_cap: usize, bytes: &[u8]) -> i32 {
@@ -809,13 +931,24 @@ unsafe fn write_bytes_to_buf(out_buf: *mut u8, out_cap: usize, bytes: &[u8]) -> 
     bytes.len() as i32
 }
 
+/// Define o sistema da próxima sessão para identificação no RetroAchievements.
+///
+/// # Safety
+/// `system` deve ser nulo ou uma string C terminada em NUL válida.
 #[no_mangle]
 pub unsafe extern "C" fn emu_ra_set_next_system(system: *const c_char) {
-    if let Some(sys) = cstr_to_string(system) {
-        crate::set_next_system(sys);
-    }
+    ffi_catch((), || {
+        if let Some(sys) = cstr_to_string(system) {
+            crate::set_next_system(sys);
+        }
+    });
 }
 
+/// Realiza login no RetroAchievements com usuário e senha.
+///
+/// # Safety
+/// `username` e `password` devem ser nulos ou strings C válidas.
+/// `out_buf`, se não nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_ra_login_password(
     username: *const c_char,
@@ -823,18 +956,28 @@ pub unsafe extern "C" fn emu_ra_login_password(
     out_buf: *mut u8,
     out_cap: usize,
 ) -> i32 {
-    let (Some(u), Some(p)) = (cstr_to_string(username), cstr_to_string(password)) else {
-        return -1;
-    };
-    match crate::ra_login_with_password(u, p) {
-        Ok(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
-        Err(err) => {
-            let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
-            -2
+    ffi_catch(-3, || {
+        if out_buf.is_null() || out_cap == 0 {
+            return -1;
         }
-    }
+        let (Some(u), Some(p)) = (cstr_to_string(username), cstr_to_string(password)) else {
+            return -1;
+        };
+        match crate::ra_login_with_password(u, p) {
+            Ok(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
+            Err(err) => {
+                let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
+                -2
+            }
+        }
+    })
 }
 
+/// Realiza login no RetroAchievements com usuário e token.
+///
+/// # Safety
+/// `username` e `token` devem ser nulos ou strings C válidas.
+/// `out_buf`, se não nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_ra_login_token(
     username: *const c_char,
@@ -842,50 +985,87 @@ pub unsafe extern "C" fn emu_ra_login_token(
     out_buf: *mut u8,
     out_cap: usize,
 ) -> i32 {
-    let (Some(u), Some(t)) = (cstr_to_string(username), cstr_to_string(token)) else {
-        return -1;
-    };
-    match crate::ra_login_with_token(u, t) {
-        Ok(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
-        Err(err) => {
-            let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
-            -2
+    ffi_catch(-3, || {
+        if out_buf.is_null() || out_cap == 0 {
+            return -1;
         }
-    }
+        let (Some(u), Some(t)) = (cstr_to_string(username), cstr_to_string(token)) else {
+            return -1;
+        };
+        match crate::ra_login_with_token(u, t) {
+            Ok(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
+            Err(err) => {
+                let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
+                -2
+            }
+        }
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn emu_ra_logout() {
-    crate::ra_logout();
+    ffi_catch((), crate::ra_logout);
 }
 
+/// Obtém os dados do usuário autenticado no RetroAchievements em JSON.
+///
+/// # Safety
+/// `out_buf`, se não nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_ra_user_info(out_buf: *mut u8, out_cap: usize) -> i32 {
-    match crate::ra_get_user_info() {
-        Some(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
-        None => 0,
-    }
+    ffi_catch(-1, || {
+        if out_buf.is_null() || out_cap == 0 {
+            return -1;
+        }
+        match crate::ra_get_user_info() {
+            Some(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
+            None => 0,
+        }
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn emu_ra_set_hardcore(enabled: i32) {
-    crate::ra_set_hardcore(enabled != 0);
+    ffi_catch((), || crate::ra_set_hardcore(enabled != 0));
 }
 
+/// Obtém o resumo do jogo atual no RetroAchievements em JSON.
+///
+/// # Safety
+/// `out_buf`, se não nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_ra_game_summary(out_buf: *mut u8, out_cap: usize) -> i32 {
-    match crate::ra_get_game_summary() {
-        Some(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
-        None => 0,
-    }
+    ffi_catch(-1, || {
+        if out_buf.is_null() || out_cap == 0 {
+            return -1;
+        }
+        match crate::ra_get_game_summary() {
+            Some(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
+            None => 0,
+        }
+    })
 }
 
+/// Coleta eventos pendentes do RetroAchievements em JSON.
+///
+/// # Safety
+/// `out_buf`, se não nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_ra_poll_events(out_buf: *mut u8, out_cap: usize) -> i32 {
-    let json = crate::ra_poll_events();
-    write_bytes_to_buf(out_buf, out_cap, json.as_bytes())
+    ffi_catch(-1, || {
+        if out_buf.is_null() || out_cap == 0 {
+            return -1;
+        }
+        let json = crate::ra_poll_events();
+        write_bytes_to_buf(out_buf, out_cap, json.as_bytes())
+    })
 }
 
+/// Pré-visualiza as conquistas de uma ROM no RetroAchievements.
+///
+/// # Safety
+/// `system` e `rom_path` devem ser nulos ou strings C válidas.
+/// `out_buf`, se não nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_ra_preview_game(
     system: *const c_char,
@@ -893,18 +1073,28 @@ pub unsafe extern "C" fn emu_ra_preview_game(
     out_buf: *mut u8,
     out_cap: usize,
 ) -> i32 {
-    let (Some(sys), Some(rom)) = (cstr_to_string(system), cstr_to_string(rom_path)) else {
-        return -1;
-    };
-    match crate::ra_preview_game(sys, rom) {
-        Ok(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
-        Err(err) => {
-            let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
-            -2
+    ffi_catch(-3, || {
+        if out_buf.is_null() || out_cap == 0 {
+            return -1;
         }
-    }
+        let (Some(sys), Some(rom)) = (cstr_to_string(system), cstr_to_string(rom_path)) else {
+            return -1;
+        };
+        match crate::ra_preview_game(sys, rom) {
+            Ok(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
+            Err(err) => {
+                let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
+                -2
+            }
+        }
+    })
 }
 
+/// Consulta a versão do firmware de Switch instalado.
+///
+/// # Safety
+/// `cores_dir` e `system_dir` devem ser nulos ou strings C válidas.
+/// `out_buf`, se não nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_switch_get_firmware_version(
     cores_dir: *const c_char,
@@ -912,22 +1102,33 @@ pub unsafe extern "C" fn emu_switch_get_firmware_version(
     out_buf: *mut u8,
     out_cap: usize,
 ) -> i32 {
-    let (Some(cores), Some(sys)) = (cstr_to_string(cores_dir), cstr_to_string(system_dir)) else {
-        return -1;
-    };
-    match libretro_host::switch_firmware_op(
-        std::path::Path::new(&cores),
-        std::path::Path::new(&sys),
-        None,
-    ) {
-        Ok(ver) => write_bytes_to_buf(out_buf, out_cap, ver.as_bytes()),
-        Err(err) => {
-            let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
-            -2
+    ffi_catch(-3, || {
+        if out_buf.is_null() || out_cap == 0 {
+            return -1;
         }
-    }
+        let (Some(cores), Some(sys)) = (cstr_to_string(cores_dir), cstr_to_string(system_dir))
+        else {
+            return -1;
+        };
+        match libretro_host::switch_firmware_op(
+            std::path::Path::new(&cores),
+            std::path::Path::new(&sys),
+            None,
+        ) {
+            Ok(ver) => write_bytes_to_buf(out_buf, out_cap, ver.as_bytes()),
+            Err(err) => {
+                let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
+                -2
+            }
+        }
+    })
 }
 
+/// Instala firmware de Switch a partir de `source_path`.
+///
+/// # Safety
+/// `cores_dir`, `system_dir` e `source_path` devem ser nulos ou strings C válidas.
+/// `out_buf`, se não nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_switch_install_firmware(
     cores_dir: *const c_char,
@@ -936,28 +1137,37 @@ pub unsafe extern "C" fn emu_switch_install_firmware(
     out_buf: *mut u8,
     out_cap: usize,
 ) -> i32 {
-    let (Some(cores), Some(sys), Some(src)) = (
-        cstr_to_string(cores_dir),
-        cstr_to_string(system_dir),
-        cstr_to_string(source_path),
-    ) else {
-        return -1;
-    };
-    match libretro_host::switch_firmware_op(
-        std::path::Path::new(&cores),
-        std::path::Path::new(&sys),
-        Some(&src),
-    ) {
-        Ok(ver) => write_bytes_to_buf(out_buf, out_cap, ver.as_bytes()),
-        Err(err) => {
-            let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
-            -2
+    ffi_catch(-3, || {
+        if out_buf.is_null() || out_cap == 0 {
+            return -1;
         }
-    }
+        let (Some(cores), Some(sys), Some(src)) = (
+            cstr_to_string(cores_dir),
+            cstr_to_string(system_dir),
+            cstr_to_string(source_path),
+        ) else {
+            return -1;
+        };
+        match libretro_host::switch_firmware_op(
+            std::path::Path::new(&cores),
+            std::path::Path::new(&sys),
+            Some(&src),
+        ) {
+            Ok(ver) => write_bytes_to_buf(out_buf, out_cap, ver.as_bytes()),
+            Err(err) => {
+                let _ = write_bytes_to_buf(out_buf, out_cap, err.as_bytes());
+                -2
+            }
+        }
+    })
 }
 
 /// Diagnostica requisitos de BIOS/firmware para um core (ex: `ue_ps3`, `ue_vita`, `ue_wiiu`)
 /// e grava o JSON `CoreFirmwareDiagnostic` em `out_buf`.
+///
+/// # Safety
+/// `core_id` e `system_dir` devem ser nulos ou strings C válidas.
+/// `out_buf`, se não nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn emu_diagnose_core_firmware(
     core_id: *const c_char,
@@ -965,18 +1175,26 @@ pub unsafe extern "C" fn emu_diagnose_core_firmware(
     out_buf: *mut u8,
     out_cap: usize,
 ) -> i32 {
-    let (Some(id), Some(sys)) = (cstr_to_string(core_id), cstr_to_string(system_dir)) else {
-        return -1;
-    };
-    let diag = crate::diagnose_core_firmware(id, sys);
-    match serde_json::to_string(&diag) {
-        Ok(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
-        Err(_) => -2,
-    }
+    ffi_catch(-3, || {
+        if out_buf.is_null() || out_cap == 0 {
+            return -1;
+        }
+        let (Some(id), Some(sys)) = (cstr_to_string(core_id), cstr_to_string(system_dir)) else {
+            return -1;
+        };
+        let diag = crate::diagnose_core_firmware(id, sys);
+        match serde_json::to_string(&diag) {
+            Ok(json) => write_bytes_to_buf(out_buf, out_cap, json.as_bytes()),
+            Err(_) => -2,
+        }
+    })
 }
 
 /// Compacta todos os saves de `save_dir` em um arquivo ZIP em `dest_zip_path`.
 /// Retorna a quantidade de arquivos exportados (>= 0), `-1` para ponteiros inválidos, ou `-2` em erro de I/O.
+///
+/// # Safety
+/// `save_dir` e `dest_zip_path` devem ser nulos ou strings C terminadas em NUL válidas.
 #[no_mangle]
 pub unsafe extern "C" fn emu_export_saves_zip(
     save_dir: *const c_char,
@@ -1036,6 +1254,46 @@ mod tests {
             );
             assert_eq!(rc_closed, libretro_host::StateOpStatus::SessionClosed.as_i32());
             assert!(op_id > 0);
+        }
+    }
+
+    #[test]
+    fn ffi_rejects_null_pointers_and_zero_capacity() {
+        unsafe {
+            let mut buf = [0u8; 16];
+            assert_eq!(emu_get_player_assignments(std::ptr::null_mut(), 16), -1);
+            assert_eq!(emu_get_player_assignments(buf.as_mut_ptr(), 0), -1);
+            assert_eq!(emu_list_input_devices(std::ptr::null_mut(), 16), -1);
+            assert_eq!(emu_list_input_devices(buf.as_mut_ptr(), 0), -1);
+            assert_eq!(emu_ra_user_info(std::ptr::null_mut(), 16), -1);
+            assert_eq!(emu_ra_user_info(buf.as_mut_ptr(), 0), -1);
+            assert_eq!(emu_ra_game_summary(std::ptr::null_mut(), 16), -1);
+            assert_eq!(emu_ra_game_summary(buf.as_mut_ptr(), 0), -1);
+            assert_eq!(emu_ra_poll_events(std::ptr::null_mut(), 16), -1);
+            assert_eq!(emu_ra_poll_events(buf.as_mut_ptr(), 0), -1);
+            assert_eq!(
+                emu_diagnose_core_firmware(std::ptr::null(), std::ptr::null(), buf.as_mut_ptr(), 16),
+                -1
+            );
+            assert_eq!(
+                emu_diagnose_core_firmware(std::ptr::null(), std::ptr::null(), buf.as_mut_ptr(), 0),
+                -1
+            );
+            assert_eq!(
+                emu_fetch_cover(
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                    0
+                ),
+                0
+            );
+            assert_eq!(
+                emu_copy_frame(0, std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut()),
+                0
+            );
         }
     }
 }

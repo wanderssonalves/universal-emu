@@ -269,7 +269,7 @@ mod tests {
         assert!(!p.exists());
 
         // Empty file on disk is rejected
-        fs::write(&p, &[]).unwrap();
+        fs::write(&p, []).unwrap();
         let err = read_state_validated(&p).unwrap_err();
         assert_eq!(err.status(), StateOpStatus::IncompatibleState);
 

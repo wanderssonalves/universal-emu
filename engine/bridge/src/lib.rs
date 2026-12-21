@@ -16,6 +16,7 @@ use libretro_host::{
 };
 
 static ACTIVE_SESSION: OnceLock<Mutex<Option<Arc<CoreSession>>>> = OnceLock::new();
+static LIFECYCLE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 static NEXT_CONSOLE_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 pub fn set_next_system(system: String) {
@@ -27,8 +28,16 @@ fn session_slot() -> &'static Mutex<Option<Arc<CoreSession>>> {
     ACTIVE_SESSION.get_or_init(|| Mutex::new(None))
 }
 
+fn lifecycle_lock() -> &'static Mutex<()> {
+    LIFECYCLE_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn lock_recover<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn active_session() -> Option<Arc<CoreSession>> {
-    session_slot().lock().ok()?.as_ref().map(Arc::clone)
+    lock_recover(session_slot()).as_ref().map(Arc::clone)
 }
 
 fn send_command(cmd: EmuCommand) {
@@ -212,12 +221,20 @@ fn check_dolphin_system_files(rom_path: &Path, system_dir: &Path) -> Result<(), 
     ))
 }
 
+fn stop_emulation_inner() {
+    let taken = lock_recover(session_slot()).take();
+    if let Some(session) = taken {
+        session.shutdown();
+    }
+}
+
 pub fn start_emulation(
     core_path: String,
     rom_path: String,
     system_dir: String,
     save_dir: String,
 ) -> Result<(), String> {
+    let _lifecycle = lock_recover(lifecycle_lock());
     let console_id = NEXT_CONSOLE_ID.swap(0, std::sync::atomic::Ordering::SeqCst);
     let core_path = PathBuf::from(core_path);
     let rom_path = PathBuf::from(rom_path);
@@ -233,6 +250,10 @@ pub fn start_emulation(
         check_dolphin_system_files(&rom_path, &system_dir)?;
     }
 
+    // Encerra deterministicamente qualquer sessão anterior antes de iniciar outra,
+    // sem manter ACTIVE_SESSION bloqueado durante o join() da thread antiga.
+    stop_emulation_inner();
+
     let session = CoreSession::start(SessionConfig {
         core_path,
         rom_path,
@@ -242,17 +263,13 @@ pub fn start_emulation(
     })
     .map_err(|e| e.to_string())?;
 
-    if let Ok(mut guard) = session_slot().lock() {
-        *guard = Some(Arc::new(session));
-    }
+    *lock_recover(session_slot()) = Some(Arc::new(session));
     Ok(())
 }
 
 pub fn stop_emulation() {
-    let taken = session_slot().lock().ok().and_then(|mut g| g.take());
-    if let Some(session) = taken {
-        session.shutdown();
-    }
+    let _lifecycle = lock_recover(lifecycle_lock());
+    stop_emulation_inner();
 }
 
 pub fn pause_emulation() {
@@ -516,5 +533,28 @@ mod tests {
         assert_eq!(load_res.status, StateOpStatus::SessionClosed);
         assert_eq!(load_res.session_id, 0);
         assert!(load_res.op_id > save_res.op_id);
+    }
+
+    #[test]
+    fn sequential_start_stop_leaves_no_orphan_session() {
+        stop_emulation();
+        assert!(active_session().is_none());
+        assert_eq!(current_session_id(), 0);
+
+        for idx in 0..3 {
+            let err = start_emulation(
+                format!("nonexistent_core_{idx}.dll"),
+                format!("nonexistent_rom_{idx}.bin"),
+                ".".to_string(),
+                ".".to_string(),
+            );
+            assert!(err.is_err());
+            assert!(active_session().is_none());
+            assert_eq!(current_session_id(), 0);
+
+            stop_emulation();
+            assert!(active_session().is_none());
+            assert_eq!(current_session_id(), 0);
+        }
     }
 }

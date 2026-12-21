@@ -471,9 +471,9 @@ fn run_core_thread(
         }
 
         let sys_dir_c = CString::new(config.system_dir.to_string_lossy().as_ref())
-            .unwrap_or_else(|_| CString::new(".").unwrap());
+            .unwrap_or_else(|_| c".".to_owned());
         let save_dir_c = CString::new(config.save_dir.to_string_lossy().as_ref())
-            .unwrap_or_else(|_| CString::new(".").unwrap());
+            .unwrap_or_else(|_| c".".to_owned());
 
         // LRPS2 enumerates the files, but needs the frontend to select a basename.
         // Keep the CString alive until the core has finished deinitializing.
@@ -522,7 +522,7 @@ fn run_core_thread(
         retro_get_system_info(&mut sys_info);
 
         let rom_path_c = CString::new(config.rom_path.to_string_lossy().as_ref())
-            .unwrap_or_else(|_| CString::new("").unwrap());
+            .unwrap_or_default();
         let rom_bytes = if sys_info.need_fullpath {
             None
         } else {
@@ -697,15 +697,17 @@ fn run_core_thread(
                                 let _ = tx.send(res);
                             }
                         }
-                        EmuCommand::LoadState { op_id, reply, .. } => {
-                            if let Some(tx) = reply {
-                                let _ = tx.send(StateOpResult::new(
-                                    session_id,
-                                    op_id,
-                                    StateOpStatus::SessionClosed,
-                                    "Sessão encerrada antes de carregar o save state.",
-                                ));
-                            }
+                        EmuCommand::LoadState {
+                            op_id,
+                            reply: Some(tx),
+                            ..
+                        } => {
+                            let _ = tx.send(StateOpResult::new(
+                                session_id,
+                                op_id,
+                                StateOpStatus::SessionClosed,
+                                "Sessão encerrada antes de carregar o save state.",
+                            ));
                         }
                         _ => {}
                     }

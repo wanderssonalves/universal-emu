@@ -1,4 +1,4 @@
-package com.example.universal_emu
+package io.github.wanderssonalves.universal_emu
 
 import android.app.Activity
 import android.content.Intent

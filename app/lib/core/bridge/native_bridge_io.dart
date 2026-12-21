@@ -15,7 +15,7 @@ typedef _EmuTriggerShakeNative = Void Function(Int32, Int32);
 typedef _EmuTriggerShakeDart = void Function(int, int);
 typedef _EmuSetHwAccelNative = Void Function(Int32);
 typedef _EmuSetHwAccelDart = void Function(int);
-typedef _EmuListInputDevicesNative = Int32 Function(Pointer<Uint8>, IntPtr);
+typedef _EmuListInputDevicesNative = Int32 Function(Pointer<Uint8>, Size);
 typedef _EmuListInputDevicesDart = int Function(Pointer<Uint8>, int);
 typedef _EmuPollPortGamepadNative = Uint32 Function(Uint32);
 typedef _EmuPollPortGamepadDart = int Function(int);
@@ -23,12 +23,12 @@ typedef _EmuPollPortSticksNative = Int32 Function(Uint32, Pointer<Float>);
 typedef _EmuPollPortSticksDart = int Function(int, Pointer<Float>);
 typedef _EmuPollStandaloneSessionNative = Int32 Function(Pointer<Uint32>);
 typedef _EmuPollStandaloneSessionDart = int Function(Pointer<Uint32>);
-typedef _EmuGetPlayerAssignmentsNative = Int32 Function(Pointer<Uint8>, IntPtr);
+typedef _EmuGetPlayerAssignmentsNative = Int32 Function(Pointer<Uint8>, Size);
 typedef _EmuGetPlayerAssignmentsDart = int Function(Pointer<Uint8>, int);
 typedef _EmuSetPlayerAssignmentNative = Int32 Function(Uint32, Pointer<Utf8>);
 typedef _EmuSetPlayerAssignmentDart = int Function(int, Pointer<Utf8>);
-typedef _EmuSetCoreResolutionNative = Void Function(Pointer<Utf8>, Uint32);
-typedef _EmuSetCoreResolutionDart = void Function(Pointer<Utf8>, int);
+typedef _EmuSetCoreResolutionNative = Int32 Function(Pointer<Utf8>, Uint32);
+typedef _EmuSetCoreResolutionDart = int Function(Pointer<Utf8>, int);
 
 class FrameData {
   final Uint8List rgba;
@@ -111,7 +111,7 @@ typedef _EmuStartWithErrorNative = Int32 Function(
   Pointer<Utf8>,
   Pointer<Utf8>,
   Pointer<Utf8>,
-  Pointer<Utf8>,
+  Pointer<Uint8>,
   Size,
 );
 typedef _EmuStartWithErrorDart = int Function(
@@ -119,7 +119,7 @@ typedef _EmuStartWithErrorDart = int Function(
   Pointer<Utf8>,
   Pointer<Utf8>,
   Pointer<Utf8>,
-  Pointer<Utf8>,
+  Pointer<Uint8>,
   int,
 );
 
@@ -150,7 +150,7 @@ typedef _EmuStateExNative = Int32 Function(
   Uint32 timeoutMs,
   Pointer<Uint64> outOpId,
   Pointer<Uint8> outMsg,
-  IntPtr outMsgCap,
+  Size outMsgCap,
 );
 typedef _EmuStateExDart = int Function(
   Pointer<Utf8> path,
@@ -164,7 +164,7 @@ typedef _EmuStateExDart = int Function(
 typedef _EmuCopyFrameNative = Uint64 Function(
   Uint64 lastFrameId,
   Pointer<Uint8> outBuf,
-  IntPtr outCap,
+  Size outCap,
   Pointer<Uint32> outWidth,
   Pointer<Uint32> outHeight,
 );
@@ -193,13 +193,13 @@ typedef _EmuInstallCoreDart = int Function(
   Pointer<Utf8> coreId,
 );
 
-typedef _EmuFetchCoverNative = IntPtr Function(
+typedef _EmuFetchCoverNative = Size Function(
   Pointer<Utf8> cacheRoot,
   Pointer<Utf8> system,
   Pointer<Utf8> title,
   Pointer<Utf8> crc32,
   Pointer<Uint8> outBuf,
-  IntPtr outCap,
+  Size outCap,
 );
 typedef _EmuFetchCoverDart = int Function(
   Pointer<Utf8> cacheRoot,
@@ -227,7 +227,7 @@ typedef _EmuRaLoginNative = Int32 Function(
   Pointer<Utf8> a,
   Pointer<Utf8> b,
   Pointer<Uint8> outBuf,
-  IntPtr outCap,
+  Size outCap,
 );
 typedef _EmuRaLoginDart = int Function(
   Pointer<Utf8> a,
@@ -236,7 +236,7 @@ typedef _EmuRaLoginDart = int Function(
   int outCap,
 );
 
-typedef _EmuRaReadNative = Int32 Function(Pointer<Uint8> outBuf, IntPtr outCap);
+typedef _EmuRaReadNative = Int32 Function(Pointer<Uint8> outBuf, Size outCap);
 typedef _EmuRaReadDart = int Function(Pointer<Uint8> outBuf, int outCap);
 
 typedef _EmuSetIntNative = Void Function(Int32 val);
@@ -246,7 +246,7 @@ typedef _EmuSwitchFwGetNative = Int32 Function(
   Pointer<Utf8> coresDir,
   Pointer<Utf8> sysDir,
   Pointer<Uint8> outBuf,
-  IntPtr outCap,
+  Size outCap,
 );
 typedef _EmuSwitchFwGetDart = int Function(
   Pointer<Utf8> coresDir,
@@ -260,7 +260,7 @@ typedef _EmuSwitchFwInstallNative = Int32 Function(
   Pointer<Utf8> sysDir,
   Pointer<Utf8> srcPath,
   Pointer<Uint8> outBuf,
-  IntPtr outCap,
+  Size outCap,
 );
 typedef _EmuSwitchFwInstallDart = int Function(
   Pointer<Utf8> coresDir,
@@ -936,14 +936,14 @@ class NativeBridge {
     final sysPtr = system.toNativeUtf8();
     final savPtr = saves.toNativeUtf8();
     const messageCapacity = 4096;
-    final messagePtr = calloc<Uint8>(messageCapacity).cast<Utf8>();
+    final messagePtr = calloc<Uint8>(messageCapacity);
     try {
       if (lib.providesSymbol('emu_start_with_error')) {
         final fn = lib.lookupFunction<_EmuStartWithErrorNative, _EmuStartWithErrorDart>(
           'emu_start_with_error',
         );
         final code = fn(corePtr, romPtr, sysPtr, savPtr, messagePtr, messageCapacity);
-        final message = messagePtr.toDartString();
+        final message = messagePtr.cast<Utf8>().toDartString();
         return (code: code, message: message.isEmpty ? null : message);
       }
       final fn = lib.lookupFunction<_EmuStartNative, _EmuStartDart>('emu_start');

@@ -23,6 +23,7 @@ mod win_gl {
     pub const GL_NEAREST: c_int = 0x2600;
 
     #[repr(C)]
+    #[allow(clippy::upper_case_acronyms)]
     struct PIXELFORMATDESCRIPTOR {
         nSize: u16,
         nVersion: u16,
@@ -131,16 +132,20 @@ mod win_gl {
     type GlRenderbufferStorageFn = unsafe extern "system" fn(c_uint, c_uint, c_int, c_int);
     type GlFramebufferRenderbufferFn = unsafe extern "system" fn(c_uint, c_uint, c_uint, c_uint);
 
+    /// Resolve um símbolo OpenGL via WGL ou `opengl32.dll`.
+    ///
+    /// # Safety
+    /// `sym` deve ser nulo ou uma string C terminada em NUL válida.
     pub unsafe extern "C" fn get_proc_address(sym: *const c_char) -> *const c_void {
         if sym.is_null() {
             return ptr::null();
         }
         let p = wglGetProcAddress(sym);
         // Alguns drivers WGL também sinalizam falha com 1, 2, 3 ou -1.
-        if !matches!(p as isize, -1 | 0..=3) {
+        if !matches!(p as isize, -1..=3) {
             return p;
         }
-        let gl_mod = GetModuleHandleA(b"opengl32.dll\0".as_ptr() as *const c_char);
+        let gl_mod = GetModuleHandleA(c"opengl32.dll".as_ptr());
         if !gl_mod.is_null() {
             let res = GetProcAddress(gl_mod, sym);
             #[cfg(test)]
@@ -248,7 +253,7 @@ mod win_gl {
                 type WglCreateContextAttribsArbFn =
                     unsafe extern "system" fn(*mut c_void, *mut c_void, *const c_int) -> *mut c_void;
                 let mut hglrc = legacy_ctx;
-                let arb_ptr = wglGetProcAddress(b"wglCreateContextAttribsARB\0".as_ptr() as *const c_char);
+                let arb_ptr = wglGetProcAddress(c"wglCreateContextAttribsARB".as_ptr());
                 if !arb_ptr.is_null() {
                     let create_attribs: WglCreateContextAttribsArbFn = std::mem::transmute(arb_ptr);
                     for (maj, min) in [(4, 5), (4, 3), (3, 3)] {
@@ -496,7 +501,7 @@ mod win_gl {
             let mut pixels = Vec::new();
             gl.read_rgba(1280, 720, true, &mut pixels);
             assert_eq!(pixels.len(), 1280 * 720 * 4);
-            assert!(pixels.chunks_exact(4).all(|p| p == [255, 0, 0, 255]));
+            assert!(pixels.as_chunks::<4>().0.iter().all(|p| *p == [255, 0, 0, 255]));
         }
     }
 }
@@ -504,6 +509,10 @@ mod win_gl {
 #[cfg(target_os = "windows")]
 pub use win_gl::{get_proc_address, GlOffscreen};
 
+/// Stub não-Windows para resolução de símbolos OpenGL.
+///
+/// # Safety
+/// `_sym` deve ser nulo ou uma string C terminada em NUL válida.
 #[cfg(not(target_os = "windows"))]
 pub unsafe extern "C" fn get_proc_address(_sym: *const c_char) -> *const c_void {
     std::ptr::null()

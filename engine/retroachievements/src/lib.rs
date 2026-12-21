@@ -2,7 +2,7 @@
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr;
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -358,6 +358,10 @@ unsafe impl Send for RaState {}
 static RA_STATE: OnceLock<Mutex<RaState>> = OnceLock::new();
 static HTTP_CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
 
+fn lock_recover<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn http_client() -> &'static reqwest::blocking::Client {
     HTTP_CLIENT.get_or_init(|| {
         reqwest::blocking::Client::builder()
@@ -612,7 +616,7 @@ unsafe extern "C" fn async_waiter_cb(
             msg
         })
     };
-    let mut guard = waiter.done.lock().unwrap();
+    let mut guard = lock_recover(&waiter.done);
     *guard = Some(outcome);
     waiter.cv.notify_all();
 }
@@ -628,22 +632,24 @@ where
     let waiter_ptr = Arc::as_ptr(&waiter) as *mut c_void;
 
     {
-        let guard = state_lock().lock().unwrap();
+        let guard = lock_recover(state_lock());
         starter(guard.client.0, async_waiter_cb, waiter_ptr);
     }
 
-    let mut done_guard = waiter.done.lock().unwrap();
+    let mut done_guard = lock_recover(&waiter.done);
     while done_guard.is_none() {
         let (g, timeout) = waiter
             .cv
             .wait_timeout(done_guard, Duration::from_secs(20))
-            .unwrap();
+            .unwrap_or_else(|e| e.into_inner());
         done_guard = g;
         if timeout.timed_out() && done_guard.is_none() {
             return Err("Tempo esgotado ao comunicar com RetroAchievements".to_string());
         }
     }
-    done_guard.take().unwrap()
+    done_guard
+        .take()
+        .unwrap_or_else(|| Err("Estado interno inesperado ao aguardar RetroAchievements".to_string()))
 }
 
 pub fn login_with_password(username: &str, password: &str) -> Result<RaUserInfo, String> {
@@ -665,14 +671,14 @@ pub fn login_with_token(username: &str, token: &str) -> Result<RaUserInfo, Strin
 }
 
 pub fn logout() {
-    let guard = state_lock().lock().unwrap();
+    let guard = lock_recover(state_lock());
     unsafe {
         rc_client_logout(guard.client.0);
     }
 }
 
 pub fn get_user_info() -> Option<RaUserInfo> {
-    let guard = state_lock().lock().unwrap();
+    let guard = lock_recover(state_lock());
     unsafe {
         let user = rc_client_get_user_info(guard.client.0);
         if user.is_null() {
@@ -692,7 +698,7 @@ pub fn get_user_info() -> Option<RaUserInfo> {
 }
 
 pub fn set_hardcore(enabled: bool) {
-    let guard = state_lock().lock().unwrap();
+    let guard = lock_recover(state_lock());
     unsafe {
         rc_client_set_hardcore_enabled(guard.client.0, if enabled { 1 } else { 0 });
     }
@@ -715,7 +721,7 @@ pub fn load_game(console_id: u32, rom_path: &str) -> Result<RaGameSummary, Strin
 }
 
 pub fn get_game_summary() -> Option<RaGameSummary> {
-    let guard = state_lock().lock().unwrap();
+    let guard = lock_recover(state_lock());
     unsafe {
         if rc_client_is_game_loaded(guard.client.0) == 0 {
             return None;
@@ -784,19 +790,25 @@ pub fn get_game_summary() -> Option<RaGameSummary> {
     }
 }
 
+/// Inicializa o mapeamento de memória libretro usado pelo `rcheevos`.
+///
+/// # Safety
+/// `mmap` deve ser nulo ou apontar para um `retro_memory_map_ffi` válido cujos
+/// descritores permaneçam válidos durante a chamada. `get_core_memory_info`, se
+/// presente, deve seguir a ABI esperada por `rc_libretro_memory_init`.
 pub unsafe fn init_libretro_memory(
     mmap: *const retro_memory_map_ffi,
     get_core_memory_info: Option<RcLibretroGetCoreMemoryInfoFn>,
     console_id: u32,
 ) {
-    let mut guard = state_lock().lock().unwrap();
+    let mut guard = lock_recover(state_lock());
     rc_libretro_memory_destroy(&mut guard.memory);
     guard.memory = rc_libretro_memory_regions_t::default();
     rc_libretro_memory_init(&mut guard.memory, mmap, get_core_memory_info, console_id);
 }
 
 pub fn clear_libretro_memory() {
-    let mut guard = state_lock().lock().unwrap();
+    let mut guard = lock_recover(state_lock());
     unsafe {
         rc_libretro_memory_destroy(&mut guard.memory);
     }
@@ -804,7 +816,7 @@ pub fn clear_libretro_memory() {
 }
 
 pub fn unload_game() {
-    let mut guard = state_lock().lock().unwrap();
+    let mut guard = lock_recover(state_lock());
     unsafe {
         rc_client_unload_game(guard.client.0);
         rc_libretro_memory_destroy(&mut guard.memory);
@@ -829,14 +841,14 @@ pub fn idle() {
 }
 
 pub fn reset() {
-    let guard = state_lock().lock().unwrap();
+    let guard = lock_recover(state_lock());
     unsafe {
         rc_client_reset(guard.client.0);
     }
 }
 
 pub fn poll_events() -> Vec<RaEvent> {
-    let mut guard = state_lock().lock().unwrap();
+    let mut guard = lock_recover(state_lock());
     std::mem::take(&mut guard.events)
 }
 

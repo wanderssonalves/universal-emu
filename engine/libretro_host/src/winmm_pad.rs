@@ -49,11 +49,11 @@ fn load_assignments_from_disk() -> [Option<String>; 4] {
         return out;
     };
     if let Some(obj) = val.as_object() {
-        for port in 0..4 {
+        for (port, slot) in out.iter_mut().enumerate() {
             if let Some(name) = obj.get(&port.to_string()).and_then(|v| v.as_str()) {
                 let trimmed = name.trim();
                 if !trimmed.is_empty() {
-                    out[port] = Some(trimmed.to_string());
+                    *slot = Some(trimmed.to_string());
                 }
             }
         }
@@ -178,7 +178,7 @@ fn ensure_poller_started() -> &'static RwLock<[PadSnapshot; 4]> {
         #[cfg(target_os = "windows")]
         std::thread::Builder::new()
             .name("universal-emu-input".to_string())
-            .spawn(|| run_input_thread())
+            .spawn(run_input_thread)
             .ok();
         lock
     })
@@ -294,7 +294,7 @@ fn run_input_thread() {
 
         let detected: Vec<(String, PadSnapshot)> = next_names
             .into_iter()
-            .zip(next.into_iter())
+            .zip(next)
             .filter(|(_, snap)| snap.connected)
             .collect();
         let assignments = get_player_assignments();
@@ -348,15 +348,15 @@ mod xinput {
     pub fn load_xinput_get_state() -> Option<XInputGetStateFn> {
         unsafe {
             for dll in [
-                b"xinput1_4.dll\0".as_ptr(),
-                b"xinput9_1_0.dll\0".as_ptr(),
-                b"xinput1_3.dll\0".as_ptr(),
+                c"xinput1_4.dll".as_ptr(),
+                c"xinput9_1_0.dll".as_ptr(),
+                c"xinput1_3.dll".as_ptr(),
             ] {
-                let mod_h = LoadLibraryA(dll as *const c_char);
+                let mod_h = LoadLibraryA(dll);
                 if !mod_h.is_null() {
-                    let sym = GetProcAddress(mod_h, b"XInputGetState\0".as_ptr() as *const c_char);
+                    let sym = GetProcAddress(mod_h, c"XInputGetState".as_ptr());
                     if !sym.is_null() {
-                        return Some(std::mem::transmute(sym));
+                        return Some(std::mem::transmute::<*const c_void, XInputGetStateFn>(sym));
                     }
                 }
             }
@@ -424,6 +424,7 @@ mod winmm {
     const JOYERR_NOERROR: u32 = 0;
 
     #[repr(C)]
+    #[allow(clippy::upper_case_acronyms)]
     struct JOYINFOEX {
         dwSize: u32,
         dwFlags: u32,

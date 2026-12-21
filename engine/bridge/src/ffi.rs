@@ -1249,6 +1249,62 @@ pub unsafe extern "C" fn emu_import_saves_zip(
     })
 }
 
+/// Protege um segredo UTF-8 usando Windows DPAPI (`CryptProtectData`), gravando o
+/// resultado em Base64 UTF-8 em `out_buf`.
+/// Retorna a quantidade de bytes gravados (`>= 0`) em sucesso, ou `< 0` em erro
+/// (`-1` argumentos inválidos, `-2` falha/indisponível na plataforma, `-3` pânico, `-10` buffer insuficiente).
+///
+/// # Safety
+/// `plain` deve ser nulo ou uma string C terminada em NUL válida.
+/// `out_buf`, se não nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn emu_protect_secret(
+    plain: *const c_char,
+    out_buf: *mut u8,
+    out_cap: usize,
+) -> i32 {
+    ffi_catch(-3, || {
+        if out_buf.is_null() || out_cap == 0 {
+            return -1;
+        }
+        let Some(text) = cstr_to_string(plain) else {
+            return -1;
+        };
+        match crate::secret::protect_secret(&text) {
+            Ok(cipher_b64) => write_bytes_to_buf(out_buf, out_cap, cipher_b64.as_bytes()),
+            Err(_) => -2,
+        }
+    })
+}
+
+/// Desprotege um segredo em Base64 gerado por `emu_protect_secret` usando Windows DPAPI (`CryptUnprotectData`),
+/// gravando o texto UTF-8 original em `out_buf`.
+/// Retorna a quantidade de bytes gravados (`>= 0`) em sucesso, ou `< 0` em erro
+/// (`-1` argumentos inválidos, `-2` falha/indisponível na plataforma, `-3` pânico, `-10` buffer insuficiente).
+///
+/// # Safety
+/// `cipher_b64` deve ser nulo ou uma string C terminada em NUL válida.
+/// `out_buf`, se não nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn emu_unprotect_secret(
+    cipher_b64: *const c_char,
+    out_buf: *mut u8,
+    out_cap: usize,
+) -> i32 {
+    ffi_catch(-3, || {
+        if out_buf.is_null() || out_cap == 0 {
+            return -1;
+        }
+        let Some(cipher) = cstr_to_string(cipher_b64) else {
+            return -1;
+        };
+        match crate::secret::unprotect_secret(&cipher) {
+            Ok(plain) => write_bytes_to_buf(out_buf, out_cap, plain.as_bytes()),
+            Err(_) => -2,
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1332,8 +1388,44 @@ mod tests {
                 0
             );
             assert_eq!(emu_import_saves_zip(std::ptr::null(), std::ptr::null()), -1);
+            assert_eq!(emu_protect_secret(std::ptr::null(), buf.as_mut_ptr(), 16), -1);
+            assert_eq!(emu_protect_secret(std::ptr::null(), std::ptr::null_mut(), 16), -1);
+            assert_eq!(emu_protect_secret(std::ptr::null(), buf.as_mut_ptr(), 0), -1);
+            assert_eq!(emu_unprotect_secret(std::ptr::null(), buf.as_mut_ptr(), 16), -1);
+            assert_eq!(emu_unprotect_secret(std::ptr::null(), std::ptr::null_mut(), 16), -1);
+            assert_eq!(emu_unprotect_secret(std::ptr::null(), buf.as_mut_ptr(), 0), -1);
             assert_eq!(emu_set_rewind_enabled(1), 0);
             assert_eq!(emu_rewind_step(), -1);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn ffi_protect_and_unprotect_secret_roundtrip() {
+        unsafe {
+            let secret = CString::new("ra_secret_token_ffi_test").unwrap();
+            let mut cipher_buf = [0u8; 4096];
+            let cipher_len =
+                emu_protect_secret(secret.as_ptr(), cipher_buf.as_mut_ptr(), cipher_buf.len());
+            assert!(cipher_len > 0);
+
+            let cipher_str = std::str::from_utf8(&cipher_buf[..cipher_len as usize]).unwrap();
+            let cipher_cstr = CString::new(cipher_str).unwrap();
+            let mut plain_buf = [0u8; 4096];
+            let plain_len =
+                emu_unprotect_secret(cipher_cstr.as_ptr(), plain_buf.as_mut_ptr(), plain_buf.len());
+            assert_eq!(plain_len as usize, "ra_secret_token_ffi_test".len());
+            assert_eq!(
+                std::str::from_utf8(&plain_buf[..plain_len as usize]).unwrap(),
+                "ra_secret_token_ffi_test"
+            );
+
+            // Buffer too small returns -10
+            let mut tiny = [0u8; 4];
+            assert_eq!(
+                emu_protect_secret(secret.as_ptr(), tiny.as_mut_ptr(), tiny.len()),
+                -10
+            );
         }
     }
 }

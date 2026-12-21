@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <shellapi.h>
+#include <flutter/plugin_registrar_windows.h>
 #include <flutter/standard_method_codec.h>
 
 #include <optional>
@@ -43,6 +44,15 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  auto* video_registrar =
+      flutter::PluginRegistrarManager::GetInstance()
+          ->GetRegistrar<flutter::PluginRegistrarWindows>(
+              flutter_controller_->engine()->GetRegistrarForPlugin(
+                  "VideoTexturePlugin"));
+  if (video_registrar && video_registrar->texture_registrar()) {
+    video_texture_plugin_ = std::make_unique<VideoTexturePlugin>(
+        video_registrar->messenger(), video_registrar->texture_registrar());
+  }
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   // Enable native Win32 drag-and-drop onto the window.
@@ -124,6 +134,7 @@ void FlutterWindow::ToggleFullscreen() {
 }
 
 void FlutterWindow::OnDestroy() {
+  video_texture_plugin_ = nullptr;
   window_channel_ = nullptr;
   drop_channel_ = nullptr;
   if (flutter_controller_) {

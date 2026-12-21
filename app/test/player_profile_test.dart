@@ -71,12 +71,18 @@ void main() {
         String username,
         String token,
       )? raLoginToken,
+      RaCredentialStore? credentialStore,
     }) {
       return PlayerProfileStore.forTesting(
         loadProfileJson: () async =>
             profileFile.existsSync() ? profileFile.readAsString() : null,
         saveProfileJson: (json) async => profileFile.writeAsString(json),
-        credentialStore: RaCredentialStore(dirProvider: () => tempDir.path),
+        credentialStore: credentialStore ??
+            RaCredentialStore(
+              dirProvider: () => tempDir.path,
+              protectSecret: (_) async => null,
+              unprotectSecret: (_) async => null,
+            ),
         raLoginToken: raLoginToken,
       );
     }
@@ -249,6 +255,152 @@ void main() {
       expect(RaCredentialStore.decodeEnvelope(e2)?.token, 'same-token');
 
       await credsFile.writeAsString('{not-valid-json');
+      expect(await creds.read(), isNull);
+    });
+
+    test('RaCredentialStore persists v2 envelopes for dpapi-v2 and android-keystore-aesgcm-v2', () async {
+      String fakeProtect(String plain) =>
+          base64Encode(utf8.encode('ENC::$plain'));
+      String? fakeUnprotect(String cipher) {
+        final decoded = utf8.decode(base64Decode(cipher));
+        if (!decoded.startsWith('ENC::')) return null;
+        return decoded.substring(5);
+      }
+
+      for (final alg in <String>[
+        RaCredentialStore.algorithmWindowsV2,
+        RaCredentialStore.algorithmAndroidV2,
+      ]) {
+        final creds = RaCredentialStore(
+          dirProvider: () => tempDir.path,
+          protectSecret: (plain) async => fakeProtect(plain),
+          unprotectSecret: (cipher) async => fakeUnprotect(cipher),
+          v2AlgorithmProvider: () => alg,
+        );
+
+        const secretToken = 'ra-v2-secret-token-xyz';
+        await creds.write(username: 'player_v2', token: secretToken);
+
+        final raw = await credsFile.readAsString();
+        expect(raw.contains(secretToken), isFalse);
+        final envelope = jsonDecode(raw) as Map<String, dynamic>;
+        expect(envelope['v'], RaCredentialStore.envelopeVersionV2);
+        expect(envelope['alg'], alg);
+        expect(envelope['payload'], isA<String>());
+        expect((envelope['payload'] as String).isNotEmpty, isTrue);
+
+        final restored = await creds.read();
+        expect(restored, isNotNull);
+        expect(restored!.username, 'player_v2');
+        expect(restored.token, secretToken);
+      }
+    });
+
+    test('RaCredentialStore transparently migrates legacy v1 file to v2 on read', () async {
+      const token = 'ra-legacy-v1-token-migrate-me';
+      final v1Raw = RaCredentialStore.encodeEnvelope(
+        username: 'legacy_user',
+        token: token,
+      );
+      await credsFile.writeAsString(v1Raw);
+
+      var protectCalls = 0;
+      var unprotectCalls = 0;
+      final creds = RaCredentialStore(
+        dirProvider: () => tempDir.path,
+        protectSecret: (plain) async {
+          protectCalls++;
+          return base64Encode(utf8.encode('DPAPI::$plain'));
+        },
+        unprotectSecret: (cipher) async {
+          unprotectCalls++;
+          final decoded = utf8.decode(base64Decode(cipher));
+          return decoded.startsWith('DPAPI::') ? decoded.substring(7) : null;
+        },
+        v2AlgorithmProvider: () => RaCredentialStore.algorithmWindowsV2,
+      );
+
+      // First read decodes v1 and transparently rewrites disk file as v2.
+      final firstRead = await creds.read();
+      expect(firstRead, isNotNull);
+      expect(firstRead!.username, 'legacy_user');
+      expect(firstRead.token, token);
+      expect(protectCalls, 1);
+      expect(unprotectCalls, 0);
+
+      final upgradedRaw = await credsFile.readAsString();
+      final upgradedEnvelope = jsonDecode(upgradedRaw) as Map<String, dynamic>;
+      expect(upgradedEnvelope['v'], RaCredentialStore.envelopeVersionV2);
+      expect(upgradedEnvelope['alg'], RaCredentialStore.algorithmWindowsV2);
+      expect(upgradedRaw.contains(token), isFalse);
+
+      // Second read uses v2 unprotectSecret directly.
+      final secondRead = await creds.read();
+      expect(secondRead, isNotNull);
+      expect(secondRead!.username, 'legacy_user');
+      expect(secondRead.token, token);
+      expect(unprotectCalls, 1);
+    });
+
+    test('RaCredentialStore rejects corrupt and unsupported v2 payloads', () async {
+      final creds = RaCredentialStore(
+        dirProvider: () => tempDir.path,
+        protectSecret: (plain) async => base64Encode(utf8.encode(plain)),
+        unprotectSecret: (cipher) async {
+          if (cipher == 'fail-decrypt') return null;
+          if (cipher == 'bad-inner-json') return '{not-json';
+          if (cipher == 'empty-token') return jsonEncode(<String, dynamic>{'username': 'u', 'token': ''});
+          return utf8.decode(base64Decode(cipher));
+        },
+        v2AlgorithmProvider: () => RaCredentialStore.algorithmWindowsV2,
+      );
+
+      // Unknown version
+      await credsFile.writeAsString(jsonEncode(<String, dynamic>{
+        'v': 99,
+        'alg': RaCredentialStore.algorithmWindowsV2,
+        'payload': 'abc',
+      }));
+      expect(await creds.read(), isNull);
+
+      // Unknown algorithm
+      await credsFile.writeAsString(jsonEncode(<String, dynamic>{
+        'v': RaCredentialStore.envelopeVersionV2,
+        'alg': 'unknown-alg',
+        'payload': 'abc',
+      }));
+      expect(await creds.read(), isNull);
+
+      // Missing/empty payload
+      await credsFile.writeAsString(jsonEncode(<String, dynamic>{
+        'v': RaCredentialStore.envelopeVersionV2,
+        'alg': RaCredentialStore.algorithmWindowsV2,
+        'payload': '',
+      }));
+      expect(await creds.read(), isNull);
+
+      // Decryption returns null
+      await credsFile.writeAsString(jsonEncode(<String, dynamic>{
+        'v': RaCredentialStore.envelopeVersionV2,
+        'alg': RaCredentialStore.algorithmWindowsV2,
+        'payload': 'fail-decrypt',
+      }));
+      expect(await creds.read(), isNull);
+
+      // Decrypted JSON is malformed
+      await credsFile.writeAsString(jsonEncode(<String, dynamic>{
+        'v': RaCredentialStore.envelopeVersionV2,
+        'alg': RaCredentialStore.algorithmWindowsV2,
+        'payload': 'bad-inner-json',
+      }));
+      expect(await creds.read(), isNull);
+
+      // Decrypted JSON has empty token
+      await credsFile.writeAsString(jsonEncode(<String, dynamic>{
+        'v': RaCredentialStore.envelopeVersionV2,
+        'alg': RaCredentialStore.algorithmWindowsV2,
+        'payload': 'empty-token',
+      }));
       expect(await creds.read(), isNull);
     });
   });

@@ -22,6 +22,10 @@ flutter:
   assets:
     - assets/cores_catalog.json
     - assets/brand/
+  shaders:
+    - assets/shaders/crt.frag
+    - assets/shaders/lcd_grid.frag
+    - assets/shaders/sharp_bilinear.frag
   fonts:
     - family: SpaceGrotesk
       fonts:

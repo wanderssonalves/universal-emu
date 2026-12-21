@@ -355,6 +355,83 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     await file.writeAsString(json);
   }
 
+  /// Protege um segredo UTF-8 usando a camada criptográfica nativa
+  /// (Windows DPAPI via FFI ou Android Keystore AES-GCM via MethodChannel).
+  /// Retorna texto cifrado em Base64 ou `null` quando indisponível.
+  Future<String?> protectSecret(String plain) async {
+    if (Platform.isAndroid) {
+      try {
+        final res = await _kAndroidChannel.invokeMethod<String>(
+          'protectSecret',
+          <String, dynamic>{'plain': plain},
+        );
+        return (res != null && res.isNotEmpty) ? res : null;
+      } catch (_) {
+        return null;
+      }
+    }
+    if (!Platform.isWindows) return null;
+    _ensureLoaded();
+    final lib = _lib;
+    if (lib == null || !lib.providesSymbol('emu_protect_secret')) {
+      return null;
+    }
+    final fn = lib.lookupFunction<_EmuSecretOpNative, _EmuSecretOpDart>(
+      'emu_protect_secret',
+    );
+    final inPtr = plain.toNativeUtf8();
+    final outBuf = calloc<Uint8>(_kSecretBufCap);
+    try {
+      final len = fn(inPtr, outBuf, _kSecretBufCap);
+      if (len < 0) return null;
+      if (len == 0) return '';
+      return utf8.decode(outBuf.asTypedList(len));
+    } catch (_) {
+      return null;
+    } finally {
+      calloc.free(inPtr);
+      calloc.free(outBuf);
+    }
+  }
+
+  /// Desprotege um segredo em Base64 previamente cifrado por [protectSecret].
+  /// Retorna o texto UTF-8 original ou `null` em erro/indisponibilidade.
+  Future<String?> unprotectSecret(String cipherB64) async {
+    if (Platform.isAndroid) {
+      try {
+        final res = await _kAndroidChannel.invokeMethod<String>(
+          'unprotectSecret',
+          <String, dynamic>{'cipher': cipherB64},
+        );
+        return res;
+      } catch (_) {
+        return null;
+      }
+    }
+    if (!Platform.isWindows) return null;
+    _ensureLoaded();
+    final lib = _lib;
+    if (lib == null || !lib.providesSymbol('emu_unprotect_secret')) {
+      return null;
+    }
+    final fn = lib.lookupFunction<_EmuSecretOpNative, _EmuSecretOpDart>(
+      'emu_unprotect_secret',
+    );
+    final inPtr = cipherB64.toNativeUtf8();
+    final outBuf = calloc<Uint8>(_kSecretBufCap);
+    try {
+      final len = fn(inPtr, outBuf, _kSecretBufCap);
+      if (len < 0) return null;
+      if (len == 0) return '';
+      return utf8.decode(outBuf.asTypedList(len));
+    } catch (_) {
+      return null;
+    } finally {
+      calloc.free(inPtr);
+      calloc.free(outBuf);
+    }
+  }
+
   Future<String?> scaffoldEmuDeckFolders() async {
     try {
       final romsRoot = Directory('$dataRootDir${Platform.pathSeparator}roms');

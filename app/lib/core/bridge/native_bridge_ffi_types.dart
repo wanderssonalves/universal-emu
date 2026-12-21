@@ -12,6 +12,7 @@ const int _kRaEventsBufCap = 64 * 1024;
 const int _kRaUserInfoBufCap = 32 * 1024;
 const int _kSwitchFwVersionBufCap = 256;
 const int _kSwitchFwInstallBufCap = 512;
+const int _kSecretBufCap = 16 * 1024;
 
 typedef _EmuSetSwitchModeNative = Void Function(Int32, Uint32);
 typedef _EmuSetSwitchModeDart = void Function(int, int);
@@ -184,6 +185,17 @@ typedef _EmuSetIntDart = void Function(int val);
 
 typedef _EmuIntFromIntNative = Int32 Function(Int32 val);
 typedef _EmuIntFromIntDart = int Function(int val);
+
+typedef _EmuSecretOpNative = Int32 Function(
+  Pointer<Utf8> input,
+  Pointer<Uint8> outBuf,
+  Size outCap,
+);
+typedef _EmuSecretOpDart = int Function(
+  Pointer<Utf8> input,
+  Pointer<Uint8> outBuf,
+  int outCap,
+);
 
 typedef _EmuSwitchFwGetNative = Int32 Function(
   Pointer<Utf8> coresDir,

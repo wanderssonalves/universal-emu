@@ -143,6 +143,8 @@ class NativeBridge {
   Future<void> saveSettingsJson(String json) async {}
   Future<String?> loadProfileJson() async => null;
   Future<void> saveProfileJson(String json) async {}
+  Future<String?> protectSecret(String plain) async => null;
+  Future<String?> unprotectSecret(String cipherB64) async => null;
   void setNextSystem(String system) {}
   Future<({Map<String, dynamic>? user, String? error})> raLoginPassword(
     String username,

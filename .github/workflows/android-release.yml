@@ -55,6 +55,10 @@ jobs:
           cargo test --workspace --locked
           cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Verify Rust bridge (Android arm64-v8a clippy)
+        working-directory: engine
+        run: cargo ndk -t arm64-v8a clippy -p bridge -- -D warnings
+
       - name: Build libbridge.so (arm64-v8a)
         working-directory: engine
         run: |

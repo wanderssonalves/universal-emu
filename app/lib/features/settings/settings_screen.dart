@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/bridge/native_bridge.dart';
+import '../../../core/input/console_bindings.dart';
 import '../../../core/profile/player_profile.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
@@ -91,6 +92,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   };
 
   late Map<String, String> _bindings;
+  Map<String, Map<String, String>> _consoleBindings =
+      <String, Map<String, String>>{};
+  String _selectedBindingProfile = ConsoleBindingsResolver.globalProfileId;
+  int _bindingProfileVersion = 0;
 
   List<BiosEntry> _biosEntries = <BiosEntry>[
     const BiosEntry(
@@ -297,9 +302,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 (k, v) => MapEntry(k, v.toString()),
               ) ??
               {};
-      final savedBindings = (map['bindings'] as Map<String, dynamic>?)?.map(
-        (k, v) => MapEntry(k, v.toString()),
-      );
+      final savedBindings =
+          ConsoleBindingsResolver.parseGlobalBindings(map['bindings']);
+      final savedConsoleBindings =
+          ConsoleBindingsResolver.parseConsoleBindings(map['consoleBindings']);
       final hideTouch = (map['hideTouchWithGamepad'] as bool?) ?? true;
       final autoSaveLoad = (map['autoSaveLoad'] as bool?) ?? true;
       final globalAspect = (map['globalAspect'] as String?) ?? 'original';
@@ -316,9 +322,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _standaloneExes
             ..clear()
             ..addAll(standalones);
-          if (savedBindings != null && savedBindings.isNotEmpty) {
+          if (savedBindings.isNotEmpty) {
             _bindings = Map<String, String>.from(savedBindings);
           }
+          _consoleBindings = savedConsoleBindings;
+          _bindingProfileVersion++;
           _hideTouchWithGamepad = hideTouch;
           _autoSaveLoad = autoSaveLoad;
           _globalAspect = switch (globalAspect) {
@@ -368,6 +376,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'folderCounts': _folderCounts,
       'standaloneExes': _standaloneExes,
       'bindings': _bindings,
+      'consoleBindings': ConsoleBindingsResolver.toJson(_consoleBindings),
       'hideTouchWithGamepad': _hideTouchWithGamepad,
       'autoSaveLoad': _autoSaveLoad,
       'hwAccelN64Psp': _hwAccelN64Psp,

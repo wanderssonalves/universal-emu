@@ -7,20 +7,43 @@ import 'package:flutter/foundation.dart';
 import '../bridge/native_bridge.dart';
 
 /// Armazena credenciais do RetroAchievements fora de `profile.json`, em
-/// `ra_credentials.dat` com envelope versionado e ofuscação XOR/Base64.
+/// `ra_credentials.dat` com envelope versionado protegido por DPAPI (Windows)
+/// ou Android Keystore AES-GCM (v2), com migração transparente de v1 (`xor-b64-v1`)
+/// e fallback v1 apenas quando a criptografia nativa estiver indisponível.
 class RaCredentialStore {
   static const String fileName = 'ra_credentials.dat';
   static const int envelopeVersion = 1;
+  static const int envelopeVersionV2 = 2;
   static const String algorithm = 'xor-b64-v1';
+  static const String algorithmWindowsV2 = 'dpapi-v2';
+  static const String algorithmAndroidV2 = 'android-keystore-aesgcm-v2';
 
   static final Uint8List _appKey = Uint8List.fromList(
     utf8.encode('UniversalEmu::RA::CredentialStore::v1::KeyMaterial'),
   );
 
   final String Function() _dirProvider;
+  final Future<String?> Function(String plain) _protectSecret;
+  final Future<String?> Function(String cipherB64) _unprotectSecret;
+  final String Function() _v2AlgorithmProvider;
 
-  RaCredentialStore({String Function()? dirProvider})
-      : _dirProvider = dirProvider ?? (() => NativeBridge.instance.dataRootDir);
+  RaCredentialStore({
+    String Function()? dirProvider,
+    Future<String?> Function(String plain)? protectSecret,
+    Future<String?> Function(String cipherB64)? unprotectSecret,
+    String Function()? v2AlgorithmProvider,
+  })  : _dirProvider = dirProvider ?? (() => NativeBridge.instance.dataRootDir),
+        _protectSecret = protectSecret ??
+            ((plain) => NativeBridge.instance.protectSecret(plain)),
+        _unprotectSecret = unprotectSecret ??
+            ((cipher) => NativeBridge.instance.unprotectSecret(cipher)),
+        _v2AlgorithmProvider = v2AlgorithmProvider ?? _defaultV2Algorithm;
+
+  static String _defaultV2Algorithm() {
+    if (kIsWeb) return algorithm;
+    if (Platform.isAndroid) return algorithmAndroidV2;
+    return algorithmWindowsV2;
+  }
 
   File get _file => File('${_dirProvider()}${Platform.pathSeparator}$fileName');
 
@@ -38,6 +61,20 @@ class RaCredentialStore {
       out[i] = input[i] ^ mask;
     }
     return out;
+  }
+
+  static ({String? username, String token})? _parseInnerJson(String plainJson) {
+    try {
+      final inner = jsonDecode(plainJson);
+      if (inner is! Map<String, dynamic>) return null;
+      final token = inner['token'] as String?;
+      if (token == null || token.isEmpty) return null;
+      final rawUsername = inner['username'];
+      if (rawUsername != null && rawUsername is! String) return null;
+      return (username: rawUsername as String?, token: token);
+    } catch (_) {
+      return null;
+    }
   }
 
   static String encodeEnvelope({String? username, required String token}) {
@@ -73,37 +110,18 @@ class RaCredentialStore {
       final payload = Uint8List.fromList(base64Decode(payloadB64));
       if (salt.isEmpty || payload.isEmpty) return null;
       final plainBytes = _xorBytes(payload, salt);
-      final inner = jsonDecode(utf8.decode(plainBytes));
-      if (inner is! Map<String, dynamic>) return null;
-      final token = inner['token'] as String?;
-      if (token == null || token.isEmpty) return null;
-      return (username: inner['username'] as String?, token: token);
+      return _parseInnerJson(utf8.decode(plainBytes));
     } catch (_) {
       return null;
     }
   }
 
-  Future<({String? username, String token})?> read() async {
-    if (kIsWeb) return null;
-    try {
-      final file = _file;
-      if (!file.existsSync()) return null;
-      final raw = await file.readAsString();
-      if (raw.trim().isEmpty) return null;
-      return decodeEnvelope(raw);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> write({String? username, required String token}) async {
-    if (kIsWeb) return;
+  Future<void> _atomicWriteEnvelope(String envelope) async {
     final file = _file;
     final dir = file.parent;
     if (!dir.existsSync()) {
       dir.createSync(recursive: true);
     }
-    final envelope = encodeEnvelope(username: username, token: token);
     final tmp = File('${file.path}.tmp');
     await tmp.writeAsString(envelope, flush: true);
     try {
@@ -116,6 +134,77 @@ class RaCredentialStore {
         } catch (_) {}
       }
     }
+  }
+
+  Future<String?> _tryEncodeV2({String? username, required String token}) async {
+    try {
+      final plain = jsonEncode(<String, dynamic>{
+        'username': username,
+        'token': token,
+      });
+      final cipherB64 = await _protectSecret(plain);
+      if (cipherB64 == null || cipherB64.isEmpty) return null;
+      return jsonEncode(<String, dynamic>{
+        'v': envelopeVersionV2,
+        'alg': _v2AlgorithmProvider(),
+        'payload': cipherB64,
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<({String? username, String token})?> read() async {
+    if (kIsWeb) return null;
+    try {
+      final file = _file;
+      if (!file.existsSync()) return null;
+      final raw = await file.readAsString();
+      if (raw.trim().isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+
+      final version = decoded['v'];
+      if (version == envelopeVersionV2) {
+        final alg = decoded['alg'] as String?;
+        if (alg != algorithmWindowsV2 && alg != algorithmAndroidV2) {
+          return null;
+        }
+        final payload = decoded['payload'] as String?;
+        if (payload == null || payload.isEmpty) return null;
+        final plain = await _unprotectSecret(payload);
+        if (plain == null || plain.isEmpty) return null;
+        return _parseInnerJson(plain);
+      }
+
+      if (version == envelopeVersion) {
+        final creds = decodeEnvelope(raw);
+        if (creds == null) return null;
+        // Migração transparente v1 -> v2 quando a criptografia nativa estiver disponível.
+        final v2Envelope = await _tryEncodeV2(
+          username: creds.username,
+          token: creds.token,
+        );
+        if (v2Envelope != null) {
+          try {
+            await _atomicWriteEnvelope(v2Envelope);
+          } catch (_) {}
+        }
+        return creds;
+      }
+
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> write({String? username, required String token}) async {
+    if (kIsWeb) return;
+    final v2Envelope = await _tryEncodeV2(username: username, token: token);
+    final envelope =
+        v2Envelope ?? encodeEnvelope(username: username, token: token);
+    await _atomicWriteEnvelope(envelope);
   }
 
   Future<void> clear() async {

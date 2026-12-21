@@ -8,6 +8,7 @@
 
 #include <memory>
 
+#include "video_texture_plugin.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -36,6 +37,8 @@ class FlutterWindow : public Win32Window {
 
   // Channel for window controls (fullscreen toggle).
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> window_channel_;
+  // External pixel-buffer video texture plugin.
+  std::unique_ptr<VideoTexturePlugin> video_texture_plugin_;
   bool is_fullscreen_ = false;
   WINDOWPLACEMENT saved_placement_{sizeof(WINDOWPLACEMENT)};
 

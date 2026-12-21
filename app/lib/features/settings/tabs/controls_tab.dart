@@ -76,14 +76,187 @@ extension _SettingsControlsTab on _SettingsScreenState {
             ),
           ),
           const SizedBox(height: Spacing.md),
+          _buildBindingProfileCard(),
+          const SizedBox(height: Spacing.md),
           RyujinxControllerConfig(
-            initialBindings: _bindings,
+            key: ValueKey(
+              'ctrl_${_selectedBindingProfile}_$_bindingProfileVersion',
+            ),
+            initialBindings: _activeProfileBindings(),
             onSaveBindings: (updated) async {
-              _updateState(() => _bindings = updated);
+              if (_selectedBindingProfile ==
+                  ConsoleBindingsResolver.globalProfileId) {
+                _updateState(() => _bindings = Map<String, String>.from(updated));
+              } else {
+                final overrides = ConsoleBindingsResolver.computeOverrides(
+                  edited: updated,
+                  globalBindings: _bindings,
+                  defaults: _SettingsScreenState._defaultBindings,
+                );
+                _updateState(() {
+                  if (overrides.isEmpty) {
+                    _consoleBindings = ConsoleBindingsResolver.clearOverrides(
+                      _consoleBindings,
+                      _selectedBindingProfile,
+                    );
+                  } else {
+                    _consoleBindings = <String, Map<String, String>>{
+                      ..._consoleBindings,
+                      _selectedBindingProfile: overrides,
+                    };
+                  }
+                });
+              }
               await _saveSettings();
             },
           ),
         ],
+      ),
+    );
+  }
+
+  Map<String, String> _activeProfileBindings() {
+    if (_selectedBindingProfile == ConsoleBindingsResolver.globalProfileId) {
+      return Map<String, String>.from(_bindings);
+    }
+    return ConsoleBindingsResolver.resolve(
+      coreId: _selectedBindingProfile,
+      globalBindings: _bindings,
+      consoleBindings: _consoleBindings,
+      defaults: _SettingsScreenState._defaultBindings,
+    );
+  }
+
+  Widget _buildBindingProfileCard() {
+    final isGlobal =
+        _selectedBindingProfile == ConsoleBindingsResolver.globalProfileId;
+    final hasOverrides = ConsoleBindingsResolver.hasOverrides(
+      _consoleBindings,
+      _selectedBindingProfile,
+    );
+
+    final dropdown = DropdownButtonFormField<String>(
+      key: const ValueKey('binding-profile-dropdown'),
+      initialValue: _selectedBindingProfile,
+      isExpanded: true,
+      dropdownColor: AppColors.surface,
+      decoration: InputDecoration(
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: Spacing.md,
+          vertical: Spacing.sm,
+        ),
+        filled: true,
+        fillColor: AppColors.surfaceAlt,
+        border: OutlineInputBorder(
+          borderRadius: Radii.smAll,
+          borderSide: const BorderSide(color: AppColors.borderSubtle),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: Radii.smAll,
+          borderSide: const BorderSide(color: AppColors.borderSubtle),
+        ),
+      ),
+      items: [
+        for (final profile in ConsoleBindingsResolver.supportedProfiles)
+          DropdownMenuItem<String>(
+            value: profile.coreId,
+            child: Text(
+              profile.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.body.copyWith(
+                fontSize: 13,
+                color: AppColors.text,
+              ),
+            ),
+          ),
+      ],
+      onChanged: (value) {
+        if (value == null || value == _selectedBindingProfile) return;
+        _updateState(() {
+          _selectedBindingProfile = value;
+          _bindingProfileVersion++;
+        });
+      },
+    );
+
+    final restoreButton = OutlinedButton.icon(
+      key: const ValueKey('restore-global-bindings-button'),
+      onPressed: hasOverrides
+          ? () async {
+              _updateState(() {
+                _consoleBindings = ConsoleBindingsResolver.clearOverrides(
+                  _consoleBindings,
+                  _selectedBindingProfile,
+                );
+                _bindingProfileVersion++;
+              });
+              await _saveSettings();
+            }
+          : null,
+      icon: const Icon(Icons.restore_rounded, size: 16),
+      label: const Text('Restaurar para Global'),
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(Spacing.lg),
+      decoration: AppTheme.cardDecoration(radius: Radii.md),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 480;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: Spacing.sm,
+                runSpacing: Spacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Icon(
+                    Icons.tune_rounded,
+                    size: 18,
+                    color: AppColors.accent,
+                  ),
+                  Text(
+                    'Perfil de Mapeamento',
+                    style: AppTypography.title.copyWith(color: AppColors.text),
+                  ),
+                  StatusBadge(
+                    label: isGlobal
+                        ? 'Global'
+                        : (hasOverrides ? 'Personalizado' : 'Herdando Global'),
+                    variant: hasOverrides
+                        ? BadgeVariant.info
+                        : BadgeVariant.neutral,
+                  ),
+                ],
+              ),
+              const SizedBox(height: Spacing.xs),
+              Text(
+                isGlobal
+                    ? 'Define o mapeamento padrão usado por todos os consoles sem perfil próprio.'
+                    : 'Sobrescreve apenas os botões alterados para este console; os demais herdam o Global.',
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: Spacing.md),
+              if (narrow) ...[
+                dropdown,
+                const SizedBox(height: Spacing.sm),
+                SizedBox(width: double.infinity, child: restoreButton),
+              ] else
+                Row(
+                  children: [
+                    Expanded(child: dropdown),
+                    const SizedBox(width: Spacing.md),
+                    restoreButton,
+                  ],
+                ),
+            ],
+          );
+        },
       ),
     );
   }

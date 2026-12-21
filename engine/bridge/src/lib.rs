@@ -1,6 +1,7 @@
 //! Fachada pública do motor Rust para integração com Flutter (via dart:ffi / flutter_rust_bridge).
 
 pub mod ffi;
+pub mod secret;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};

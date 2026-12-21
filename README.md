@@ -57,11 +57,11 @@ O **Universal_Emu** reúne em uma única interface limpa e responsiva a execuç�
 | :--- | :--- | :--- |
 | **Biblioteca nativa Rust** | `bridge.dll` | `libbridge.so` |
 | **Distribuição dos cores Libretro** | Download sob demanda via `core_manager` (Buildbot) | Empacotados no APK em `jniLibs/arm64-v8a/` |
-| **Renderização 3D / Vídeo** | Software + OpenGL 4.5 Core (FBO offscreen Win32) | Software + superfície nativa Android |
+| **Renderização 3D / Vídeo** | Software + OpenGL 4.5 Core (FBO offscreen Win32) + Shaders GLSL (CRT, LCD, Sharp Bilinear) | Software + OpenGL ES 3.0 / EGL offscreen + Shaders GLSL (CRT, LCD, Sharp Bilinear) |
 | **Consoles modernos standalone** | RPCS3, Vita3K, Cemu e Ryujinx (via launcher) | Não aplicável (foco em cores Libretro embutidos) |
-| **Entrada / Controles** | Teclado, XInput, gilrs, WinMM | Controles Bluetooth/USB + controles táteis na tela |
-| **Importação de ROMs** | Drag & Drop + Scanner de pastas | Seletor de arquivos/pastas Android |
-| **RetroAchievements (`rcheevos`)** | Sim (Hardcore & Casual) | Sim (Hardcore & Casual) |
+| **Entrada / Controles** | Teclado, XInput, gilrs, WinMM + perfis de controle por console | Controles Bluetooth/USB + overlay tátil + perfis de controle por console |
+| **Importação de ROMs** | Drag & Drop + Scanner de pastas | Seletor de arquivos/pastas Android (SAF) |
+| **RetroAchievements (`rcheevos`)** | Sim (Hardcore & Casual) — token cifrado via Windows DPAPI | Sim (Hardcore & Casual) — token cifrado via Android Keystore (AES-256-GCM) |
 
 > **Nota técnica — Android API 29+ (W^X / `execmem`):** A partir do Android 10 (API 29), a política de segurança W^X (*Write XOR Execute*) impede que aplicativos executem bibliotecas nativas (`.so`) baixadas dinamicamente no diretório gravável de dados do app. Por esse motivo, no **Android arm64-v8a**, todos os cores Libretro suportados são empacotados diretamente dentro do APK em `app/android/app/src/main/jniLibs/arm64-v8a/` e carregados a partir do diretório nativo somente-leitura instalado pelo sistema.
 

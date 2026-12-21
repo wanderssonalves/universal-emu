@@ -1,25 +1,40 @@
 package io.github.wanderssonalves.universal_emu
 
-import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import io.flutter.embedding.android.FlutterActivity
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import android.view.Surface
+import androidx.activity.result.contract.ActivityResultContracts
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.view.TextureRegistry
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.security.KeyStore
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     private val channelName = "universal_emu/android"
     private val importProgressChannelName = "universal_emu/android_import_progress"
-    private val reqPickRoms = 41021
-    private val reqPickRomFolder = 41022
+    private val videoTextureChannelName = "universal_emu/video_texture"
+    private val raKeystoreAlias = "universal_emu_ra_key"
+    private val gcmIvLengthBytes = 12
+    private val gcmTagLengthBits = 128
     private val copyBufferSize = 256 * 1024
     private val minFreeStorageMarginBytes = 200L * 1024L * 1024L
 
@@ -31,6 +46,26 @@ class MainActivity : FlutterActivity() {
 
     @Volatile
     private var importProgressSink: EventChannel.EventSink? = null
+
+    private data class VideoTextureHandle(
+        val entry: TextureRegistry.SurfaceTextureEntry,
+        val surface: Surface,
+        var bitmap: Bitmap? = null,
+        var width: Int = 0,
+        var height: Int = 0,
+    )
+
+    private val videoTextures = ConcurrentHashMap<Long, VideoTextureHandle>()
+
+    private val openMultipleDocumentsLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            handlePickRomFilesResult(uris)
+        }
+
+    private val openDocumentTreeLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+            handlePickRomFolderResult(treeUri)
+        }
 
     private data class TreeRomEntry(
         val uri: Uri,
@@ -72,13 +107,12 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
                         pendingPickResult = result
-                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "*/*"
-                            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                        try {
+                            openMultipleDocumentsLauncher.launch(arrayOf("*/*"))
+                        } catch (e: Exception) {
+                            pendingPickResult = null
+                            result.error("PICK_ERROR", e.message ?: "Failed to open file picker", null)
                         }
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(intent, reqPickRoms)
                     }
                     "pickRomFolder" -> {
                         if (pendingFolderResult != null) {
@@ -94,14 +128,82 @@ class MainActivity : FlutterActivity() {
                             defaultRomExtensions
                         }
                         pendingFolderResult = result
-                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                            addFlags(
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                            )
+                        try {
+                            openDocumentTreeLauncher.launch(null)
+                        } catch (e: Exception) {
+                            pendingFolderResult = null
+                            result.error("PICK_ERROR", e.message ?: "Failed to open folder picker", null)
                         }
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(intent, reqPickRomFolder)
+                    }
+                    "protectSecret" -> {
+                        val plain = extractStringArg(call.arguments, "plain", "value", "secret", "text", "data")
+                        if (plain == null) {
+                            result.error("INVALID_ARG", "Missing plaintext argument", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            result.success(protectSecretWithKeystore(plain))
+                        } catch (e: Exception) {
+                            result.error("KEYSTORE_ERROR", e.message ?: "Failed to encrypt secret", null)
+                        }
+                    }
+                    "unprotectSecret" -> {
+                        val cipherB64 = extractStringArg(
+                            call.arguments,
+                            "cipher",
+                            "cipherB64",
+                            "ciphertext",
+                            "value",
+                            "secret",
+                            "data",
+                        )
+                        if (cipherB64 == null) {
+                            result.error("INVALID_ARG", "Missing ciphertext argument", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            result.success(unprotectSecretWithKeystore(cipherB64))
+                        } catch (e: Exception) {
+                            result.error("KEYSTORE_ERROR", e.message ?: "Failed to decrypt secret", null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, videoTextureChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "createTexture" -> {
+                        try {
+                            val entry = flutterEngine.renderer.createSurfaceTexture()
+                            val surface = Surface(entry.surfaceTexture())
+                            val id = entry.id()
+                            videoTextures[id] = VideoTextureHandle(entry = entry, surface = surface)
+                            result.success(id)
+                        } catch (e: Exception) {
+                            result.error("TEXTURE_ERROR", e.message ?: "Failed to create surface texture", null)
+                        }
+                    }
+                    "pushFrame" -> {
+                        val textureId = call.argument<Number>("textureId")?.toLong()
+                        val width = call.argument<Number>("width")?.toInt()
+                        val height = call.argument<Number>("height")?.toInt()
+                        val rgba = call.argument<ByteArray>("rgba")
+                        if (textureId == null || width == null || height == null || rgba == null) {
+                            result.error("INVALID_ARG", "Missing pushFrame arguments", null)
+                            return@setMethodCallHandler
+                        }
+                        val ok = pushFrameToTexture(textureId, width, height, rgba)
+                        result.success(ok)
+                    }
+                    "disposeTexture" -> {
+                        val textureId = call.argument<Number>("textureId")?.toLong()
+                            ?: (call.arguments as? Number)?.toLong()
+                        if (textureId != null) {
+                            disposeVideoTexture(textureId)
+                        }
+                        result.success(null)
                     }
                     else -> result.notImplemented()
                 }
@@ -111,36 +213,140 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         importCancelled.set(true)
         importProgressSink = null
+        disposeAllVideoTextures()
         super.onDestroy()
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        @Suppress("DEPRECATION")
-        super.onActivityResult(requestCode, resultCode, data)
-        when (requestCode) {
-            reqPickRoms -> handlePickRomFilesResult(resultCode, data)
-            reqPickRomFolder -> handlePickRomFolderResult(resultCode, data)
+    private fun extractStringArg(arguments: Any?, vararg keys: String): String? {
+        if (arguments is String) return arguments
+        if (arguments is Map<*, *>) {
+            for (key in keys) {
+                val value = arguments[key]
+                if (value is String) return value
+            }
+        }
+        return null
+    }
+
+    private fun getOrCreateRaSecretKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (keyStore.containsAlias(raKeystoreAlias)) {
+            val existing = (keyStore.getEntry(raKeystoreAlias, null) as? KeyStore.SecretKeyEntry)?.secretKey
+            if (existing != null) return existing
+        }
+        val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            raKeystoreAlias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+        keyGenerator.init(spec)
+        return keyGenerator.generateKey()
+    }
+
+    private fun protectSecretWithKeystore(plain: String): String {
+        val secretKey = getOrCreateRaSecretKey()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+        val iv = cipher.iv
+        if (iv == null || iv.size != gcmIvLengthBytes) {
+            throw IllegalStateException("Unexpected GCM IV length: ${iv?.size ?: 0}")
+        }
+        val encrypted = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        val combined = ByteArray(iv.size + encrypted.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
+        return Base64.encodeToString(combined, Base64.NO_WRAP)
+    }
+
+    private fun unprotectSecretWithKeystore(cipherB64: String): String {
+        val combined = Base64.decode(cipherB64, Base64.DEFAULT)
+        if (combined.size <= gcmIvLengthBytes) {
+            throw IllegalArgumentException("Ciphertext payload is too short")
+        }
+        val iv = combined.copyOfRange(0, gcmIvLengthBytes)
+        val encrypted = combined.copyOfRange(gcmIvLengthBytes, combined.size)
+        val secretKey = getOrCreateRaSecretKey()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(gcmTagLengthBits, iv))
+        val plainBytes = cipher.doFinal(encrypted)
+        return String(plainBytes, Charsets.UTF_8)
+    }
+
+    private fun pushFrameToTexture(
+        textureId: Long,
+        width: Int,
+        height: Int,
+        rgba: ByteArray,
+    ): Boolean {
+        if (width <= 0 || height <= 0) return false
+        val requiredBytes = width.toLong() * height.toLong() * 4L
+        if (rgba.size.toLong() < requiredBytes || requiredBytes > Int.MAX_VALUE.toLong()) {
+            return false
+        }
+        val handle = videoTextures[textureId] ?: return false
+        synchronized(handle) {
+            if (!handle.surface.isValid) return false
+            if (handle.bitmap == null || handle.width != width || handle.height != height) {
+                handle.bitmap?.recycle()
+                handle.entry.surfaceTexture().setDefaultBufferSize(width, height)
+                handle.bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                handle.width = width
+                handle.height = height
+            }
+            val bitmap = handle.bitmap ?: return false
+            bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(rgba, 0, requiredBytes.toInt()))
+            val canvas = try {
+                handle.surface.lockCanvas(null)
+            } catch (_: Exception) {
+                return false
+            }
+            try {
+                canvas.drawBitmap(bitmap, 0f, 0f, null)
+            } finally {
+                try {
+                    handle.surface.unlockCanvasAndPost(canvas)
+                } catch (_: Exception) {
+                }
+            }
+            return true
         }
     }
 
-    private fun handlePickRomFilesResult(resultCode: Int, data: Intent?) {
+    private fun disposeVideoTexture(textureId: Long) {
+        val handle = videoTextures.remove(textureId) ?: return
+        synchronized(handle) {
+            handle.bitmap?.recycle()
+            handle.bitmap = null
+            try {
+                handle.surface.release()
+            } catch (_: Exception) {
+            }
+            try {
+                handle.entry.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun disposeAllVideoTextures() {
+        val ids = videoTextures.keys.toList()
+        for (id in ids) {
+            disposeVideoTexture(id)
+        }
+    }
+
+    private fun handlePickRomFilesResult(uris: List<Uri>) {
         val callback = pendingPickResult ?: return
         pendingPickResult = null
 
-        if (resultCode != Activity.RESULT_OK || data == null) {
+        if (uris.isEmpty()) {
             callback.success(emptyList<String>())
             return
-        }
-
-        val uris = mutableListOf<Uri>()
-        val clip = data.clipData
-        if (clip != null) {
-            for (i in 0 until clip.itemCount) {
-                clip.getItemAt(i)?.uri?.let { uris.add(it) }
-            }
-        } else {
-            data.data?.let { uris.add(it) }
         }
 
         importCancelled.set(false)
@@ -256,13 +462,12 @@ class MainActivity : FlutterActivity() {
         }.start()
     }
 
-    private fun handlePickRomFolderResult(resultCode: Int, data: Intent?) {
+    private fun handlePickRomFolderResult(treeUri: Uri?) {
         val callback = pendingFolderResult ?: return
         val allowedExts = pendingFolderExtensions
         pendingFolderResult = null
 
-        val treeUri = data?.data
-        if (resultCode != Activity.RESULT_OK || treeUri == null) {
+        if (treeUri == null) {
             callback.success(emptyList<String>())
             return
         }

@@ -235,34 +235,42 @@ class _PlayerScreenState extends State<PlayerScreen>
     super.dispose();
   }
 
+  Widget _buildNativeTexture(int textureId, FilterQuality filterQuality) {
+    Widget texture = Texture(
+      textureId: textureId,
+      filterQuality: filterQuality,
+    );
+    if (_session.bottomLeftOrigin) {
+      texture = Transform.scale(scaleY: -1.0, child: texture);
+    }
+    return texture;
+  }
+
   Widget _buildVideoSurface(bool isWidescreenFill) {
     final filterQuality =
         (_session.aspect == AspectMode.pixelPerfect || _session.isLowResPixelArt)
             ? FilterQuality.none
             : FilterQuality.high;
     final textureId = _session.videoTexture.textureId;
+    final hasLiveTexture = _session.hasTextureFrame && textureId != null;
 
-    if (_session.useNativeTexture &&
-        _session.hasTextureFrame &&
-        textureId != null) {
-      Widget texture = Texture(
-        textureId: textureId,
-        filterQuality: filterQuality,
-      );
-      if (_session.bottomLeftOrigin) {
-        texture = Transform.scale(scaleY: -1.0, child: texture);
-      }
-      return texture;
+    if (_session.useNativeTexture && hasLiveTexture) {
+      return _buildNativeTexture(textureId, filterQuality);
     }
 
     final frame = _session.currentFrame;
-    if (frame != null) {
+    if (frame != null || hasLiveTexture) {
+      // Keeps displaying the live native Texture until the first decoded
+      // ui.Image arrives when switching from crisp to a GLSL shader.
       return VideoShaderView(
         image: frame,
         preset: _session.shaderPreset,
         fit: isWidescreenFill ? BoxFit.fill : BoxFit.contain,
         filterQuality: filterQuality,
         time: _shaderTime,
+        fallback: hasLiveTexture
+            ? _buildNativeTexture(textureId, filterQuality)
+            : null,
       );
     }
 

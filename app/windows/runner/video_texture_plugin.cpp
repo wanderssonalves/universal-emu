@@ -1,5 +1,10 @@
 #include "video_texture_plugin.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
 #include <flutter/standard_method_codec.h>
 
 #include <cstring>
@@ -65,6 +70,43 @@ VideoTexturePlugin::~VideoTexturePlugin() {
           id, [entry = std::move(entry)]() mutable { entry.reset(); });
     }
   }
+
+  if (owns_bridge_module_ && bridge_module_) {
+    FreeLibrary(static_cast<HMODULE>(bridge_module_));
+    bridge_module_ = nullptr;
+    owns_bridge_module_ = false;
+  }
+  emu_copy_frame_ = nullptr;
+}
+
+VideoTexturePlugin::EmuCopyFrameFn VideoTexturePlugin::ResolveEmuCopyFrame() {
+  if (emu_copy_frame_) {
+    return emu_copy_frame_;
+  }
+
+  HMODULE module = GetModuleHandleW(L"bridge.dll");
+  bool loaded_here = false;
+  if (!module) {
+    module = LoadLibraryW(L"bridge.dll");
+    loaded_here = (module != nullptr);
+  }
+  if (!module) {
+    return nullptr;
+  }
+
+  auto fn = reinterpret_cast<EmuCopyFrameFn>(
+      GetProcAddress(module, "emu_copy_frame"));
+  if (!fn) {
+    if (loaded_here) {
+      FreeLibrary(module);
+    }
+    return nullptr;
+  }
+
+  bridge_module_ = module;
+  owns_bridge_module_ = loaded_here;
+  emu_copy_frame_ = fn;
+  return emu_copy_frame_;
 }
 
 void VideoTexturePlugin::HandleMethodCall(
@@ -74,6 +116,8 @@ void VideoTexturePlugin::HandleMethodCall(
     HandleCreateTexture(std::move(result));
   } else if (call.method_name() == "pushFrame") {
     HandlePushFrame(call.arguments(), std::move(result));
+  } else if (call.method_name() == "pullFromBridge") {
+    HandlePullFromBridge(call.arguments(), std::move(result));
   } else if (call.method_name() == "disposeTexture") {
     HandleDisposeTexture(call.arguments(), std::move(result));
   } else {
@@ -221,6 +265,121 @@ void VideoTexturePlugin::HandlePushFrame(
   bool marked = texture_registrar_ &&
                 texture_registrar_->MarkTextureFrameAvailable(*texture_id);
   result->Success(flutter::EncodableValue(marked));
+}
+
+void VideoTexturePlugin::HandlePullFromBridge(
+    const flutter::EncodableValue* arguments,
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  if (!arguments) {
+    result->Error("INVALID_ARGS", "Missing pullFromBridge arguments");
+    return;
+  }
+
+  const auto* map = std::get_if<flutter::EncodableMap>(arguments);
+  if (!map) {
+    result->Error("INVALID_ARGS", "pullFromBridge expects a map");
+    return;
+  }
+
+  auto texture_id = TryGetMapInt64(*map, "textureId");
+  auto last_frame_id = TryGetMapInt64(*map, "lastFrameId");
+  if (!texture_id || !last_frame_id || *last_frame_id < 0) {
+    result->Error("INVALID_ARGS",
+                  "pullFromBridge requires textureId and non-negative lastFrameId");
+    return;
+  }
+
+  std::shared_ptr<TextureEntry> entry;
+  {
+    std::lock_guard<std::mutex> lock(entries_mutex_);
+    auto it = entries_.find(*texture_id);
+    if (it != entries_.end()) {
+      entry = it->second;
+    }
+  }
+
+  if (!entry) {
+    flutter::EncodableMap response;
+    response[flutter::EncodableValue("updated")] = flutter::EncodableValue(false);
+    result->Success(flutter::EncodableValue(response));
+    return;
+  }
+
+  EmuCopyFrameFn copy_frame = ResolveEmuCopyFrame();
+  if (!copy_frame) {
+    result->Error("BRIDGE_UNAVAILABLE",
+                  "emu_copy_frame is not available in bridge.dll");
+    return;
+  }
+
+  constexpr size_t kInitialBackBufferBytes = 640 * 480 * 4;
+  constexpr size_t kMaxBackBufferBytes = 4096 * 4096 * 4;
+
+  uint64_t new_frame_id = 0;
+  uint32_t out_width = 0;
+  uint32_t out_height = 0;
+  {
+    std::lock_guard<std::mutex> lock(entry->mutex);
+    if (entry->back_buffer.empty()) {
+      entry->back_buffer.resize(kInitialBackBufferBytes);
+    }
+
+    new_frame_id = copy_frame(
+        static_cast<uint64_t>(*last_frame_id),
+        entry->back_buffer.data(),
+        entry->back_buffer.size(),
+        &out_width,
+        &out_height);
+
+    if (new_frame_id == 0 && out_width > 0 && out_height > 0) {
+      const size_t w = static_cast<size_t>(out_width);
+      const size_t h = static_cast<size_t>(out_height);
+      if (w <= ((std::numeric_limits<size_t>::max)() / 4) / h) {
+        const size_t required_bytes = w * h * 4;
+        if (required_bytes > entry->back_buffer.size() &&
+            required_bytes <= kMaxBackBufferBytes) {
+          entry->back_buffer.resize(required_bytes);
+          out_width = 0;
+          out_height = 0;
+          new_frame_id = copy_frame(
+              static_cast<uint64_t>(*last_frame_id),
+              entry->back_buffer.data(),
+              entry->back_buffer.size(),
+              &out_width,
+              &out_height);
+        }
+      }
+    }
+
+    if (new_frame_id != 0 && out_width > 0 && out_height > 0) {
+      entry->back_width = static_cast<size_t>(out_width);
+      entry->back_height = static_cast<size_t>(out_height);
+      entry->has_new_frame = true;
+    }
+  }
+
+  if (new_frame_id == 0 || out_width == 0 || out_height == 0) {
+    flutter::EncodableMap response;
+    response[flutter::EncodableValue("updated")] = flutter::EncodableValue(false);
+    result->Success(flutter::EncodableValue(response));
+    return;
+  }
+
+  if (texture_registrar_) {
+    texture_registrar_->MarkTextureFrameAvailable(*texture_id);
+  }
+
+  flutter::EncodableMap response;
+  response[flutter::EncodableValue("updated")] = flutter::EncodableValue(true);
+  response[flutter::EncodableValue("frameId")] =
+      flutter::EncodableValue(static_cast<int64_t>(new_frame_id));
+  response[flutter::EncodableValue("width")] =
+      flutter::EncodableValue(static_cast<int32_t>(out_width));
+  response[flutter::EncodableValue("height")] =
+      flutter::EncodableValue(static_cast<int32_t>(out_height));
+  response[flutter::EncodableValue("bottomLeft")] =
+      flutter::EncodableValue(false);
+  result->Success(flutter::EncodableValue(response));
 }
 
 void VideoTexturePlugin::HandleDisposeTexture(

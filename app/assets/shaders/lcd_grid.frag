@@ -11,7 +11,7 @@ out vec4 fragColor;
 void main() {
   vec2 safeSize = max(uSize, vec2(1.0));
   vec2 srcSize = max(uSourceSize, vec2(1.0));
-  vec2 uv = FlutterFragCoord().xy / safeSize;
+  vec2 uv = clamp(FlutterFragCoord().xy / safeSize, vec2(0.0), vec2(1.0));
 
   // Snap sample to source texel center for crisp handheld pixel edges.
   vec2 texelPos = uv * srcSize;
@@ -21,9 +21,9 @@ void main() {
   // Position within the source LCD pixel cell [0, 1).
   vec2 cell = fract(texelPos);
 
-  // Darken horizontal and vertical inter-pixel grid gaps.
-  float gridX = smoothstep(0.0, 0.12, cell.x) * smoothstep(1.0, 0.88, cell.x);
-  float gridY = smoothstep(0.0, 0.12, cell.y) * smoothstep(1.0, 0.88, cell.y);
+  // Darken horizontal and vertical inter-pixel grid gaps (strict edge0 < edge1 for Impeller/SPIR-V).
+  float gridX = smoothstep(0.0, 0.12, cell.x) * (1.0 - smoothstep(0.88, 1.0, cell.x));
+  float gridY = smoothstep(0.0, 0.12, cell.y) * (1.0 - smoothstep(0.88, 1.0, cell.y));
   float gridFactor = mix(0.76, 1.0, gridX * gridY);
 
   // Retro handheld RGB subpixel stripe tint within each pixel cell.
@@ -38,8 +38,9 @@ void main() {
   color *= mix(vec3(1.0), subpixel, 0.45);
   color *= gridFactor;
 
-  // Slight reflective LCD gamma/lift feel.
-  color = mix(color, pow(clamp(color, 0.0, 1.0), vec3(0.96)), 0.35);
+  // Slight reflective LCD gamma/lift feel (avoid pow(0.0, y) NaN on mobile GPUs).
+  vec3 safeColor = clamp(color, vec3(0.0001), vec3(1.0));
+  color = mix(color, pow(safeColor, vec3(0.96)), 0.35);
 
   fragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
 }

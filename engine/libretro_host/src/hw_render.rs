@@ -560,6 +560,9 @@ mod android_egl {
     const EGL_OPENGL_ES3_BIT: EGLint = 0x0040;
     const EGL_OPENGL_ES_API: EGLenum = 0x30A0;
 
+    const GL_VENDOR: c_uint = 0x1F00;
+    const GL_RENDERER: c_uint = 0x1F01;
+    const GL_VERSION: c_uint = 0x1F02;
     const GL_RGBA: c_uint = 0x1908;
     const GL_UNSIGNED_BYTE: c_uint = 0x1401;
     const GL_TEXTURE_2D: c_uint = 0x0DE1;
@@ -577,6 +580,7 @@ mod android_egl {
     const GL_NEAREST: c_int = 0x2600;
 
     type EglGetProcAddressFn = unsafe extern "C" fn(*const c_char) -> *const c_void;
+    type EglGetErrorFn = unsafe extern "C" fn() -> EGLint;
     type EglGetDisplayFn = unsafe extern "C" fn(EGLNativeDisplayType) -> EGLDisplay;
     type EglInitializeFn = unsafe extern "C" fn(EGLDisplay, *mut EGLint, *mut EGLint) -> EGLBoolean;
     type EglTerminateFn = unsafe extern "C" fn(EGLDisplay) -> EGLBoolean;
@@ -597,6 +601,7 @@ mod android_egl {
     type EglMakeCurrentFn =
         unsafe extern "C" fn(EGLDisplay, EGLSurface, EGLSurface, EGLContext) -> EGLBoolean;
 
+    type GlGetStringFn = unsafe extern "C" fn(c_uint) -> *const c_char;
     type GlGenTexturesFn = unsafe extern "C" fn(c_int, *mut c_uint);
     type GlDeleteTexturesFn = unsafe extern "C" fn(c_int, *const c_uint);
     type GlBindTextureFn = unsafe extern "C" fn(c_uint, c_uint);
@@ -630,6 +635,7 @@ mod android_egl {
         gles_primary: libloading::Library,
         gles_fallback: Option<libloading::Library>,
         egl_get_proc_address: EglGetProcAddressFn,
+        egl_get_error: Option<EglGetErrorFn>,
         egl_get_display: EglGetDisplayFn,
         egl_initialize: EglInitializeFn,
         egl_terminate: EglTerminateFn,
@@ -647,17 +653,31 @@ mod android_egl {
     fn egl_libs() -> Option<&'static EglLibs> {
         EGL_LIBS
             .get_or_init(|| unsafe {
-                let egl = libloading::Library::new("libEGL.so").ok()?;
+                let egl = match libloading::Library::new("libEGL.so") {
+                    Ok(lib) => lib,
+                    Err(err) => {
+                        log::warn!("android_egl: failed to load libEGL.so: {}", err);
+                        return None;
+                    }
+                };
                 let (gles_primary, gles_fallback) =
                     if let Ok(v3) = libloading::Library::new("libGLESv3.so") {
                         let v2 = libloading::Library::new("libGLESv2.so").ok();
                         (v3, v2)
                     } else {
-                        let v2 = libloading::Library::new("libGLESv2.so").ok()?;
+                        log::warn!("android_egl: libGLESv3.so unavailable, falling back to libGLESv2.so");
+                        let v2 = match libloading::Library::new("libGLESv2.so") {
+                            Ok(lib) => lib,
+                            Err(err) => {
+                                log::warn!("android_egl: failed to load libGLESv2.so: {}", err);
+                                return None;
+                            }
+                        };
                         (v2, None)
                     };
 
                 let egl_get_proc_address = *egl.get::<EglGetProcAddressFn>(b"eglGetProcAddress\0").ok()?;
+                let egl_get_error = egl.get::<EglGetErrorFn>(b"eglGetError\0").ok().map(|s| *s);
                 let egl_get_display = *egl.get::<EglGetDisplayFn>(b"eglGetDisplay\0").ok()?;
                 let egl_initialize = *egl.get::<EglInitializeFn>(b"eglInitialize\0").ok()?;
                 let egl_terminate = *egl.get::<EglTerminateFn>(b"eglTerminate\0").ok()?;
@@ -682,6 +702,7 @@ mod android_egl {
                     gles_primary,
                     gles_fallback,
                     egl_get_proc_address,
+                    egl_get_error,
                     egl_get_display,
                     egl_initialize,
                     egl_terminate,
@@ -695,6 +716,21 @@ mod android_egl {
                 })
             })
             .as_ref()
+    }
+
+    unsafe fn egl_err(libs: &EglLibs) -> EGLint {
+        libs.egl_get_error.map_or(0, |f| f())
+    }
+
+    unsafe fn query_gl_string(get_string: Option<GlGetStringFn>, name: c_uint) -> String {
+        let Some(f) = get_string else {
+            return String::from("<unavailable>");
+        };
+        let ptr = f(name);
+        if ptr.is_null() {
+            return String::from("<null>");
+        }
+        CStr::from_ptr(ptr).to_string_lossy().into_owned()
     }
 
     /// Resolve um símbolo OpenGL ES via `eglGetProcAddress` com fallback para `dlsym`
@@ -732,6 +768,7 @@ mod android_egl {
     }
 
     struct GlesFns {
+        get_string: Option<GlGetStringFn>,
         gen_textures: GlGenTexturesFn,
         delete_textures: GlDeleteTexturesFn,
         bind_texture: GlBindTextureFn,
@@ -756,13 +793,25 @@ mod android_egl {
                 ($name:literal, $ty:ty) => {{
                     let p = get_proc_address($name.as_ptr() as *const c_char);
                     if p.is_null() {
+                        log::warn!(
+                            "android_egl: missing required GLES symbol {:?}",
+                            CStr::from_bytes_with_nul($name)
+                        );
                         return None;
                     }
                     std::mem::transmute::<*const c_void, $ty>(p)
                 }};
             }
 
+            let get_string_ptr = get_proc_address(b"glGetString\0".as_ptr() as *const c_char);
+            let get_string = if get_string_ptr.is_null() {
+                None
+            } else {
+                Some(std::mem::transmute::<*const c_void, GlGetStringFn>(get_string_ptr))
+            };
+
             Some(Self {
+                get_string,
                 gen_textures: load_gles!(b"glGenTextures\0", GlGenTexturesFn),
                 delete_textures: load_gles!(b"glDeleteTextures\0", GlDeleteTexturesFn),
                 bind_texture: load_gles!(b"glBindTexture\0", GlBindTextureFn),
@@ -816,15 +865,34 @@ mod android_egl {
             unsafe {
                 let display = (libs.egl_get_display)(EGL_DEFAULT_DISPLAY);
                 if display == EGL_NO_DISPLAY {
+                    let err = egl_err(libs);
+                    log::warn!(
+                        "android_egl: eglGetDisplay failed (eglGetError=0x{:04x} {})",
+                        err,
+                        egl_error_name(err)
+                    );
                     return None;
                 }
                 let mut egl_major: EGLint = 0;
                 let mut egl_minor: EGLint = 0;
                 if (libs.egl_initialize)(display, &mut egl_major, &mut egl_minor) == EGL_FALSE {
+                    let err = egl_err(libs);
+                    log::warn!(
+                        "android_egl: eglInitialize failed (eglGetError=0x{:04x} {})",
+                        err,
+                        egl_error_name(err)
+                    );
                     return None;
                 }
                 if let Some(bind_api) = libs.egl_bind_api {
-                    let _ = bind_api(EGL_OPENGL_ES_API);
+                    if bind_api(EGL_OPENGL_ES_API) == EGL_FALSE {
+                        let err = egl_err(libs);
+                        log::warn!(
+                            "android_egl: eglBindAPI(EGL_OPENGL_ES_API) failed (eglGetError=0x{:04x} {})",
+                            err,
+                            egl_error_name(err)
+                        );
+                    }
                 }
 
                 let choose_cfg = |renderable_bit: EGLint| -> Option<EGLConfig> {
@@ -864,8 +932,20 @@ mod android_egl {
                     if let Some(cfg) = choose_cfg(EGL_OPENGL_ES3_BIT) {
                         (cfg, true)
                     } else if let Some(cfg) = choose_cfg(EGL_OPENGL_ES2_BIT) {
+                        let err = egl_err(libs);
+                        log::warn!(
+                            "android_egl: ES3 EGLConfig unavailable (eglGetError=0x{:04x} {}), falling back to ES2 config",
+                            err,
+                            egl_error_name(err)
+                        );
                         (cfg, false)
                     } else {
+                        let err = egl_err(libs);
+                        log::warn!(
+                            "android_egl: eglChooseConfig failed for ES3 and ES2 (eglGetError=0x{:04x} {})",
+                            err,
+                            egl_error_name(err)
+                        );
                         (libs.egl_terminate)(display);
                         return None;
                     }
@@ -874,19 +954,34 @@ mod android_egl {
                 } else if let Some(cfg) = choose_cfg(EGL_OPENGL_ES3_BIT) {
                     (cfg, true)
                 } else {
+                    let err = egl_err(libs);
+                    log::warn!(
+                        "android_egl: eglChooseConfig failed for ES2 and ES3 (eglGetError=0x{:04x} {})",
+                        err,
+                        egl_error_name(err)
+                    );
                     (libs.egl_terminate)(display);
                     return None;
                 };
 
                 let pbuffer_attribs = [EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE];
-                let surface =
+                let mut surface =
                     (libs.egl_create_pbuffer_surface)(display, config, pbuffer_attribs.as_ptr());
                 if surface == EGL_NO_SURFACE {
+                    let err = egl_err(libs);
+                    log::warn!(
+                        "android_egl: eglCreatePbufferSurface failed (eglGetError=0x{:04x} {})",
+                        err,
+                        egl_error_name(err)
+                    );
                     (libs.egl_terminate)(display);
                     return None;
                 }
 
                 let mut context = EGL_NO_CONTEXT;
+                let mut gles_profile = String::from("GLES 2.0");
+                let mut used_es2_fallback = false;
+
                 if is_es3_cfg {
                     if let Some((maj, min)) = core {
                         if maj >= 3 && min > 0 {
@@ -903,6 +998,18 @@ mod android_egl {
                                 EGL_NO_CONTEXT,
                                 attrs.as_ptr(),
                             );
+                            if context != EGL_NO_CONTEXT {
+                                gles_profile = format!("GLES {}.{}", maj, min);
+                            } else {
+                                let err = egl_err(libs);
+                                log::warn!(
+                                    "android_egl: GLES {}.{} context failed (eglGetError=0x{:04x} {}), retrying GLES 3.0",
+                                    maj,
+                                    min,
+                                    err,
+                                    egl_error_name(err)
+                                );
+                            }
                         }
                     }
                     if context == EGL_NO_CONTEXT {
@@ -913,6 +1020,16 @@ mod android_egl {
                             EGL_NO_CONTEXT,
                             attrs.as_ptr(),
                         );
+                        if context != EGL_NO_CONTEXT {
+                            gles_profile = String::from("GLES 3.0");
+                        } else {
+                            let err = egl_err(libs);
+                            log::warn!(
+                                "android_egl: GLES 3.0 context failed (eglGetError=0x{:04x} {}), falling back to GLES 2.0",
+                                err,
+                                egl_error_name(err)
+                            );
+                        }
                     }
                 }
                 if context == EGL_NO_CONTEXT {
@@ -923,15 +1040,60 @@ mod android_egl {
                         EGL_NO_CONTEXT,
                         attrs.as_ptr(),
                     );
+                    if context == EGL_NO_CONTEXT && is_es3_cfg {
+                        // Alguns drivers exigem EGLConfig explicitamente ES2 ao cair de ES3 -> ES2.
+                        if let Some(es2_cfg) = choose_cfg(EGL_OPENGL_ES2_BIT) {
+                            let es2_surface = (libs.egl_create_pbuffer_surface)(
+                                display,
+                                es2_cfg,
+                                pbuffer_attribs.as_ptr(),
+                            );
+                            if es2_surface != EGL_NO_SURFACE {
+                                let es2_ctx = (libs.egl_create_context)(
+                                    display,
+                                    es2_cfg,
+                                    EGL_NO_CONTEXT,
+                                    attrs.as_ptr(),
+                                );
+                                if es2_ctx != EGL_NO_CONTEXT {
+                                    (libs.egl_destroy_surface)(display, surface);
+                                    surface = es2_surface;
+                                    context = es2_ctx;
+                                } else {
+                                    (libs.egl_destroy_surface)(display, es2_surface);
+                                }
+                            }
+                        }
+                    }
+                    if context != EGL_NO_CONTEXT {
+                        used_es2_fallback = prefer_es3;
+                        gles_profile = if used_es2_fallback {
+                            String::from("GLES 2.0 (fallback)")
+                        } else {
+                            String::from("GLES 2.0")
+                        };
+                    }
                 }
 
                 if context == EGL_NO_CONTEXT {
+                    let err = egl_err(libs);
+                    log::warn!(
+                        "android_egl: eglCreateContext failed for all GLES versions (eglGetError=0x{:04x} {})",
+                        err,
+                        egl_error_name(err)
+                    );
                     (libs.egl_destroy_surface)(display, surface);
                     (libs.egl_terminate)(display);
                     return None;
                 }
 
                 if (libs.egl_make_current)(display, surface, surface, context) == EGL_FALSE {
+                    let err = egl_err(libs);
+                    log::warn!(
+                        "android_egl: eglMakeCurrent failed (eglGetError=0x{:04x} {})",
+                        err,
+                        egl_error_name(err)
+                    );
                     (libs.egl_destroy_context)(display, context);
                     (libs.egl_destroy_surface)(display, surface);
                     (libs.egl_terminate)(display);
@@ -939,12 +1101,38 @@ mod android_egl {
                 }
 
                 let Some(gl) = GlesFns::load() else {
+                    log::warn!("android_egl: GlesFns::load failed after eglMakeCurrent");
                     (libs.egl_make_current)(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
                     (libs.egl_destroy_context)(display, context);
                     (libs.egl_destroy_surface)(display, surface);
                     (libs.egl_terminate)(display);
                     return None;
                 };
+
+                let gl_vendor = query_gl_string(gl.get_string, GL_VENDOR);
+                let gl_renderer = query_gl_string(gl.get_string, GL_RENDERER);
+                let gl_version = query_gl_string(gl.get_string, GL_VERSION);
+                if used_es2_fallback {
+                    log::warn!(
+                        "android_egl: initialized {} (EGL {}.{}) | GL_VENDOR='{}' | GL_RENDERER='{}' | GL_VERSION='{}'",
+                        gles_profile,
+                        egl_major,
+                        egl_minor,
+                        gl_vendor,
+                        gl_renderer,
+                        gl_version
+                    );
+                } else {
+                    log::info!(
+                        "android_egl: initialized {} (EGL {}.{}) | GL_VENDOR='{}' | GL_RENDERER='{}' | GL_VERSION='{}'",
+                        gles_profile,
+                        egl_major,
+                        egl_minor,
+                        gl_vendor,
+                        gl_renderer,
+                        gl_version
+                    );
+                }
 
                 let mut fbo = 0u32;
                 let mut color_tex = 0u32;
@@ -964,6 +1152,15 @@ mod android_egl {
                     height: 0,
                     gl,
                 };
+                if fbo == 0 || color_tex == 0 || depth_rbo == 0 {
+                    log::warn!(
+                        "android_egl: failed to allocate FBO objects (fbo={}, color_tex={}, depth_rbo={})",
+                        fbo,
+                        color_tex,
+                        depth_rbo
+                    );
+                    return None;
+                }
                 if !ctx.ensure_size(width.max(640), height.max(480)) {
                     return None;
                 }
@@ -1019,10 +1216,23 @@ mod android_egl {
 
                 let mut status = (self.gl.check_framebuffer_status)(GL_FRAMEBUFFER);
                 if status != GL_FRAMEBUFFER_COMPLETE {
+                    log::warn!(
+                        "android_egl: FBO incomplete with GL_DEPTH24_STENCIL8 (glCheckFramebufferStatus=0x{:04x} {}, {}x{}), falling back to GL_DEPTH_COMPONENT16",
+                        status,
+                        fbo_status_name(status),
+                        w,
+                        h
+                    );
                     // Fallback para GPUs/contextos ES2 sem packed depth24+stencil8.
                     (self.gl.framebuffer_renderbuffer)(
                         GL_FRAMEBUFFER,
                         GL_STENCIL_ATTACHMENT,
+                        GL_RENDERBUFFER,
+                        0,
+                    );
+                    (self.gl.framebuffer_renderbuffer)(
+                        GL_FRAMEBUFFER,
+                        GL_DEPTH_ATTACHMENT,
                         GL_RENDERBUFFER,
                         0,
                     );
@@ -1039,9 +1249,23 @@ mod android_egl {
                         self.depth_rbo,
                     );
                     status = (self.gl.check_framebuffer_status)(GL_FRAMEBUFFER);
+                    if status == GL_FRAMEBUFFER_COMPLETE {
+                        log::info!(
+                            "android_egl: FBO complete using GL_DEPTH_COMPONENT16 fallback ({}x{})",
+                            w,
+                            h
+                        );
+                    }
                 }
 
                 if status != GL_FRAMEBUFFER_COMPLETE {
+                    log::warn!(
+                        "android_egl: FBO incomplete after GL_DEPTH_COMPONENT16 fallback (glCheckFramebufferStatus=0x{:04x} {}, {}x{})",
+                        status,
+                        fbo_status_name(status),
+                        w,
+                        h
+                    );
                     return false;
                 }
                 self.width = w;
@@ -1155,9 +1379,45 @@ impl GlOffscreen {
     pub fn read_rgba(&mut self, _w: u32, _h: u32, _flip_y: bool, _dst: &mut Vec<u8>) {}
 }
 
+/// Nome legível para códigos retornados por `eglGetError()`.
+#[cfg(any(target_os = "android", test))]
+fn egl_error_name(err: i32) -> &'static str {
+    match err {
+        0x3000 => "EGL_SUCCESS",
+        0x3001 => "EGL_NOT_INITIALIZED",
+        0x3002 => "EGL_BAD_ACCESS",
+        0x3003 => "EGL_BAD_ALLOC",
+        0x3004 => "EGL_BAD_ATTRIBUTE",
+        0x3005 => "EGL_BAD_CONFIG",
+        0x3006 => "EGL_BAD_CONTEXT",
+        0x3007 => "EGL_BAD_CURRENT_SURFACE",
+        0x3008 => "EGL_BAD_DISPLAY",
+        0x3009 => "EGL_BAD_MATCH",
+        0x300A => "EGL_BAD_NATIVE_PIXMAP",
+        0x300B => "EGL_BAD_NATIVE_WINDOW",
+        0x300C => "EGL_BAD_PARAMETER",
+        0x300D => "EGL_BAD_SURFACE",
+        0x300E => "EGL_CONTEXT_LOST",
+        _ => "EGL_UNKNOWN",
+    }
+}
+
+/// Nome legível para códigos retornados por `glCheckFramebufferStatus()`.
+#[cfg(any(target_os = "android", test))]
+fn fbo_status_name(status: c_uint) -> &'static str {
+    match status {
+        0x8CD5 => "GL_FRAMEBUFFER_COMPLETE",
+        0x8CD6 => "GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT",
+        0x8CD7 => "GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT",
+        0x8CD9 => "GL_FRAMEBUFFER_INCOMPLETE_DIMENSIONS",
+        0x8CDD => "GL_FRAMEBUFFER_UNSUPPORTED",
+        _ => "GL_FRAMEBUFFER_UNKNOWN",
+    }
+}
+
 #[cfg(test)]
 mod common_tests {
-    use super::flip_rgba_rows;
+    use super::{egl_error_name, fbo_status_name, flip_rgba_rows};
 
     #[test]
     fn flip_rgba_rows_reverses_vertical_order() {
@@ -1179,5 +1439,19 @@ mod common_tests {
         let mut empty: Vec<u8> = Vec::new();
         flip_rgba_rows(&mut empty, 0, 0);
         assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn egl_and_fbo_diagnostic_names_match_spec() {
+        assert_eq!(egl_error_name(0x3000), "EGL_SUCCESS");
+        assert_eq!(egl_error_name(0x3005), "EGL_BAD_CONFIG");
+        assert_eq!(egl_error_name(0x3006), "EGL_BAD_CONTEXT");
+        assert_eq!(egl_error_name(0x300E), "EGL_CONTEXT_LOST");
+        assert_eq!(egl_error_name(0x9999), "EGL_UNKNOWN");
+
+        assert_eq!(fbo_status_name(0x8CD5), "GL_FRAMEBUFFER_COMPLETE");
+        assert_eq!(fbo_status_name(0x8CD6), "GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT");
+        assert_eq!(fbo_status_name(0x8CDD), "GL_FRAMEBUFFER_UNSUPPORTED");
+        assert_eq!(fbo_status_name(0x0000), "GL_FRAMEBUFFER_UNKNOWN");
     }
 }

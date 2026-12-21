@@ -58,6 +58,7 @@ class PlayerSessionController extends ChangeNotifier {
   ui.Image? _currentFrame;
   int _frameWidth = 0;
   int _frameHeight = 0;
+  int _lastFrameId = 0;
   bool _hasTextureFrame = false;
   bool _bottomLeftOrigin = false;
   bool _decodingFrame = false;
@@ -132,7 +133,15 @@ class PlayerSessionController extends ChangeNotifier {
   bool get physicalControllerConnected => _physicalControllerConnected;
 
   bool get useNativeTexture =>
-      videoTexture.isAvailable && _filter == FilterMode.crisp;
+      videoTexture.isAvailable &&
+      _filter == FilterMode.crisp &&
+      shaderPreset == VideoShaderPreset.none;
+
+  bool get _canUseWindowsZeroCopyPull =>
+      !kIsWeb &&
+      Platform.isWindows &&
+      useNativeTexture &&
+      videoTexture.isPullFromBridgeAvailable;
 
   VideoShaderPreset get shaderPreset => switch (_filter) {
         FilterMode.crtScanlines => VideoShaderPreset.crt,
@@ -499,13 +508,53 @@ class PlayerSessionController extends ChangeNotifier {
 
   void onFrameTick() {
     if (_paused || _decodingFrame || _uploadingTexture || _disposed) return;
+    if (_canUseWindowsZeroCopyPull) {
+      unawaited(_pullBridgeFrame());
+      return;
+    }
+    _pollAndDispatchFrame();
+  }
+
+  void _pollAndDispatchFrame() {
     final frame = NativeBridge.instance.pollFrame();
     if (frame == null) return;
+    _lastFrameId = frame.frameId;
 
     if (useNativeTexture) {
-      _pushTextureFrame(frame.rgba, frame.width, frame.height);
+      unawaited(_pushTextureFrame(frame.rgba, frame.width, frame.height));
     } else {
       updateFramebuffer(frame.rgba, frame.width, frame.height);
+    }
+  }
+
+  Future<void> _pullBridgeFrame() async {
+    if (_uploadingTexture || _disposed) return;
+    _uploadingTexture = true;
+    var fallbackToPoll = false;
+    try {
+      final meta = await videoTexture.pullFromBridge(_lastFrameId);
+      if (_disposed) return;
+      if (meta != null) {
+        final changed = _frameWidth != meta.width ||
+            _frameHeight != meta.height ||
+            _bottomLeftOrigin != meta.bottomLeft ||
+            !_hasTextureFrame;
+        _lastFrameId = meta.frameId;
+        _frameWidth = meta.width;
+        _frameHeight = meta.height;
+        _bottomLeftOrigin = meta.bottomLeft;
+        _hasTextureFrame = true;
+        if (changed) {
+          _safeNotify();
+        }
+      } else if (!videoTexture.isPullFromBridgeAvailable) {
+        fallbackToPoll = true;
+      }
+    } finally {
+      _uploadingTexture = false;
+    }
+    if (fallbackToPoll && !_disposed) {
+      _pollAndDispatchFrame();
     }
   }
 

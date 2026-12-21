@@ -10,7 +10,8 @@ out vec4 fragColor;
 
 void main() {
   vec2 safeSize = max(uSize, vec2(1.0));
-  vec2 uv = FlutterFragCoord().xy / safeSize;
+  vec2 fragCoord = FlutterFragCoord().xy;
+  vec2 uv = clamp(fragCoord / safeSize, vec2(0.0), vec2(1.0));
 
   // Subtle CRT barrel curvature.
   vec2 centered = uv * 2.0 - 1.0;
@@ -35,8 +36,8 @@ void main() {
   float flicker = 0.992 + 0.008 * sin(uTime * 12.0);
   color *= scanline * flicker;
 
-  // Subtle phosphor aperture grille tint.
-  float triad = mod(floor(FlutterFragCoord().x), 3.0);
+  // Subtle phosphor aperture grille tint (HiDPI-safe logical fragCoord).
+  float triad = mod(floor(fragCoord.x), 3.0);
   vec3 phosphorMask = vec3(0.96);
   if (triad < 0.5) {
     phosphorMask = vec3(1.05, 0.95, 0.97);
@@ -47,8 +48,8 @@ void main() {
   }
   color *= mix(vec3(1.0), phosphorMask, 0.35);
 
-  // Soft CRT bezel vignette.
-  float vignette = smoothstep(1.35, 0.35, dot(curved, curved));
+  // Soft CRT bezel vignette (strict edge0 < edge1 for Impeller/SPIR-V).
+  float vignette = 1.0 - smoothstep(0.35, 1.35, dot(curved, curved));
   color *= mix(0.72, 1.04, vignette);
 
   fragColor = vec4(clamp(color, 0.0, 1.0) * inBounds, 1.0);

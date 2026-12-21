@@ -16,6 +16,7 @@
 // Exposes MethodChannel("universal_emu/video_texture") with:
 //   - createTexture() -> int64_t textureId
 //   - pushFrame({textureId, width, height, rgba: Uint8List}) -> bool
+//   - pullFromBridge({textureId, lastFrameId}) -> {updated, frameId?, width?, height?, bottomLeft?}
 //   - disposeTexture({textureId} | int64_t) -> bool
 class VideoTexturePlugin {
  public:
@@ -44,6 +45,12 @@ class VideoTexturePlugin {
     FlutterDesktopPixelBuffer pixel_buffer{};
   };
 
+  using EmuCopyFrameFn = uint64_t (*)(uint64_t last_frame_id,
+                                      uint8_t* out_buf,
+                                      size_t out_cap,
+                                      uint32_t* out_width,
+                                      uint32_t* out_height);
+
   void HandleMethodCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
@@ -53,10 +60,14 @@ class VideoTexturePlugin {
   void HandlePushFrame(
       const flutter::EncodableValue* arguments,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void HandlePullFromBridge(
+      const flutter::EncodableValue* arguments,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
   void HandleDisposeTexture(
       const flutter::EncodableValue* arguments,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
+  EmuCopyFrameFn ResolveEmuCopyFrame();
   bool DisposeTextureById(int64_t texture_id);
 
   static const FlutterDesktopPixelBuffer* CopyPixelBufferForEntry(
@@ -64,6 +75,10 @@ class VideoTexturePlugin {
 
   flutter::TextureRegistrar* texture_registrar_ = nullptr;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
+
+  void* bridge_module_ = nullptr;
+  bool owns_bridge_module_ = false;
+  EmuCopyFrameFn emu_copy_frame_ = nullptr;
 
   std::mutex entries_mutex_;
   std::unordered_map<int64_t, std::shared_ptr<TextureEntry>> entries_;

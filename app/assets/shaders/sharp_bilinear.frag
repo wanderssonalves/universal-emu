@@ -11,7 +11,7 @@ out vec4 fragColor;
 void main() {
   vec2 safeSize = max(uSize, vec2(1.0));
   vec2 srcSize = max(uSourceSize, vec2(1.0));
-  vec2 uv = FlutterFragCoord().xy / safeSize;
+  vec2 uv = clamp(FlutterFragCoord().xy / safeSize, vec2(0.0), vec2(1.0));
 
   // Integer prescale factor for sharp-bilinear upsampling.
   vec2 scale = max(floor(safeSize / srcSize), vec2(1.0));

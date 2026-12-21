@@ -94,6 +94,7 @@ class VideoShaderView extends StatefulWidget {
   final BoxFit fit;
   final FilterQuality filterQuality;
   final double time;
+  final Widget? fallback;
 
   const VideoShaderView({
     super.key,
@@ -102,6 +103,7 @@ class VideoShaderView extends StatefulWidget {
     this.fit = BoxFit.contain,
     this.filterQuality = FilterQuality.none,
     this.time = 0.0,
+    this.fallback,
   });
 
   @override
@@ -160,7 +162,7 @@ class _VideoShaderViewState extends State<VideoShaderView> {
   Widget build(BuildContext context) {
     final ui.Image? img = widget.image;
     if (img == null) {
-      return const SizedBox.shrink();
+      return widget.fallback ?? const SizedBox.shrink();
     }
 
     final ui.FragmentProgram? program =

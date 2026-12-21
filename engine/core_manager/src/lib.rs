@@ -904,9 +904,11 @@ mod tests {
         let mgr = CoreManager::new(dir.clone());
         let helper_dll = b"not even a valid pe helper dll";
         let core_dll = build_valid_pe64_libretro_dll(&[], b"cemu_core_payload");
+        let core_filename = expected_core_filenames("ue_wiiu")[0].clone();
+        let zip_entry = format!("subdir/{core_filename}");
         let zip_bytes = build_zip(&[
             ("libgcc_s_seh-1.dll", helper_dll, None),
-            ("subdir/cemu_libretro.dll", &core_dll, None),
+            (&zip_entry, &core_dll, None),
         ]);
         let hash = sha256_hex(&zip_bytes);
         let manifest = sample_manifest("ue_wiiu", Some(&hash));
@@ -985,8 +987,9 @@ mod tests {
     fn rollback_preserves_previous_version_on_validation_failure() {
         let dir = temp_cores_dir("rollback_preserve");
         let mgr = CoreManager::new(dir.clone());
+        let mgba_filename = expected_core_filenames("mgba")[0].clone();
         let v1_dll = build_valid_pe64_libretro_dll(&[], b"version_1_good");
-        let v1_zip = build_zip(&[("mgba_libretro.dll", &v1_dll, None)]);
+        let v1_zip = build_zip(&[(&mgba_filename, &v1_dll, None)]);
         let manifest = sample_manifest("mgba", None);
 
         let installed = mgr
@@ -994,8 +997,8 @@ mod tests {
             .unwrap();
         assert_eq!(fs::read(&installed).unwrap(), v1_dll);
 
-        // Attempt to update with an invalid DLL (missing PE header / exports)
-        let bad_zip = build_zip(&[("mgba_libretro.dll", b"corrupted binary", None)]);
+        // Attempt to update with an invalid binary (too short / missing PE header)
+        let bad_zip = build_zip(&[(&mgba_filename, b"bad", None)]);
         let err = mgr
             .install_core_from_bytes(&manifest, current_platform_key(), &bad_zip)
             .unwrap_err();
@@ -1043,8 +1046,15 @@ mod tests {
             );
         }
 
-        assert_eq!(expected_core_filenames("ue_wiiu")[0], "cemu_libretro.dll");
-        assert_eq!(expected_core_filenames("ue_vita")[0], "vita3k_libretro.dll");
-        assert_eq!(expected_core_filenames("ue_ps3")[0], "rpcs3_libretro.dll");
+        let ext = if cfg!(target_os = "windows") {
+            "dll"
+        } else if cfg!(target_os = "macos") {
+            "dylib"
+        } else {
+            "so"
+        };
+        assert_eq!(expected_core_filenames("ue_wiiu")[0], format!("cemu_libretro.{ext}"));
+        assert_eq!(expected_core_filenames("ue_vita")[0], format!("vita3k_libretro.{ext}"));
+        assert_eq!(expected_core_filenames("ue_ps3")[0], format!("rpcs3_libretro.{ext}"));
     }
 }

@@ -60,9 +60,16 @@ class _NoopDriveApi implements CloudDriveApi {
 void main() {
   testWidgets('OnboardingScreen includes optional Google Drive step',
       (tester) async {
-    final tmp = await Directory.systemTemp.createTemp('ue_onboard_drive_');
-    addTearDown(() async {
-      if (tmp.existsSync()) await tmp.delete(recursive: true);
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final tmp = Directory.systemTemp.createTempSync('ue_onboard_drive_');
+    addTearDown(() {
+      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
     });
 
     final service = CloudSyncService.forTest(

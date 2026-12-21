@@ -1435,6 +1435,14 @@ pub unsafe extern "C" fn input_state_callback(
 mod tests {
     use super::*;
 
+    static CALLBACK_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn lock_callback_tests() -> std::sync::MutexGuard<'static, ()> {
+        CALLBACK_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
     fn install_test_context(ps2_bios: Option<CString>) {
         install_context(CallbackContext {
             pixel_format: PixelFormat::ZeroRgb1555,
@@ -1464,6 +1472,7 @@ mod tests {
 
     #[test]
     fn lrps2_receives_selected_bios_for_current_session_only() {
+        let _guard = lock_callback_tests();
         let mut option = retro_variable {
             key: c"pcsx2_bios".as_ptr(),
             value: std::ptr::null(),
@@ -1488,6 +1497,7 @@ mod tests {
 
     #[test]
     fn experimental_sensor_command_exposes_simulated_motion() {
+        let _guard = lock_callback_tests();
         unsafe extern "C" fn set_sensor_stub(_: c_uint, _: c_uint, _: c_uint) -> bool {
             false
         }
@@ -1514,6 +1524,7 @@ mod tests {
 
     #[test]
     fn preferred_hw_render_matches_target_platform() {
+        let _guard = lock_callback_tests();
         install_test_context(None);
         let mut preferred: c_uint = 0;
         unsafe {
@@ -1560,6 +1571,7 @@ mod tests {
 
     #[test]
     fn rumble_interface_updates_and_clears_lock_free_atomics() {
+        let _guard = lock_callback_tests();
         clear_all_rumble();
         install_test_context(None);
         let mut iface = retro_rumble_interface::default();
@@ -1592,8 +1604,6 @@ mod tests {
         clear_context();
     }
 
-    static CORE_OPTS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     fn install_test_context_with_core(core_id: &str, system_dir: &Path) {
         install_context(CallbackContext {
             pixel_format: PixelFormat::ZeroRgb1555,
@@ -1623,9 +1633,7 @@ mod tests {
 
     #[test]
     fn core_options_v0_v1_v2_parsing_and_dirty_flag_persistence() {
-        let _guard = CORE_OPTS_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _guard = lock_callback_tests();
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()

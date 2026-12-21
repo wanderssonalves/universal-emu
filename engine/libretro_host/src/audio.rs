@@ -47,6 +47,26 @@ pub struct AudioRing {
 }
 
 impl AudioRing {
+    /// Cria um ring buffer silencioso sem abrir dispositivo de áudio (ideal para testes headless/CI).
+    #[cfg(test)]
+    pub fn new_silent(initial_input_rate: f64) -> Self {
+        let output_rate = 48_000.0;
+        let capacity = (output_rate as usize) * 2;
+        let rb = HeapRb::<i16>::new(capacity);
+        let (producer, _consumer) = rb.split();
+        Self {
+            producer,
+            _stream: None,
+            input_sample_rate: initial_input_rate.max(8_000.0),
+            output_sample_rate: output_rate,
+            volume: 1.0,
+            ff_gain: 1.0,
+            frac_pos: 0.0,
+            prev_l: 0.0,
+            prev_r: 0.0,
+        }
+    }
+
     /// Abre o dispositivo de áudio padrão e prepara o ring buffer com ~250ms de folga.
     pub fn new(initial_input_rate: f64) -> Self {
         let host = cpal::default_host();

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'core/bridge/native_bridge.dart';
+import 'core/catalog/core_catalog_parser.dart';
 import 'core/profile/player_profile.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/console_branding.dart';
@@ -57,33 +58,8 @@ class _HomeShellState extends State<HomeShell> {
   String _selectedCategory = 'Todos';
   int _settingsTab = 1; // Pastas & BIOS como aba principal de referência
   String _catalogJson = '';
+  List<CoreItem> _catalog = const <CoreItem>[];
   Map<String, String> _standaloneExes = <String, String>{};
-
-  static const _catalog = <CoreItem>[
-    CoreItem(id: 'fceumm', name: 'FCEUmm', system: 'NES', extensions: ['nes', 'fds'], requiresBios: false, version: 'v1.0.3'),
-    CoreItem(id: 'snes9x', name: 'Snes9x', system: 'Super Nintendo', extensions: ['sfc', 'smc'], requiresBios: false, version: 'v1.62'),
-    CoreItem(id: 'mgba', name: 'mGBA', system: 'Game Boy Advance', extensions: ['gba'], requiresBios: false, version: 'v0.10.5'),
-    CoreItem(id: 'mupen64plus_next', name: 'Mupen64Plus-Next', system: 'Nintendo 64', extensions: ['z64', 'n64', 'v64'], requiresBios: false, version: 'v2.5.0'),
-    CoreItem(id: 'melonds', name: 'melonDS', system: 'Nintendo DS', extensions: ['nds', 'dsi'], requiresBios: false, version: 'v0.9.5'),
-    CoreItem(id: 'pcsx_rearmed', name: 'PCSX-ReARMed (HLE)', system: 'PlayStation 1', extensions: ['chd', 'cue', 'bin', 'm3u'], requiresBios: false, version: 'v1.0.0'),
-    CoreItem(id: 'gambatte', name: 'Gambatte', system: 'Game Boy / Color', extensions: ['gb', 'gbc'], requiresBios: false, version: 'v0.5.0'),
-    CoreItem(id: 'citra', name: 'Citra / Azahar', system: 'Nintendo 3DS', extensions: ['3ds', 'cia', 'cci'], requiresBios: false, version: 'v2.1.0'),
-    CoreItem(id: 'dolphin', name: 'Dolphin', system: 'GameCube / Wii', extensions: ['rvz', 'gcm', 'wbfs'], requiresBios: false, version: 'v5.0'),
-    CoreItem(id: 'genesis_plus_gx', name: 'Genesis Plus GX', system: 'Mega Drive / Master System', extensions: ['md', 'gen', 'sms', 'gg'], requiresBios: false, version: 'v1.7.4'),
-    CoreItem(id: 'picodrive', name: 'PicoDrive', system: 'Sega 32X', extensions: ['32x'], requiresBios: false, version: 'v1.99'),
-    CoreItem(id: 'mednafen_saturn', name: 'Beetle Saturn', system: 'Sega Saturn', extensions: ['ccd'], requiresBios: true, version: 'v1.32'),
-    CoreItem(id: 'flycast', name: 'Flycast', system: 'Sega Dreamcast', extensions: ['cdi', 'gdi'], requiresBios: false, version: 'v2.3'),
-    CoreItem(id: 'pcsx2', name: 'LRPS2 / PCSX2', system: 'PlayStation 2', extensions: ['gz'], requiresBios: true, version: 'v2.0'),
-    CoreItem(id: 'ppsspp', name: 'PPSSPP', system: 'PlayStation Portable (PSP)', extensions: ['iso', 'cso', 'pbp'], requiresBios: false, version: 'v1.17'),
-    CoreItem(id: 'stella', name: 'Stella', system: 'Atari 2600', extensions: ['a26'], requiresBios: false, version: 'v6.7'),
-    CoreItem(id: 'prosystem', name: 'ProSystem', system: 'Atari 7800', extensions: ['a78'], requiresBios: false, version: 'v1.3'),
-    CoreItem(id: 'mednafen_ngp', name: 'Beetle NeoPop', system: 'Neo Geo Pocket / Color', extensions: ['ngp', 'ngc'], requiresBios: false, version: 'v1.29'),
-    CoreItem(id: 'mednafen_vb', name: 'Beetle VB', system: 'Virtual Boy', extensions: ['vb', 'vboy'], requiresBios: false, version: 'v1.29'),
-    CoreItem(id: 'ue_ps3', name: 'RPCS3', system: 'PlayStation 3', extensions: ['iso', 'pkg', 'bin', 'sfo', 'sfb', 'self', 'elf'], requiresBios: true, version: 'libretro'),
-    CoreItem(id: 'ue_vita', name: 'Vita3K', system: 'PlayStation Vita', extensions: ['vpk', 'zip', 'pkg', 'bin'], requiresBios: true, version: 'libretro'),
-    CoreItem(id: 'ue_wiiu', name: 'Cemu', system: 'Wii U', extensions: ['wua', 'wux', 'wud', 'rpx', 'tmd'], requiresBios: false, version: 'libretro'),
-    CoreItem(id: 'ue_switch', name: 'Universal Switch', system: 'Nintendo Switch', extensions: ['nro', 'nsp', 'xci', 'nca'], requiresBios: true, version: 'libretro'),
-  ];
 
   final Set<String> _readyCoreIds = <String>{};
   final List<GameItem> _games = <GameItem>[];
@@ -415,6 +391,7 @@ class _HomeShellState extends State<HomeShell> {
     try {
       _catalogJson = await rootBundle.loadString('assets/cores_catalog.json');
     } catch (_) {}
+    _catalog = CoreCatalogParser.parse(_catalogJson);
 
     await PlayerProfileStore.instance.load();
 
@@ -518,20 +495,13 @@ class _HomeShellState extends State<HomeShell> {
   Future<CoreItem?> _detectCoreForFile(String path, RomInspection inspection) async {
     final ext = RomInspector.extension(path);
     if (inspection.coreId != null) {
-      return _catalog.firstWhere((core) => core.id == inspection.coreId);
-    }
-    final extensionsByCore = <String, Set<String>>{};
-    final catalogData = _catalogJson.isEmpty ? null : jsonDecode(_catalogJson);
-    if (catalogData is Map && catalogData['cores'] is List) {
-      for (final entry in catalogData['cores'] as List) {
-        if (entry is Map && entry['id'] is String && entry['extensions'] is List) {
-          extensionsByCore[entry['id'] as String] =
-              (entry['extensions'] as List).whereType<String>().toSet();
-        }
+      for (final core in _catalog) {
+        if (core.id == inspection.coreId) return core;
       }
+      return null;
     }
-    final matches = _catalog.where((core) => core.extensions.contains(ext) ||
-        (extensionsByCore[core.id]?.contains(ext) ?? false)).toList();
+    final matches =
+        _catalog.where((core) => core.extensions.contains(ext)).toList();
     if (matches.isEmpty || !mounted) return null;
     if (matches.length == 1) return matches.single;
     return showDialog<CoreItem>(

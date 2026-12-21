@@ -98,6 +98,7 @@ extension _SettingsGeneralTab on _SettingsScreenState {
   }
 
   Widget _buildGeneralTab() {
+    final l10n = AppLocalizations.of(context);
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         Spacing.xl,
@@ -106,13 +107,95 @@ extension _SettingsGeneralTab on _SettingsScreenState {
         Spacing.xl,
       ),
       children: [
+        ListenableBuilder(
+          listenable: LocaleController.instance,
+          builder: (context, _) {
+            final activeCode = LocaleController.instance.localeCode;
+            return Container(
+              padding: const EdgeInsets.all(Spacing.lg),
+              decoration: AppTheme.cardDecoration(radius: Radii.md),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.language_rounded,
+                          size: 18,
+                          color: AppColors.accent,
+                        ),
+                        const SizedBox(width: Spacing.sm),
+                        Expanded(
+                          child: Text(
+                            l10n?.settingsLanguageTitle ?? 'Idioma',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.title.copyWith(
+                              fontSize: 14,
+                              color: AppColors.text,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: Spacing.xs),
+                    Text(
+                      l10n?.settingsLanguageSubtitle ??
+                          'Altera o idioma da interface instantaneamente sem reiniciar o app.',
+                      style: AppTypography.caption
+                          .copyWith(color: AppColors.textMuted),
+                    ),
+                    const SizedBox(height: Spacing.md),
+                    Wrap(
+                      spacing: Spacing.sm,
+                      runSpacing: Spacing.sm,
+                      children: [
+                        for (final (code, label) in [
+                          (
+                            LocaleController.systemCode,
+                            l10n?.settingsLanguageSystem ??
+                                'Automático (Sistema)',
+                          ),
+                          (
+                            LocaleController.ptCode,
+                            l10n?.settingsLanguagePt ?? 'Português (Brasil)',
+                          ),
+                          (
+                            LocaleController.enCode,
+                            l10n?.settingsLanguageEn ?? 'English',
+                          ),
+                        ])
+                          ChoiceChip(
+                            label: Text(label),
+                            selected: activeCode == code,
+                            selectedColor: AppColors.accentSoft,
+                            side: BorderSide(
+                              color: activeCode == code
+                                  ? AppColors.accent
+                                  : AppColors.border,
+                            ),
+                            onSelected: (_) =>
+                                LocaleController.instance.setLocaleCode(code),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: Spacing.lg),
         Text(
-          'Quick Settings Globais (estilo EmuDeck)',
+          l10n?.settingsQuickTitle ?? 'Quick Settings Globais (estilo EmuDeck)',
           style: AppTypography.title.copyWith(color: AppColors.text),
         ),
         const SizedBox(height: Spacing.xs),
         Text(
-          'Aplica automaticamente em todos os emuladores integrados ao iniciar e sair dos jogos.',
+          l10n?.settingsQuickSubtitle ??
+              'Aplica automaticamente em todos os emuladores integrados ao iniciar e sair dos jogos.',
           style: AppTypography.caption.copyWith(color: AppColors.textMuted),
         ),
         const SizedBox(height: Spacing.md),

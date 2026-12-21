@@ -2,6 +2,7 @@ name: Windows release
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: read
@@ -71,11 +72,86 @@ jobs:
         run: |
           Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
           ./installer/package_release.ps1 -SkipCores -OutputDir "$PWD/dist"
+          $zip = Get-ChildItem -Path "$PWD/dist" -Filter "UniversalEmu-v*-win-x64-portable.zip" | Select-Object -First 1
+          if (-not $zip) {
+            throw "Portable ZIP not found in $PWD/dist"
+          }
+          Copy-Item -LiteralPath $zip.FullName -Destination (Join-Path "$PWD/dist" "UniversalEmu-Windows-x64-Portable.zip") -Force
+
+      - name: Build Windows installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Find-Iscc {
+            $cmd = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            foreach ($p in @(
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+              "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+              "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+            )) {
+              if ($p -and (Test-Path -LiteralPath $p)) { return $p }
+            }
+            return $null
+          }
+
+          $iscc = Find-Iscc
+          if (-not $iscc) {
+            Write-Host "ISCC.exe not preinstalled; installing Inno Setup via Chocolatey..."
+            choco install innosetup -y --no-progress
+            $iscc = Find-Iscc
+          }
+          if (-not $iscc) {
+            throw "Inno Setup compiler (ISCC.exe) not found after installation."
+          }
+
+          $pubspecMatch = Select-String -Path "app/pubspec.yaml" -Pattern '^\s*version:\s*["'']?([0-9]+\.[0-9]+\.[0-9]+)(?:\+[0-9]+)?["'']?' | Select-Object -First 1
+          $appVersion = if ($pubspecMatch) { $pubspecMatch.Matches[0].Groups[1].Value } else { "1.0.0" }
+          $stagingDir = Join-Path "$PWD/dist" "UniversalEmu-v$appVersion-win-x64-portable"
+          if (-not (Test-Path -LiteralPath $stagingDir)) {
+            throw "Expected staging directory not found: $stagingDir"
+          }
+
+          Write-Host "Compiling installer v$appVersion with $iscc..."
+          & $iscc "/DMyAppVersion=$appVersion" "/DSourceDir=$stagingDir" "/DMyOutputDir=$PWD\dist" "/DMyOutputBaseFilename=UniversalEmu-Windows-x64-Setup" "installer/universal_emu.iss"
+          if ($LASTEXITCODE -ne 0) {
+            throw "ISCC.exe failed with exit code $LASTEXITCODE"
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path "$PWD/dist" "UniversalEmu-Windows-x64-Setup.exe"))) {
+            throw "Expected installer output not found: dist/UniversalEmu-Windows-x64-Setup.exe"
+          }
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $assets = @(
+            "UniversalEmu-Windows-x64-Portable.zip",
+            "UniversalEmu-Windows-x64-Setup.exe"
+          )
+          $lines = foreach ($asset in $assets) {
+            $path = Join-Path "$PWD/dist" $asset
+            if (-not (Test-Path -LiteralPath $path)) {
+              throw "Missing release asset for SHA-256 calculation: $path"
+            }
+            $hash = (Get-FileHash -Path $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $asset"
+          }
+          $sumsPath = Join-Path "$PWD/dist" "SHA256SUMS.txt"
+          [System.IO.File]::WriteAllText(
+            $sumsPath,
+            (($lines -join "`n") + "`n"),
+            (New-Object System.Text.UTF8Encoding($false))
+          )
+          Get-Content -LiteralPath $sumsPath
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
-          path: dist/*.zip
+          path: |
+            dist/UniversalEmu-Windows-x64-Portable.zip
+            dist/UniversalEmu-Windows-x64-Setup.exe
+            dist/SHA256SUMS.txt
           if-no-files-found: error
 
   publish:
@@ -88,22 +164,69 @@ jobs:
         with:
           name: windows-x64
           path: package
-      - name: Publish Windows update
+      - name: Verify SHA256SUMS
+        run: |
+          set -euo pipefail
+          (cd package && sha256sum -c SHA256SUMS.txt)
+      - name: Publish Windows release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="windows-latest"
           short_sha="${GITHUB_SHA:0:7}"
-          zip_file=$(ls package/*.zip | head -n 1)
-          cp "$zip_file" package/UniversalEmu-Windows-x64-Portable.zip
-          notes="## 🖥️ Universal Emu Desktop (Windows x64 Portable)
+          latest_notes="## 🖥️ Universal Emu Desktop (Windows x64)
           - **Build:** \`${short_sha}\`
-          - **Inclui:** \`universal_emu.exe\`, \`bridge.dll\` e dependências portáteis para Windows.
-          - Baixe o arquivo **UniversalEmu-Windows-x64-Portable.zip** abaixo e extraia em qualquer pasta."
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" package/UniversalEmu-Windows-x64-Portable.zip --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "🖥️ Universal Emu Desktop (Windows Portable)" --notes "$notes"
-          else
-            gh release create "$tag" package/UniversalEmu-Windows-x64-Portable.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "🖥️ Universal Emu Desktop (Windows Portable)" --notes "$notes"
+          - **Inclui:** Instalador Windows (\`UniversalEmu-Windows-x64-Setup.exe\`), versão portátil (\`UniversalEmu-Windows-x64-Portable.zip\`) e checksums (\`SHA256SUMS.txt\`).
+          - Verifique a integridade dos downloads usando \`SHA256SUMS.txt\`."
+
+          publish_release() {
+            local tag="$1"
+            local title="$2"
+            local notes="$3"
+            local merge_sums="${4:-false}"
+            local sums_file="package/SHA256SUMS.txt"
+
+            if [ "$merge_sums" = "true" ] && gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              local tmp_dir
+              tmp_dir=$(mktemp -d)
+              if gh release download "$tag" -p "SHA256SUMS.txt" -D "$tmp_dir" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+                grep -Ev 'UniversalEmu-Windows-x64-(Portable\.zip|Setup\.exe)$' "$tmp_dir/SHA256SUMS.txt" > "$tmp_dir/merged.txt" || true
+                cat "package/SHA256SUMS.txt" >> "$tmp_dir/merged.txt"
+                LC_ALL=C sort -u "$tmp_dir/merged.txt" > "$tmp_dir/SHA256SUMS.txt"
+                sums_file="$tmp_dir/SHA256SUMS.txt"
+              fi
+            fi
+
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$tag" \
+                package/UniversalEmu-Windows-x64-Portable.zip \
+                package/UniversalEmu-Windows-x64-Setup.exe \
+                "$sums_file" \
+                --repo "$GITHUB_REPOSITORY" --clobber
+              if [ "$tag" = "windows-latest" ]; then
+                gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "$title" --notes "$notes"
+              fi
+            else
+              if ! gh release create "$tag" \
+                package/UniversalEmu-Windows-x64-Portable.zip \
+                package/UniversalEmu-Windows-x64-Setup.exe \
+                "$sums_file" \
+                --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$title" --notes "$notes"; then
+                gh release upload "$tag" \
+                  package/UniversalEmu-Windows-x64-Portable.zip \
+                  package/UniversalEmu-Windows-x64-Setup.exe \
+                  "$sums_file" \
+                  --repo "$GITHUB_REPOSITORY" --clobber
+              fi
+            fi
+          }
+
+          publish_release "windows-latest" "🖥️ Universal Emu Desktop (Windows x64)" "$latest_notes" "false"
+
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [[ "${GITHUB_REF_NAME:-}" == v* ]]; then
+            tag_notes="## Universal Emu ${GITHUB_REF_NAME}
+          - **Build:** \`${short_sha}\`
+          - **Windows x64:** \`UniversalEmu-Windows-x64-Setup.exe\`, \`UniversalEmu-Windows-x64-Portable.zip\`
+          - **Integridade:** \`SHA256SUMS.txt\`"
+            publish_release "${GITHUB_REF_NAME}" "Universal Emu ${GITHUB_REF_NAME}" "$tag_notes" "true"
           fi

@@ -18,7 +18,13 @@
    Set-Location C:\Users\wande\.gemini\antigravity\scratch\universal-emu\app
    flutter build windows --release
    ```
-3. Copiar `engine\target\release\bridge.dll` para a pasta do executável Release (garantindo que o SHA-256 coincida com o build atual).
+3. Empacotar o ZIP portátil e o instalador Inno Setup 6 (a versão é lida dinamicamente de `app/pubspec.yaml`, garantindo alinhamento entre ZIP e Setup):
+   ```powershell
+   Set-Location C:\Users\wande\.gemini\antigravity\scratch\universal-emu
+   .\installer\package_release.ps1 -BuildInstaller
+   ```
+   - Saídas em `installer\dist\`: `UniversalEmu-v<versao>-win-x64-portable.zip` e `UniversalEmu-v<versao>-win-x64-setup.exe`.
+   - No GitHub Actions (`.github/workflows/windows-release.yml`), os artefatos publicados são `UniversalEmu-Windows-x64-Portable.zip`, `UniversalEmu-Windows-x64-Setup.exe` e `SHA256SUMS.txt`.
 4. Garantir que a pasta `cores\` contenha apenas os `.dll` dos cores (removendo artefatos intermediários `.obj`, `.exp`, `.lib`).
 
 ### Hashes SHA-256 de Referência (Wave 0)
@@ -66,3 +72,83 @@
 | **7. Higiene de Empacotamento Release** | **7.5 / 10** | `cores_catalog.json` sincronizado; porém `Desktop\Universal Emu\cores\` contém 4 arquivos residuais (`.obj`/`.exp`/`.lib`) e `app\build\windows\x64\runner\Release\bridge.dll` precisa de rebuild/sync com o código pós-P0. |
 
 **Nota Geral Consolidada:** **8.6 / 10** (Pronto para Release Candidate após rebuild Release de `bridge.dll` + limpeza dos 4 artefatos residuais em `cores/`).
+
+---
+
+## 6. Checklist de Assinatura Android (GitHub Secrets)
+
+Para que o workflow `.github/workflows/android-release.yml` assine o APK com uma chave de produção (em vez de fallback debug), gere uma keystore PKCS12/JKS dedicada e cadastre os **4 GitHub Secrets** abaixo.
+
+### 6.1 Gerar a Keystore (uma única vez)
+
+Execute localmente (Java 17 `keytool`):
+
+```bash
+keytool -genkeypair -v \
+  -keystore universal-emu-release.jks \
+  -storetype PKCS12 \
+  -keyalg RSA \
+  -keysize 4096 \
+  -validity 10000 \
+  -alias universal-emu-release
+```
+
+> **IMPORTANTE:** Guarde `universal-emu-release.jks` e as senhas em um cofre seguro (offline/password manager). **Nunca** commite o arquivo `.jks` no repositório. Perder a keystore impede publicar atualizações sobre o mesmo `applicationId`.
+
+### 6.2 Converter a Keystore para Base64 (linha única, sem quebras)
+
+- **Windows (PowerShell):**
+  ```powershell
+  [Convert]::ToBase64String([IO.File]::ReadAllBytes("universal-emu-release.jks")) | Set-Clipboard
+  ```
+- **Linux / macOS (Bash):**
+  ```bash
+  base64 -w 0 universal-emu-release.jks
+  ```
+
+### 6.3 Registrar os 4 Secrets no GitHub
+
+Acesse **Repository → Settings → Secrets and variables → Actions → New repository secret** e cadastre exatamente:
+
+| Secret | Descrição |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | Conteúdo Base64 em linha única do arquivo `universal-emu-release.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | Senha da keystore informada no `keytool` (`-storepass`) |
+| `ANDROID_KEY_ALIAS` | Alias da chave (ex.: `universal-emu-release`) |
+| `ANDROID_KEY_PASSWORD` | Senha da chave privada (`-keypass`; em PKCS12, igual à senha da keystore) |
+
+---
+
+## 7. Checklist para Cortar uma Release (`v1.0.0`)
+
+1. **Verificar alinhamento de versão:**
+   - `app/pubspec.yaml`: `version: 1.0.0+1`
+   - `engine/Cargo.toml`: `version = "1.0.0"`
+   - `installer/universal_emu.iss`: default `MyAppVersion "1.0.0"` (e `package_release.ps1` lê automaticamente de `app/pubspec.yaml`).
+2. **Rodar validações locais obrigatórias:**
+   ```powershell
+   # Engine Rust
+   Set-Location engine
+   cargo test --workspace --locked
+   cargo clippy --workspace --all-targets -- -D warnings
+
+   # App Flutter
+   Set-Location ..\app
+   flutter analyze --no-fatal-infos lib test
+   flutter test
+   ```
+3. **Confirmar secrets no GitHub:**
+   - Verificar que `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD` estão configurados.
+4. **Criar e enviar a tag anotada `v1.0.0`:**
+   ```bash
+   git checkout main
+   git pull --ff-only origin main
+   git tag -a v1.0.0 -m "Release v1.0.0"
+   git push origin v1.0.0
+   ```
+5. **Acompanhar os 3 workflows disparados pela tag `v*`:**
+   - `Windows release` (`.github/workflows/windows-release.yml`) → publica `UniversalEmu-Windows-x64-Portable.zip`, `UniversalEmu-Windows-x64-Setup.exe` e `SHA256SUMS.txt` em `v1.0.0` e `windows-latest`.
+   - `Android APK release` (`.github/workflows/android-release.yml`) → publica `UniversalEmu-Android-arm64.apk` e `SHA256SUMS.txt` em `v1.0.0` e `mobile-latest`.
+   - `Linux x64 / Steam Deck release` (`.github/workflows/linux-release.yml`) → valida Rust engine (`cargo test`, `cargo clippy`, `libbridge.so`) e compila Flutter Linux caso `app/linux/` esteja presente.
+6. **Conferência final da Release no GitHub:**
+   - Baixar os artefatos de `v1.0.0` e validar `sha256sum -c SHA256SUMS.txt`.

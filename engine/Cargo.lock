@@ -113,7 +113,7 @@ dependencies = [
 
 [[package]]
 name = "bridge"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "core_manager",
  "gilrs",
@@ -215,7 +215,7 @@ checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
 name = "core_manager"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "hex",
  "md-5",
@@ -877,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "library"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "crc32fast",
  "hex",
@@ -890,7 +890,7 @@ dependencies = [
 
 [[package]]
 name = "libretro_host"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "core_manager",
  "cpal",
@@ -1356,7 +1356,7 @@ dependencies = [
 
 [[package]]
 name = "retroachievements"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "cc",
  "log",
@@ -1799,7 +1799,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ue_self_eval"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "core_manager",
  "libloading",

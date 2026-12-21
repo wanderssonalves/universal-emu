@@ -15,7 +15,7 @@ part 'native_bridge_ffi_types.dart';
 part 'native_bridge_ra.dart';
 part 'native_bridge_storage.dart';
 
-/// Ponte FFI nativa (`dart:ffi`) para carregar `bridge.dll` (Windows) ou `libbridge.so` (Android).
+/// Ponte FFI nativa (`dart:ffi`) para carregar `bridge.dll` (Windows) ou `libbridge.so` (Android/Linux).
 class NativeBridge {
   NativeBridge._();
   static final NativeBridge instance = NativeBridge._();
@@ -101,7 +101,20 @@ class NativeBridge {
         return DynamicLibrary.open(fullPath);
       }
       return DynamicLibrary.open('bridge.dll');
-    } else if (Platform.isAndroid || Platform.isLinux) {
+    } else if (Platform.isLinux) {
+      final exeDir = File(Platform.resolvedExecutable).parent.path;
+      final sep = Platform.pathSeparator;
+      final candidates = <String>[
+        '$exeDir${sep}libbridge.so',
+        '$exeDir${sep}lib${sep}libbridge.so',
+      ];
+      for (final path in candidates) {
+        if (File(path).existsSync()) {
+          return DynamicLibrary.open(path);
+        }
+      }
+      return DynamicLibrary.open('libbridge.so');
+    } else if (Platform.isAndroid) {
       return DynamicLibrary.open('libbridge.so');
     } else if (Platform.isMacOS) {
       return DynamicLibrary.open('libbridge.dylib');

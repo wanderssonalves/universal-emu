@@ -68,6 +68,7 @@ extension _SettingsSystemTab on _SettingsScreenState {
   }
 
   Widget _buildTechnicalTab() {
+    final l10n = AppLocalizations.of(context);
     final paths = <(String, String)>[
       ('Raiz de Dados', NativeBridge.instance.dataRootDir),
       ('Motores (Cores)', NativeBridge.instance.coresDir),
@@ -463,9 +464,9 @@ extension _SettingsSystemTab on _SettingsScreenState {
                     color: AppColors.accent,
                   ),
                   const SizedBox(width: Spacing.sm),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'Sobre o Universal Emu',
+                      l10n?.settingsAboutTitle ?? 'Sobre o Universal Emu',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.h3,
@@ -491,7 +492,8 @@ extension _SettingsSystemTab on _SettingsScreenState {
               ),
               const SizedBox(height: Spacing.sm),
               Text(
-                'Hub modular de emulação com libretro, RetroAchievements e emuladores standalone.',
+                l10n?.settingsAboutSubtitle ??
+                    'Hub modular de emulação com libretro, RetroAchievements e emuladores standalone.',
                 style: AppTypography.caption
                     .copyWith(color: AppColors.textMuted),
               ),
@@ -506,34 +508,83 @@ extension _SettingsSystemTab on _SettingsScreenState {
                       color: AppColors.accent.withValues(alpha: 0.5),
                     ),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(
-                        Icons.system_update_alt_rounded,
-                        size: 20,
-                        color: AppColors.accent,
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final info = Row(
+                            children: [
+                              const Icon(
+                                Icons.system_update_alt_rounded,
+                                size: 20,
+                                color: AppColors.accent,
+                              ),
+                              const SizedBox(width: Spacing.sm),
+                              Expanded(
+                                child: Text(
+                                  _updateStatusMessage ??
+                                      '${l10n?.settingsUpdateAvailable ?? 'Nova versão disponível'} ${_latestReleaseVersion ?? ''}',
+                                  style: AppTypography.body
+                                      .copyWith(fontSize: 13),
+                                ),
+                              ),
+                            ],
+                          );
+                          final action = FilledButton.icon(
+                            onPressed: () =>
+                                _openReleaseUrl(_latestReleaseUrl!),
+                            icon: Icon(
+                              _isAndroid
+                                  ? Icons.download_rounded
+                                  : Icons.open_in_new_rounded,
+                              size: 15,
+                            ),
+                            label: Text(
+                              _isAndroid
+                                  ? (l10n?.settingsDownloadApk ?? 'Baixar APK')
+                                  : (l10n?.settingsOpenRelease ??
+                                      'Abrir Release'),
+                            ),
+                          );
+                          if (constraints.maxWidth < 420) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                info,
+                                const SizedBox(height: Spacing.sm),
+                                action,
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Expanded(child: info),
+                              const SizedBox(width: Spacing.sm),
+                              action,
+                            ],
+                          );
+                        },
                       ),
-                      const SizedBox(width: Spacing.sm),
-                      Expanded(
-                        child: Text(
-                          _updateStatusMessage ??
-                              'Nova versão ${_latestReleaseVersion ?? ''} disponível!',
-                          style: AppTypography.body.copyWith(fontSize: 13),
+                      if (_latestReleaseChangelog != null &&
+                          _latestReleaseChangelog!.isNotEmpty) ...[
+                        const SizedBox(height: Spacing.sm),
+                        Text(
+                          l10n?.settingsChangelog ?? 'Novidades da versão',
+                          style: AppTypography.caption.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.text,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: Spacing.sm),
-                      FilledButton.icon(
-                        onPressed: () => _openReleaseUrl(_latestReleaseUrl!),
-                        icon: Icon(
-                          _isAndroid
-                              ? Icons.download_rounded
-                              : Icons.open_in_new_rounded,
-                          size: 15,
+                        const SizedBox(height: Spacing.xxs),
+                        Text(
+                          _latestReleaseChangelog!,
+                          maxLines: 5,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.caption
+                              .copyWith(color: AppColors.textMuted),
                         ),
-                        label: Text(
-                          _isAndroid ? 'Baixar APK' : 'Abrir Release',
-                        ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -557,8 +608,9 @@ extension _SettingsSystemTab on _SettingsScreenState {
                     : const Icon(Icons.update_rounded, size: 16),
                 label: Text(
                   _checkingUpdates
-                      ? 'Verificando...'
-                      : 'Verificar Atualizações',
+                      ? (l10n?.settingsCheckingUpdates ?? 'Verificando...')
+                      : (l10n?.settingsCheckUpdates ??
+                          'Verificar Atualizações'),
                 ),
               ),
             ],

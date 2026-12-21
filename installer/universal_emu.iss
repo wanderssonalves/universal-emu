@@ -10,7 +10,7 @@
 #endif
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0"
+  #define MyAppVersion "1.0.0"
 #endif
 
 #ifndef MyAppPublisher
@@ -23,6 +23,14 @@
 
 #ifndef SourceDir
   #define SourceDir "dist\UniversalEmu-v" + MyAppVersion + "-win-x64-portable"
+#endif
+
+#ifndef MyOutputDir
+  #define MyOutputDir "dist"
+#endif
+
+#ifndef MyOutputBaseFilename
+  #define MyOutputBaseFilename "UniversalEmu-v" + MyAppVersion + "-win-x64-setup"
 #endif
 
 [Setup]
@@ -38,8 +46,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-OutputDir=dist
-OutputBaseFilename=UniversalEmu-v{#MyAppVersion}-win-x64-setup
+OutputDir={#MyOutputDir}
+OutputBaseFilename={#MyOutputBaseFilename}
 SetupIconFile=..\app\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/normal

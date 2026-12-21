@@ -6,11 +6,14 @@ import 'package:flutter/material.dart';
 
 import '../../../core/bridge/native_bridge.dart';
 import '../../../core/input/console_bindings.dart';
+import '../../../core/l10n/locale_controller.dart';
 import '../../../core/profile/player_profile.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
 import '../../../core/theme/tokens.dart';
+import '../../../core/update/app_updater.dart';
 import '../../../core/widgets/status_badge.dart';
+import '../../../l10n/app_localizations.dart';
 import 'diagnostic_exporter.dart';
 import 'tabs/cloud_sync_card.dart';
 import 'widgets/diagnostic_export_dialog.dart';
@@ -142,41 +145,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _vitaMotorReady = false;
   bool _vitaFirmwareReady = false;
 
-  static const String _currentAppVersion = '0.1.0';
-  static const String _androidReleaseApiUrl =
-      'https://api.github.com/repos/wanderssonalves/universal-emu/releases/tags/mobile-latest';
-  static const String _androidApkDownloadUrl =
-      'https://github.com/wanderssonalves/universal-emu/releases/download/mobile-latest/UniversalEmu-Android-arm64.apk';
+  static const String _currentAppVersion = '1.0.0';
 
   bool get _isAndroid => !kIsWeb && Platform.isAndroid;
 
   bool _checkingUpdates = false;
   String? _latestReleaseVersion;
   String? _latestReleaseUrl;
+  String? _latestReleaseChangelog;
   String? _updateStatusMessage;
   bool _updateAvailable = false;
 
   void _updateState(VoidCallback fn) => setState(fn);
-
-  static bool _isNewerVersion(String latest, String current) {
-    List<int> parse(String v) {
-      final clean =
-          v.trim().replaceFirst(RegExp(r'^[vV]'), '').split('-').first;
-      final parts = clean.split('.');
-      return [
-        for (var i = 0; i < 3; i++)
-          i < parts.length ? (int.tryParse(parts[i]) ?? 0) : 0,
-      ];
-    }
-
-    final a = parse(latest);
-    final b = parse(current);
-    for (var i = 0; i < 3; i++) {
-      if (a[i] > b[i]) return true;
-      if (a[i] < b[i]) return false;
-    }
-    return false;
-  }
 
   Future<void> _checkForUpdates() async {
     if (_checkingUpdates || kIsWeb) return;
@@ -184,67 +164,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _checkingUpdates = true;
       _updateStatusMessage = null;
     });
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 6);
     try {
-      final isAndroid = _isAndroid;
-      final uri = Uri.parse(
-        isAndroid
-            ? _androidReleaseApiUrl
-            : 'https://api.github.com/repos/wanderssonalves/universal-emu/releases/latest',
+      final result = await AppUpdater.instance.checkForUpdates(
+        currentVersion: _currentAppVersion,
+        isAndroid: _isAndroid,
+        isWindows: !kIsWeb && Platform.isWindows,
       );
-      final req = await client.getUrl(uri);
-      req.headers
-          .set(HttpHeaders.userAgentHeader, 'UniversalEmu/$_currentAppVersion');
-      req.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
-      final res = await req.close().timeout(const Duration(seconds: 6));
-      final body = await res.transform(utf8.decoder).join();
       if (!mounted) return;
-      if (res.statusCode == 200) {
-        final data = jsonDecode(body);
-        if (data is Map<String, dynamic>) {
-          final tag = (data['tag_name'] as String?)?.trim() ?? '';
-          final releaseName = (data['name'] as String?)?.trim() ?? '';
-          final url = isAndroid
-              ? _androidApkDownloadUrl
-              : ((data['html_url'] as String?)?.trim() ??
-                  'https://github.com/wanderssonalves/universal-emu/releases');
-          final newer = isAndroid
-              ? (tag.isNotEmpty &&
-                  (tag == 'mobile-latest' ||
-                      _isNewerVersion(tag, _currentAppVersion)))
-              : (tag.isNotEmpty && _isNewerVersion(tag, _currentAppVersion));
-          final displayTag =
-              isAndroid && releaseName.isNotEmpty ? releaseName : tag;
+      final release = result.latestRelease;
+      final l10n = AppLocalizations.of(context);
+      switch (result.status) {
+        case UpdateCheckStatus.updateAvailable:
+          final displayTag = release?.name.isNotEmpty == true
+              ? release!.name
+              : (release?.tagName ?? '');
           setState(() {
             _latestReleaseVersion = displayTag;
-            _latestReleaseUrl = url;
-            _updateAvailable = newer;
-            _updateStatusMessage = newer
-                ? (isAndroid
-                    ? 'Build Android disponível: $displayTag (atual: v$_currentAppVersion)'
-                    : 'Nova versão disponível: $displayTag (atual: v$_currentAppVersion)')
-                : 'Você já está na versão mais recente (v$_currentAppVersion).';
+            _latestReleaseUrl = release?.bestActionUrl ??
+                AppUpdater.releasesWebUrl;
+            _latestReleaseChangelog = release?.changelog;
+            _updateAvailable = true;
+            _updateStatusMessage = _isAndroid
+                ? 'Build Android disponível: $displayTag (atual: v$_currentAppVersion)'
+                : '${l10n?.settingsUpdateAvailable ?? 'Nova versão disponível'}: $displayTag (v$_currentAppVersion)';
           });
-          return;
-        }
+        case UpdateCheckStatus.upToDate:
+          setState(() {
+            _latestReleaseVersion = release?.tagName;
+            _latestReleaseUrl = release?.bestActionUrl;
+            _latestReleaseChangelog = null;
+            _updateAvailable = false;
+            _updateStatusMessage =
+                '${l10n?.settingsUpToDate ?? 'Você já está na versão mais recente.'} (v$_currentAppVersion)';
+          });
+        case UpdateCheckStatus.noReleases:
+          setState(() {
+            _latestReleaseChangelog = null;
+            _updateAvailable = false;
+            _updateStatusMessage =
+                'Nenhuma release publicada ainda (v$_currentAppVersion).';
+          });
+        case UpdateCheckStatus.error:
+          setState(() {
+            _latestReleaseChangelog = null;
+            _updateAvailable = false;
+            _updateStatusMessage = result.statusCode != null
+                ? '${l10n?.errorUpdateCheckFailed ?? 'Não foi possível verificar atualizações.'} (HTTP ${result.statusCode})'
+                : (l10n?.errorNetwork ??
+                    'Sem conexão para verificar atualizações no momento.');
+          });
       }
-      setState(() {
-        _updateAvailable = false;
-        _updateStatusMessage = res.statusCode == 404
-            ? 'Nenhuma release publicada ainda (v$_currentAppVersion).'
-            : 'Não foi possível verificar atualizações (HTTP ${res.statusCode}).';
-      });
     } catch (_) {
       if (mounted) {
+        final l10n = AppLocalizations.of(context);
         setState(() {
+          _latestReleaseChangelog = null;
           _updateAvailable = false;
-          _updateStatusMessage =
+          _updateStatusMessage = l10n?.errorNetwork ??
               'Sem conexão para verificar atualizações no momento.';
         });
       }
     } finally {
-      client.close(force: true);
       if (mounted) {
         setState(() => _checkingUpdates = false);
       }
@@ -459,7 +439,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(width: Spacing.sm),
                   Text(
-                    'Ajustes',
+                    AppLocalizations.of(context)?.settingsTitle ?? 'Ajustes',
                     style: AppTypography.h3.copyWith(
                       fontWeight: FontWeight.w700,
                       color: AppColors.text,

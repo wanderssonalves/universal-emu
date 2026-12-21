@@ -1,0 +1,428 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for Portuguese (`pt`).
+class AppLocalizationsPt extends AppLocalizations {
+  AppLocalizationsPt([String locale = 'pt']) : super(locale);
+
+  @override
+  String get appTitle => 'Universal_Emu';
+
+  @override
+  String get navHome => 'Início';
+
+  @override
+  String get navLibrary => 'Biblioteca';
+
+  @override
+  String get navEngines => 'Motores';
+
+  @override
+  String get navProfile => 'Perfil';
+
+  @override
+  String get navSettings => 'Ajustes';
+
+  @override
+  String get navSearchHint => 'Buscar jogos ou sistemas...';
+
+  @override
+  String get navAddGame => 'Adicionar Jogo';
+
+  @override
+  String get navFilters => 'Filtros';
+
+  @override
+  String get navQuickMenu => 'Menu Rápido';
+
+  @override
+  String get navFullscreen => 'Tela Cheia';
+
+  @override
+  String get footerSwitchTab => 'Alternar aba';
+
+  @override
+  String get footerSwitchCategory => 'Alternar categoria';
+
+  @override
+  String get footerBrowseSystems => 'Navegar sistemas';
+
+  @override
+  String get footerSwitchSection => 'Alternar seção';
+
+  @override
+  String get footerDetails => 'Detalhes';
+
+  @override
+  String get footerOptions => 'Opções';
+
+  @override
+  String get footerRestoreDefaults => 'Restaurar Padrão';
+
+  @override
+  String get homeContinuePlaying => 'Continuar Jogando';
+
+  @override
+  String get homeRecentGames => 'Jogados Recentemente';
+
+  @override
+  String get homeFavorites => 'Favoritos';
+
+  @override
+  String get homeQuickLaunch => 'Iniciar Agora';
+
+  @override
+  String get homeOpenLibrary => 'Abrir Biblioteca';
+
+  @override
+  String get homeEmptyTitle => 'Sua coleção começa aqui';
+
+  @override
+  String get homeEmptySubtitle =>
+      'Adicione ROMs ou selecione uma pasta para começar a jogar.';
+
+  @override
+  String get libraryAllSystems => 'Todos';
+
+  @override
+  String get libraryGridView => 'Visualização em Grade';
+
+  @override
+  String get libraryListView => 'Visualização em Lista';
+
+  @override
+  String get libraryEmptyTitle => 'Nenhum jogo encontrado';
+
+  @override
+  String get libraryEmptySubtitle =>
+      'Importe arquivos de ROM ou ajuste os filtros de busca.';
+
+  @override
+  String get libraryAddRoms => 'Adicionar ROMs';
+
+  @override
+  String get libraryScanFolder => 'Escanear Pasta';
+
+  @override
+  String get libraryFavoritesOnly => 'Apenas Favoritos';
+
+  @override
+  String get librarySortBy => 'Ordenar por';
+
+  @override
+  String get detailsPlay => 'Jogar';
+
+  @override
+  String get detailsResume => 'Continuar';
+
+  @override
+  String get detailsFavorite => 'Favoritar';
+
+  @override
+  String get detailsUnfavorite => 'Remover Favorito';
+
+  @override
+  String get detailsChangeCover => 'Alterar Capa';
+
+  @override
+  String get detailsRemoveGame => 'Remover Jogo';
+
+  @override
+  String get detailsPlayTime => 'Tempo de Jogo';
+
+  @override
+  String get detailsLastPlayed => 'Última Sessão';
+
+  @override
+  String get detailsCore => 'Motor';
+
+  @override
+  String get detailsPerGameSettings => 'Ajustes por Jogo';
+
+  @override
+  String get detailsSaveStates => 'Save States';
+
+  @override
+  String get detailsCheats => 'Trapaças (Cheats)';
+
+  @override
+  String get playerResume => 'Retomar Jogo';
+
+  @override
+  String get playerSaveState => 'Salvar Estado';
+
+  @override
+  String get playerLoadState => 'Carregar Estado';
+
+  @override
+  String get playerFastForward => 'Avanço Rápido';
+
+  @override
+  String get playerRewind => 'Rebobinar';
+
+  @override
+  String get playerScreenshot => 'Captura de Tela';
+
+  @override
+  String get playerMute => 'Silenciar';
+
+  @override
+  String get playerUnmute => 'Ativar Som';
+
+  @override
+  String get playerAspectRatio => 'Proporção de Tela';
+
+  @override
+  String get playerShaderFilter => 'Filtro Visual';
+
+  @override
+  String get playerControls => 'Controles';
+
+  @override
+  String get playerExitGame => 'Sair do Jogo';
+
+  @override
+  String get playerPaused => 'Pausado';
+
+  @override
+  String get playerSlot => 'Slot';
+
+  @override
+  String get settingsTitle => 'Ajustes';
+
+  @override
+  String get settingsTabGeneral => 'Geral';
+
+  @override
+  String get settingsTabPathsBios => 'Pastas & BIOS';
+
+  @override
+  String get settingsTabControls => 'Controles';
+
+  @override
+  String get settingsTabAchievements => 'Conquistas';
+
+  @override
+  String get settingsTabGraphics => 'Gráficos';
+
+  @override
+  String get settingsTabSystem => 'Sistema';
+
+  @override
+  String get settingsLanguageTitle => 'Idioma';
+
+  @override
+  String get settingsLanguageSubtitle =>
+      'Altera o idioma da interface instantaneamente sem reiniciar o app.';
+
+  @override
+  String get settingsLanguageSystem => 'Automático (Sistema)';
+
+  @override
+  String get settingsLanguagePt => 'Português (Brasil)';
+
+  @override
+  String get settingsLanguageEn => 'English';
+
+  @override
+  String get settingsQuickTitle => 'Quick Settings Globais (estilo EmuDeck)';
+
+  @override
+  String get settingsQuickSubtitle =>
+      'Aplica automaticamente em todos os emuladores integrados ao iniciar e sair dos jogos.';
+
+  @override
+  String get settingsAutoSaveLoad => 'Auto-Save / Auto-Load (Quick Resume)';
+
+  @override
+  String get settingsAutoSaveLoadSubtitle =>
+      'Salva automaticamente ao sair do jogo e retoma do mesmo ponto ao abrir.';
+
+  @override
+  String get settingsShowBezel => 'Exibir Bezel / Moldura do Console';
+
+  @override
+  String get settingsShowBezelSubtitle =>
+      'Mostra a moldura temática do console ao redor da tela do jogo.';
+
+  @override
+  String get settingsGlobalAspect => 'Proporção de Tela Global';
+
+  @override
+  String get settingsGlobalFilter => 'Filtro Visual Global (Shaders)';
+
+  @override
+  String get settingsBackupTitle => 'Backup Rápido de Saves & States';
+
+  @override
+  String get settingsBackupSubtitle =>
+      'Compacta todos os saves em um .zip na pasta Downloads.';
+
+  @override
+  String get settingsBackupButton => 'Backup (.zip)';
+
+  @override
+  String get settingsBackupCompressing => 'Compactando...';
+
+  @override
+  String get settingsRestoreButton => 'Restaurar (.zip)';
+
+  @override
+  String get settingsOpenSavesFolder => 'Abrir Pasta de Saves';
+
+  @override
+  String get settingsHideTouchWithGamepad =>
+      'Ocultar controles touch com gamepad físico';
+
+  @override
+  String get settingsHideTouchWithGamepadSubtitle =>
+      'Esconde os botões na tela quando um controle USB/Bluetooth estiver conectado.';
+
+  @override
+  String get settingsVideoRendering => 'Vídeo & Renderização';
+
+  @override
+  String get settingsAudio => 'Áudio';
+
+  @override
+  String get settingsMasterVolume => 'Volume Master';
+
+  @override
+  String get settingsSystemDiagnostics => 'Sistema, Diagnóstico & Caminhos';
+
+  @override
+  String get settingsClearCoverCache => 'Limpar Cache de Capas';
+
+  @override
+  String get settingsViewLogs => 'Ver Logs do Sistema';
+
+  @override
+  String get settingsExportDiagnostic => 'Exportar diagnóstico';
+
+  @override
+  String get settingsAboutTitle => 'Sobre o Universal Emu';
+
+  @override
+  String get settingsAboutSubtitle =>
+      'Hub modular de emulação com libretro, RetroAchievements e emuladores standalone.';
+
+  @override
+  String get settingsCheckUpdates => 'Verificar Atualizações';
+
+  @override
+  String get settingsCheckingUpdates => 'Verificando...';
+
+  @override
+  String get settingsUpdateAvailable => 'Nova versão disponível';
+
+  @override
+  String get settingsUpToDate => 'Você já está na versão mais recente.';
+
+  @override
+  String get settingsOpenRelease => 'Abrir Release';
+
+  @override
+  String get settingsDownloadApk => 'Baixar APK';
+
+  @override
+  String get settingsChangelog => 'Novidades da versão';
+
+  @override
+  String get onboardingWelcomeTitle => 'Bem-vindo ao Universal_Emu';
+
+  @override
+  String get onboardingWelcomeSubtitle =>
+      'Configure suas pastas, motores e controles em poucos passos.';
+
+  @override
+  String get onboardingNext => 'Avançar';
+
+  @override
+  String get onboardingBack => 'Voltar';
+
+  @override
+  String get onboardingSkip => 'Pular';
+
+  @override
+  String get onboardingFinish => 'Começar a Jogar';
+
+  @override
+  String get onboardingSetupFolders => 'Configurar Pastas de ROMs';
+
+  @override
+  String get onboardingInstallCores => 'Instalar Motores Recomendados';
+
+  @override
+  String get onboardingReady => 'Tudo pronto para jogar!';
+
+  @override
+  String get cloudSyncTitle => 'Sincronização em Nuvem';
+
+  @override
+  String get cloudSyncProvider => 'Google Drive';
+
+  @override
+  String get cloudSyncConnect => 'Conectar';
+
+  @override
+  String get cloudSyncDisconnect => 'Desconectar';
+
+  @override
+  String get cloudSyncNow => 'Sincronizar Agora';
+
+  @override
+  String get cloudSyncLastSync => 'Última sincronização';
+
+  @override
+  String get cloudSyncConflictTitle => 'Conflito de Save Detectado';
+
+  @override
+  String get cloudSyncKeepLocal => 'Manter Local';
+
+  @override
+  String get cloudSyncKeepRemote => 'Baixar da Nuvem';
+
+  @override
+  String get cloudSyncSynced => 'Sincronizado';
+
+  @override
+  String get cloudSyncError => 'Falha ao sincronizar com a nuvem.';
+
+  @override
+  String get errorGeneric => 'Ocorreu um erro inesperado.';
+
+  @override
+  String get errorNetwork => 'Sem conexão com a internet no momento.';
+
+  @override
+  String get errorCoreMissing =>
+      'Motor de emulação não instalado para este sistema.';
+
+  @override
+  String get errorBiosMissing => 'Arquivo de BIOS obrigatório ausente.';
+
+  @override
+  String get errorRomNotFound =>
+      'Arquivo de ROM não encontrado no dispositivo.';
+
+  @override
+  String get errorSaveFailed => 'Não foi possível salvar o estado do jogo.';
+
+  @override
+  String get errorLoadFailed => 'Não foi possível carregar o estado do jogo.';
+
+  @override
+  String get errorUpdateCheckFailed =>
+      'Não foi possível verificar atualizações.';
+
+  @override
+  String get errorChecksumMismatch =>
+      'Falha na verificação de integridade (SHA-256).';
+
+  @override
+  String get errorInsufficientStorage =>
+      'Espaço de armazenamento insuficiente no dispositivo.';
+}

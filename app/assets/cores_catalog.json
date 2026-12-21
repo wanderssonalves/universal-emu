@@ -10,6 +10,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/fceumm_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/fceumm_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/fceumm_libretro_android.so.zip"
       }
     },
@@ -22,6 +23,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/snes9x_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/snes9x_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/snes9x_libretro_android.so.zip"
       }
     },
@@ -34,6 +36,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/gambatte_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/gambatte_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/gambatte_libretro_android.so.zip"
       }
     },
@@ -46,6 +49,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mgba_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/mgba_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mgba_libretro_android.so.zip"
       }
     },
@@ -58,6 +62,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_vb_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/mednafen_vb_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_vb_libretro_android.so.zip"
       }
     },
@@ -70,6 +75,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mupen64plus_next_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/mupen64plus_next_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mupen64plus_next_libretro_android.so.zip"
       }
     },
@@ -82,6 +88,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/melonds_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/melonds_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/melonds_libretro_android.so.zip"
       }
     },
@@ -94,6 +101,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/citra_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/citra_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/citra_libretro_android.so.zip"
       }
     },
@@ -106,6 +114,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/dolphin_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/dolphin_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/dolphin_libretro_android.so.zip"
       }
     },
@@ -118,6 +127,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/genesis_plus_gx_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/genesis_plus_gx_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/genesis_plus_gx_libretro_android.so.zip"
       }
     },
@@ -130,6 +140,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/picodrive_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/picodrive_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/picodrive_libretro_android.so.zip"
       }
     },
@@ -142,6 +153,7 @@
       "requires_bios": true,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_saturn_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/mednafen_saturn_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_saturn_libretro_android.so.zip"
       }
     },
@@ -154,6 +166,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/flycast_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/flycast_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/flycast_libretro_android.so.zip"
       }
     },
@@ -166,6 +179,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/pcsx_rearmed_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/pcsx_rearmed_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/pcsx_rearmed_libretro_android.so.zip"
       }
     },
@@ -177,7 +191,8 @@
       "extensions": ["iso", "chd", "cso", "bin", "gz"],
       "requires_bios": true,
       "downloads": {
-        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/pcsx2_libretro.dll.zip"
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/pcsx2_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/pcsx2_libretro.so.zip"
       }
     },
     {
@@ -189,6 +204,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/ppsspp_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/ppsspp_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/ppsspp_libretro_android.so.zip"
       }
     },
@@ -201,6 +217,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/stella_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/stella_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/stella_libretro_android.so.zip"
       }
     },
@@ -213,6 +230,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/prosystem_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/prosystem_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/prosystem_libretro_android.so.zip"
       }
     },
@@ -225,6 +243,7 @@
       "requires_bios": false,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mednafen_ngp_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/mednafen_ngp_libretro.so.zip",
         "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mednafen_ngp_libretro_android.so.zip"
       }
     },
@@ -245,7 +264,8 @@
       "extensions": ["vpk", "zip", "pkg", "bin"],
       "requires_bios": true,
       "downloads": {
-        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/vita3k_libretro.dll.zip"
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/vita3k_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/vita3k_libretro.so.zip"
       }
     },
     {
@@ -256,7 +276,8 @@
       "extensions": ["wua", "wux", "wud", "rpx", "tmd"],
       "requires_bios": false,
       "downloads": {
-        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/cemu_libretro.dll.zip"
+        "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/cemu_libretro.dll.zip",
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/cemu_libretro.so.zip"
       }
     },
     {

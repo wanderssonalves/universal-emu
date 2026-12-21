@@ -70,13 +70,17 @@ $ExcludedCoreExtensions = @(
 
 function Get-PubspecVersion {
     param([string]$PubspecPath)
-    if (Test-Path $PubspecPath) {
-        $match = Select-String -Path $PubspecPath -Pattern '^\s*version:\s*([0-9]+\.[0-9]+\.[0-9]+)' | Select-Object -First 1
+    if (Test-Path -LiteralPath $PubspecPath) {
+        $match = Select-String -Path $PubspecPath -Pattern '^\s*version:\s*["'']?([0-9]+\.[0-9]+\.[0-9]+)(?:\+[0-9]+)?["'']?' | Select-Object -First 1
         if ($match) {
             return $match.Matches[0].Groups[1].Value
         }
+        Write-Warning "Could not parse 'version: X.Y.Z+N' from '$PubspecPath'; falling back to 1.0.0."
     }
-    return "0.1.0"
+    else {
+        Write-Warning "pubspec.yaml not found at '$PubspecPath'; falling back to 1.0.0."
+    }
+    return "1.0.0"
 }
 
 function Copy-FilteredTree {
@@ -279,7 +283,7 @@ if ($BuildInstaller) {
     }
     $issPath = Join-Path $PSScriptRoot "universal_emu.iss"
     Write-Host "Running Inno Setup compiler: $iscc" -ForegroundColor Yellow
-    & $iscc "/DMyAppVersion=$Version" "/DSourceDir=$StagingDir" $issPath
+    & $iscc "/DMyAppVersion=$Version" "/DSourceDir=$StagingDir" "/DMyOutputDir=$OutputDir" $issPath
     if ($LASTEXITCODE -ne 0) {
         throw "ISCC.exe failed with exit code $LASTEXITCODE"
     }

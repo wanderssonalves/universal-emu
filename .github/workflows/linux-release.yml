@@ -1,0 +1,94 @@
+name: Linux x64 / Steam Deck release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+
+      - name: Rust tests
+        working-directory: engine
+        run: cargo test --workspace --locked
+
+      - name: Rust clippy
+        working-directory: engine
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Build libbridge.so (Linux x64)
+        working-directory: engine
+        run: cargo build --release --locked -p bridge
+
+      - name: Check Flutter Linux runner presence
+        id: check-linux
+        run: |
+          if [ -d "app/linux" ]; then
+            echo "has_linux=true" >> "$GITHUB_OUTPUT"
+            echo "app/linux/ detected — Flutter Linux desktop build enabled."
+          else
+            echo "has_linux=false" >> "$GITHUB_OUTPUT"
+            echo "app/linux/ not found — skipping Flutter Linux build (Rust engine libbridge.so only)."
+          fi
+
+      - name: Install Flutter Linux build dependencies
+        if: steps.check-linux.outputs.has_linux == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libgtk-3-dev \
+            liblzma-dev
+
+      - name: Setup Flutter
+        if: steps.check-linux.outputs.has_linux == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.2'
+          channel: stable
+
+      - name: Build Flutter Linux app
+        if: steps.check-linux.outputs.has_linux == 'true'
+        working-directory: app
+        run: |
+          flutter config --enable-linux-desktop
+          flutter pub get
+          flutter build linux --release
+
+      - name: Package Linux x64 artifacts & SHA256SUMS
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp engine/target/release/libbridge.so dist/libbridge.so
+          if [ -d "app/build/linux/x64/release/bundle" ]; then
+            cp engine/target/release/libbridge.so app/build/linux/x64/release/bundle/lib/libbridge.so
+            tar -C app/build/linux/x64/release/bundle -czf dist/UniversalEmu-Linux-x64-Portable.tar.gz .
+            (cd dist && sha256sum libbridge.so UniversalEmu-Linux-x64-Portable.tar.gz > SHA256SUMS.txt)
+          else
+            (cd dist && sha256sum libbridge.so > SHA256SUMS.txt)
+          fi
+          cat dist/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: dist/*
+          if-no-files-found: error

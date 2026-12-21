@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'core/controllers/gamepad_navigation_controller.dart';
 import 'core/controllers/library_controller.dart';
+import 'core/l10n/locale_controller.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/app_layout.dart';
 import 'features/cores/cores_screen.dart';
@@ -11,21 +12,48 @@ import 'features/library/library_screen.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/profile/profile_screen.dart';
 import 'features/settings/settings_screen.dart';
+import 'l10n/app_localizations.dart';
 
 void main() {
   runApp(const UniversalEmuApp());
 }
 
-class UniversalEmuApp extends StatelessWidget {
-  const UniversalEmuApp({super.key});
+class UniversalEmuApp extends StatefulWidget {
+  final LocaleController? localeController;
+
+  const UniversalEmuApp({super.key, this.localeController});
+
+  @override
+  State<UniversalEmuApp> createState() => _UniversalEmuAppState();
+}
+
+class _UniversalEmuAppState extends State<UniversalEmuApp> {
+  late final LocaleController _localeController;
+
+  @override
+  void initState() {
+    super.initState();
+    _localeController = widget.localeController ?? LocaleController.instance;
+    if (!_localeController.isLoaded) {
+      _localeController.load();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Universal_Emu',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark(),
-      home: const HomeShell(),
+    return ListenableBuilder(
+      listenable: _localeController,
+      builder: (context, _) {
+        return MaterialApp(
+          title: 'Universal_Emu',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.dark(),
+          locale: _localeController.locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const HomeShell(),
+        );
+      },
     );
   }
 }
@@ -155,13 +183,39 @@ class _HomeShellState extends State<HomeShell> {
         onInstallCore: _library.installCoreQuiet,
       );
     }
+    final l10n = AppLocalizations.of(context);
     final (String l1r1, String? yLabel, bool showTopbar, bool showViewToggle) =
         switch (_section) {
-      AppSection.home => ('Alternar aba', 'Detalhes', true, false),
-      AppSection.library => ('Alternar categoria', 'Opções', true, true),
-      AppSection.engines => ('Navegar sistemas', null, true, false),
-      AppSection.profile => ('Alternar seção', null, false, false),
-      AppSection.settings => ('Alternar aba', 'Restaurar Padrão', false, false),
+      AppSection.home => (
+          l10n?.footerSwitchTab ?? 'Alternar aba',
+          l10n?.footerDetails ?? 'Detalhes',
+          true,
+          false,
+        ),
+      AppSection.library => (
+          l10n?.footerSwitchCategory ?? 'Alternar categoria',
+          l10n?.footerOptions ?? 'Opções',
+          true,
+          true,
+        ),
+      AppSection.engines => (
+          l10n?.footerBrowseSystems ?? 'Navegar sistemas',
+          null,
+          true,
+          false,
+        ),
+      AppSection.profile => (
+          l10n?.footerSwitchSection ?? 'Alternar seção',
+          null,
+          false,
+          false,
+        ),
+      AppSection.settings => (
+          l10n?.footerSwitchTab ?? 'Alternar aba',
+          l10n?.footerRestoreDefaults ?? 'Restaurar Padrão',
+          false,
+          false,
+        ),
     };
 
     return Focus(

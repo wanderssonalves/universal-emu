@@ -13,6 +13,8 @@ const int _kRaUserInfoBufCap = 32 * 1024;
 const int _kSwitchFwVersionBufCap = 256;
 const int _kSwitchFwInstallBufCap = 512;
 const int _kSecretBufCap = 16 * 1024;
+const int _kCoreOptionsBufCap = 256 * 1024;
+const int _kRecentLogsBufCap = 256 * 1024;
 
 typedef _EmuSetSwitchModeNative = Void Function(Int32, Uint32);
 typedef _EmuSetSwitchModeDart = void Function(int, int);
@@ -249,6 +251,26 @@ typedef _EmuSwitchFwInstallDart = int Function(
   Pointer<Utf8> srcPath,
   Pointer<Uint8> outBuf,
   int outCap,
+);
+
+typedef _EmuCheatSetNative = Int32 Function(
+  Uint32 index,
+  Int32 enabled,
+  Pointer<Utf8> code,
+);
+typedef _EmuCheatSetDart = int Function(
+  int index,
+  int enabled,
+  Pointer<Utf8> code,
+);
+
+typedef _EmuLogMessageNative = Int32 Function(
+  Int32 level,
+  Pointer<Utf8> message,
+);
+typedef _EmuLogMessageDart = int Function(
+  int level,
+  Pointer<Utf8> message,
 );
 
 class FrameData {

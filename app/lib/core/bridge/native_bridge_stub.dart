@@ -51,6 +51,7 @@ class NativeBridge {
   String get coresDir => 'cores';
   String get biosDir => 'bios';
   String get savesDir => 'saves';
+  String get cheatsDir => 'saves/cheats';
   String get coversDir => 'cache/covers';
   String coreBinaryPath(String coreId) => 'cores/${coreId}_libretro.dll';
 
@@ -101,6 +102,12 @@ class NativeBridge {
   void setFastForward(double multiplier) {}
   bool rewindStep() => false;
   bool setRewindEnabled(bool enabled) => false;
+  String? getCoreOptionsJson() => null;
+  bool setCoreOption(String key, String value) => false;
+  int cheatReset() => -1;
+  int cheatSet(int index, bool enabled, String code) => -1;
+  String getRecentLogs() => '';
+  void logNativeMessage(int level, String message) {}
   void swapDisc(int discIndex) {}
   Future<void> initPlatformStorage() async {}
   void setSwitchMode({required bool docked, required int controllerProfile}) {}
@@ -157,6 +164,8 @@ class NativeBridge {
   Future<void> saveSettingsJson(String json) async {}
   Future<String?> loadProfileJson() async => null;
   Future<void> saveProfileJson(String json) async {}
+  Future<String?> loadPerGameSettingsJson() async => null;
+  Future<void> savePerGameSettingsJson(String json) async {}
   Future<String?> protectSecret(String plain) async => null;
   Future<String?> unprotectSecret(String cipherB64) async => null;
   void setNextSystem(String system) {}

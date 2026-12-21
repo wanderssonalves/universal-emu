@@ -6,9 +6,13 @@ import 'package:flutter/services.dart';
 
 import '../../core/bridge/native_bridge.dart';
 import '../../core/profile/player_profile.dart';
+import '../../core/settings/per_game_settings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
 import '../../core/theme/tokens.dart';
+import '../../core/widgets/status_badge.dart';
+import '../player/cheats_manager.dart';
+import '../player/widgets/per_game_settings_sheet.dart';
 import 'library_screen.dart';
 
 class GameDetailScreen extends StatefulWidget {
@@ -92,6 +96,18 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
       _raSummary = res.summary;
       _raError = res.error;
     });
+  }
+
+  String get _gameId =>
+      CheatsManager.safeGameSlug(widget.game.romPath ?? widget.game.title);
+
+  Future<void> _openPerGameSettings() async {
+    await PerGameSettingsSheet.show(
+      context,
+      gameId: _gameId,
+      gameTitle: widget.game.title,
+    );
+    if (mounted) setState(() {});
   }
 
   String _formatRomSize() {
@@ -373,6 +389,15 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                       widget.onToggleFavorite?.call();
                     },
                   ),
+                  _SquareAction(
+                    tooltip: 'Configurações deste Jogo',
+                    icon: Icons.tune_rounded,
+                    iconColor:
+                        PerGameSettingsStore.instance.hasOverride(_gameId)
+                            ? AppColors.accent
+                            : AppColors.text,
+                    onPressed: _openPerGameSettings,
+                  ),
                   if (widget.onPickCustomCover != null)
                     _SquareAction(
                       tooltip: 'Alterar capa',
@@ -570,6 +595,49 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                     ),
                   ],
                 ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: Spacing.md),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(Spacing.lg),
+          decoration: AppTheme.cardDecoration(radius: Radii.md),
+          child: Wrap(
+            spacing: Spacing.md,
+            runSpacing: Spacing.sm,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Wrap(
+                spacing: Spacing.sm,
+                runSpacing: Spacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Icon(
+                    Icons.settings_applications_outlined,
+                    size: 18,
+                    color: AppColors.accent,
+                  ),
+                  Text(
+                    'Configurações deste Jogo',
+                    style: AppTypography.title.copyWith(fontSize: 14),
+                  ),
+                  StatusBadge(
+                    label: PerGameSettingsStore.instance.hasOverride(_gameId)
+                        ? 'Personalizado'
+                        : 'Usando Global',
+                    variant: PerGameSettingsStore.instance.hasOverride(_gameId)
+                        ? BadgeVariant.info
+                        : BadgeVariant.neutral,
+                  ),
+                ],
+              ),
+              OutlinedButton.icon(
+                onPressed: _openPerGameSettings,
+                icon: const Icon(Icons.tune_rounded, size: 16),
+                label: const Text('Configurar'),
               ),
             ],
           ),

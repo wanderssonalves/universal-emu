@@ -25,6 +25,15 @@ extension _SettingsSystemTab on _SettingsScreenState {
     }
   }
 
+  Future<void> _openLogViewerDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => LogViewerDialog(
+        onExportDiagnostic: _openDiagnosticExportDialog,
+      ),
+    );
+  }
+
   Future<void> _openDiagnosticExportDialog() async {
     final report = DiagnosticExporter.buildSanitizedReport(
       bridgeAvailable: NativeBridge.instance.isAvailable,
@@ -420,6 +429,11 @@ extension _SettingsSystemTab on _SettingsScreenState {
                             ? 'Gerando .zip...'
                             : 'Backup de Saves (.zip)',
                       ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _openLogViewerDialog,
+                      icon: const Icon(Icons.terminal_rounded, size: 16),
+                      label: const Text('Ver Logs do Sistema'),
                     ),
                     OutlinedButton.icon(
                       onPressed: _openDiagnosticExportDialog,

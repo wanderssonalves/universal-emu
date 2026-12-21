@@ -43,7 +43,103 @@ pub const RETRO_ENVIRONMENT_GET_LANGUAGE: c_uint = 39;
 pub const RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS: c_uint = 44;
 pub const RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE: c_uint = 47 | 0x10000;
 pub const RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: c_uint = 52;
+pub const RETRO_ENVIRONMENT_SET_CORE_OPTIONS: c_uint = 53;
 pub const RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: c_uint = 56;
+pub const RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2: c_uint = 67;
+
+// Core Options v1 / v2 structures
+pub const RETRO_NUM_CORE_OPTION_VALUES_MAX: usize = 128;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct retro_core_option_value {
+    pub value: *const c_char,
+    pub label: *const c_char,
+}
+
+impl Default for retro_core_option_value {
+    fn default() -> Self {
+        Self {
+            value: std::ptr::null(),
+            label: std::ptr::null(),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct retro_core_option_definition {
+    pub key: *const c_char,
+    pub desc: *const c_char,
+    pub info: *const c_char,
+    pub values: [retro_core_option_value; RETRO_NUM_CORE_OPTION_VALUES_MAX],
+    pub default_value: *const c_char,
+}
+
+impl Default for retro_core_option_definition {
+    fn default() -> Self {
+        Self {
+            key: std::ptr::null(),
+            desc: std::ptr::null(),
+            info: std::ptr::null(),
+            values: [retro_core_option_value::default(); RETRO_NUM_CORE_OPTION_VALUES_MAX],
+            default_value: std::ptr::null(),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct retro_core_option_v2_category {
+    pub key: *const c_char,
+    pub desc: *const c_char,
+    pub info: *const c_char,
+}
+
+impl Default for retro_core_option_v2_category {
+    fn default() -> Self {
+        Self {
+            key: std::ptr::null(),
+            desc: std::ptr::null(),
+            info: std::ptr::null(),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct retro_core_option_v2_definition {
+    pub key: *const c_char,
+    pub desc: *const c_char,
+    pub desc_categorized: *const c_char,
+    pub info: *const c_char,
+    pub info_categorized: *const c_char,
+    pub category_key: *const c_char,
+    pub values: [retro_core_option_value; RETRO_NUM_CORE_OPTION_VALUES_MAX],
+    pub default_value: *const c_char,
+}
+
+impl Default for retro_core_option_v2_definition {
+    fn default() -> Self {
+        Self {
+            key: std::ptr::null(),
+            desc: std::ptr::null(),
+            desc_categorized: std::ptr::null(),
+            info: std::ptr::null(),
+            info_categorized: std::ptr::null(),
+            category_key: std::ptr::null(),
+            values: [retro_core_option_value::default(); RETRO_NUM_CORE_OPTION_VALUES_MAX],
+            default_value: std::ptr::null(),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct retro_core_options_v2 {
+    pub categories: *const retro_core_option_v2_category,
+    pub definitions: *const retro_core_option_v2_definition,
+}
 
 // HW Render context types
 pub const RETRO_HW_CONTEXT_OPENGL: c_uint = 1;
@@ -238,6 +334,7 @@ pub type RetroGetMemoryDataFn = unsafe extern "C" fn(id: c_uint) -> *mut c_void;
 pub type RetroGetMemorySizeFn = unsafe extern "C" fn(id: c_uint) -> usize;
 pub type RetroSetControllerPortDeviceFn = unsafe extern "C" fn(port: c_uint, device: c_uint);
 pub type RetroCheatResetFn = unsafe extern "C" fn();
+pub type RetroCheatSetFn = unsafe extern "C" fn(index: c_uint, enabled: bool, code: *const c_char);
 pub type RetroGetRegionFn = unsafe extern "C" fn() -> c_uint;
 pub type RetroErrorCode = c_int;
 

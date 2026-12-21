@@ -1,6 +1,7 @@
 //! Fachada pública do motor Rust para integração com Flutter (via dart:ffi / flutter_rust_bridge).
 
 pub mod ffi;
+pub mod logger;
 pub mod secret;
 
 use std::path::{Path, PathBuf};
@@ -365,6 +366,7 @@ pub fn start_emulation(
     let core_path = PathBuf::from(core_path);
     let rom_path = PathBuf::from(rom_path);
     let system_dir = PathBuf::from(system_dir);
+    logger::ensure_log_dir_from_system_dir(&system_dir);
     let is_dolphin = core_path
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -544,6 +546,66 @@ pub fn latest_frame() -> Option<FrameBuffer> {
     let fb = session.framebuffer();
     let read = fb.read().ok()?;
     Some(read.clone())
+}
+
+// --- Core Options Dinâmicas ---
+
+pub fn get_core_options_json() -> String {
+    libretro_host::callbacks::get_core_options_json()
+}
+
+pub fn set_core_option(key: String, value: String) -> bool {
+    libretro_host::callbacks::set_core_option(&key, &value)
+}
+
+// --- Cheats Libretro com Hardcore Lock (RetroAchievements) ---
+
+pub const CHEAT_ERR_HARDCORE_LOCKED: i32 = -4;
+
+#[cfg(test)]
+pub(crate) static CHEAT_HARDCORE_TEST_OVERRIDE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn is_cheat_hardcore_locked() -> bool {
+    #[cfg(test)]
+    if CHEAT_HARDCORE_TEST_OVERRIDE.load(std::sync::atomic::Ordering::SeqCst) {
+        return true;
+    }
+    retroachievements::get_user_info().is_some_and(|u| u.hardcore)
+}
+
+/// Reseta todos os cheats ativos na sessão de emulação atual.
+/// Retorna `0` em sucesso ou `-2` se não houver sessão ativa.
+pub fn cheat_reset() -> i32 {
+    if let Some(session) = active_session() {
+        session.send(EmuCommand::CheatReset);
+        0
+    } else {
+        -2
+    }
+}
+
+/// Aplica ou desativa um cheat na sessão atual.
+/// Retorna `-4` (`HARDCORE_LOCKED`) se RetroAchievements Hardcore estiver ativo e `enabled == true`,
+/// `0` em sucesso ou `-2` se não houver sessão ativa.
+pub fn cheat_set(index: u32, enabled: bool, code: String) -> i32 {
+    if enabled && is_cheat_hardcore_locked() {
+        logger::log_message(
+            logger::LOG_LEVEL_WARN,
+            "Cheat bloqueado: modo RetroAchievements Hardcore ativo.",
+        );
+        return CHEAT_ERR_HARDCORE_LOCKED;
+    }
+    if let Some(session) = active_session() {
+        session.send(EmuCommand::CheatSet {
+            index,
+            enabled,
+            code,
+        });
+        0
+    } else {
+        -2
+    }
 }
 
 // --- RetroAchievements ---

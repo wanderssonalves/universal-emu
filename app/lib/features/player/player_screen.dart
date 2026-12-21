@@ -9,12 +9,17 @@ import 'package:flutter/services.dart';
 
 import '../../core/bridge/native_bridge.dart';
 import '../../core/profile/player_profile.dart';
+import '../../core/settings/per_game_settings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
 import '../../core/theme/tokens.dart';
+import 'cheats_manager.dart';
 import 'mobile_touch_controls.dart';
 import 'player_session_controller.dart';
 import 'shader_pipeline.dart';
+import 'widgets/cheats_sheet.dart';
+import 'widgets/core_options_sheet.dart';
+import 'widgets/per_game_settings_sheet.dart';
 import 'widgets/player_hud_overlay.dart';
 import 'widgets/player_quick_menu.dart';
 
@@ -143,8 +148,42 @@ class _PlayerScreenState extends State<PlayerScreen>
     _session.showToast(rewound ? 'Rewind' : 'Rewind indisponível');
   }
 
+  String get _gameId =>
+      CheatsManager.safeGameSlug(widget.romPath ?? widget.gameTitle);
+
+  void _applyPerGameOverride(PerGameOverride? override) {
+    if (override == null) return;
+    switch (override.aspectMode) {
+      case 'original':
+        _session.setAspect(AspectMode.original);
+      case 'widescreen':
+        _session.setAspect(AspectMode.widescreen);
+      case 'pixelPerfect':
+        _session.setAspect(AspectMode.pixelPerfect);
+    }
+    switch (override.shaderPreset) {
+      case 'crisp':
+        _session.setFilter(FilterMode.crisp);
+      case 'crtScanlines':
+        _session.setFilter(FilterMode.crtScanlines);
+      case 'lcdGrid':
+        _session.setFilter(FilterMode.lcdGrid);
+    }
+    if (override.rewindEnabled != null) {
+      NativeBridge.instance.setRewindEnabled(override.rewindEnabled!);
+    }
+  }
+
   Future<void> _bootSession() async {
     await _session.initialize();
+    if (!PerGameSettingsStore.instance.isLoaded) {
+      await PerGameSettingsStore.instance.load();
+    }
+    if (mounted) {
+      _applyPerGameOverride(
+        PerGameSettingsStore.instance.getOverride(_gameId),
+      );
+    }
     if (!mounted || !_session.emulationStarted) return;
     _frameTicker?.dispose();
     _frameTicker = createTicker(_onFrameTick)..start();
@@ -191,6 +230,30 @@ class _PlayerScreenState extends State<PlayerScreen>
         summary: _session.raGameSummary(),
         raConnected: PlayerProfileStore.instance.raConnected,
       ),
+    );
+  }
+
+  void _openCoreOptionsModal() {
+    CoreOptionsSheet.show(
+      context,
+      coreName: widget.coreId,
+    );
+  }
+
+  void _openCheatsModal() {
+    CheatsSheet.show(
+      context,
+      gameSlug: _gameId,
+      gameTitle: widget.gameTitle,
+    );
+  }
+
+  void _openPerGameSettingsModal() {
+    PerGameSettingsSheet.show(
+      context,
+      gameId: _gameId,
+      gameTitle: widget.gameTitle,
+      onChanged: _applyPerGameOverride,
     );
   }
 
@@ -542,6 +605,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                     onReset: _session.resetConsole,
                     onShakeOrTouch: _session.triggerShakeOrTouch,
                     onOpenAchievements: _openAchievementsModal,
+                    onOpenCoreOptions: _openCoreOptionsModal,
+                    onOpenCheats: _openCheatsModal,
+                    onOpenPerGameSettings: _openPerGameSettingsModal,
                     onEditTouchLayout: () {
                       if (_touchHapticsEnabled) {
                         HapticFeedback.selectionClick();

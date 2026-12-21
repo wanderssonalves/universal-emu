@@ -1,6 +1,7 @@
 //! Sessão de emulação em thread dedicada (60 FPS) com comandos lock-free e Save States.
 
-use std::ffi::CString;
+use std::collections::HashMap;
+use std::ffi::{c_uint, CString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -152,6 +153,12 @@ pub enum EmuCommand {
         reply: Option<Sender<bool>>,
     },
     SetRewindEnabled(bool),
+    CheatReset,
+    CheatSet {
+        index: u32,
+        enabled: bool,
+        code: String,
+    },
     Stop,
 }
 
@@ -498,6 +505,14 @@ fn run_core_thread(
             .get::<RetroSetControllerPortDeviceFn>(b"retro_set_controller_port_device\0")
             .ok()
             .map(|s| *s);
+        let retro_cheat_reset: Option<RetroCheatResetFn> = lib
+            .get::<RetroCheatResetFn>(b"retro_cheat_reset\0")
+            .ok()
+            .map(|s| *s);
+        let retro_cheat_set: Option<RetroCheatSetFn> = lib
+            .get::<RetroCheatSetFn>(b"retro_cheat_set\0")
+            .ok()
+            .map(|s| *s);
 
         let api_ver = retro_api_version();
         if api_ver != RETRO_API_VERSION {
@@ -521,6 +536,12 @@ fn run_core_thread(
             .and_then(|_| core_manager::bios::diagnose_core_firmware("pcsx2", &config.system_dir)
                 .found_files.into_iter().next())
             .and_then(|name| CString::new(name).ok());
+        let core_id = config
+            .core_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(crate::callbacks::sanitize_core_id)
+            .unwrap_or_default();
         install_context(CallbackContext {
             ps2_bios,
             pixel_format: PixelFormat::ZeroRgb1555,
@@ -542,6 +563,8 @@ fn run_core_thread(
             touch_frames_remaining: 0,
             touch_x: 0,
             touch_y: 0,
+            core_id,
+            var_value_cache: HashMap::new(),
         });
 
         // 1. Registrar os 5 callbacks obrigatórios antes de retro_init()
@@ -757,6 +780,26 @@ fn run_core_thread(
                     }
                     EmuCommand::SetRewindEnabled(enabled) => {
                         rewind_buf.set_enabled(enabled);
+                    }
+                    EmuCommand::CheatReset => {
+                        if let Some(cheat_reset) = retro_cheat_reset {
+                            cheat_reset();
+                        }
+                    }
+                    EmuCommand::CheatSet {
+                        index,
+                        enabled,
+                        code,
+                    } => {
+                        if enabled && is_ra_hardcore_active() {
+                            log::warn!(
+                                "[libretro_host] Cheat bloqueado na thread do core: RetroAchievements Hardcore ativo"
+                            );
+                        } else if let Some(cheat_set) = retro_cheat_set {
+                            if let Ok(code_c) = CString::new(code) {
+                                cheat_set(index as c_uint, enabled, code_c.as_ptr());
+                            }
+                        }
                     }
                     EmuCommand::Stop => running = false,
                 }

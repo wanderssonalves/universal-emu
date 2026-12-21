@@ -51,6 +51,12 @@ class NativeBridge {
   _EmuGetPlayerAssignmentsDart? _getPlayerAssignments;
   _EmuSetPlayerAssignmentDart? _setPlayerAssignment;
   _EmuSetCoreResolutionDart? _setCoreResolution;
+  _EmuRaReadDart? _getCoreOptionsJson;
+  _EmuTwoStrIntDart? _setCoreOption;
+  _EmuIntVoidDart? _cheatReset;
+  _EmuCheatSetDart? _cheatSet;
+  _EmuRaReadDart? _getRecentLogs;
+  _EmuLogMessageDart? _logMessage;
   _EmuPathVoidDart? _saveState;
   _EmuPathVoidDart? _loadState;
   _EmuIntVoidDart? _canSaveState;
@@ -232,6 +238,69 @@ class NativeBridge {
           _EmuSetCoreResolutionDart>('emu_set_core_resolution');
     } catch (_) {
       _setCoreResolution = null;
+    }
+
+    try {
+      if (lib.providesSymbol('emu_get_core_options_json')) {
+        _getCoreOptionsJson =
+            lib.lookupFunction<_EmuRaReadNative, _EmuRaReadDart>(
+          'emu_get_core_options_json',
+        );
+      }
+    } catch (_) {
+      _getCoreOptionsJson = null;
+    }
+
+    try {
+      if (lib.providesSymbol('emu_set_core_option')) {
+        _setCoreOption =
+            lib.lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>(
+          'emu_set_core_option',
+        );
+      }
+    } catch (_) {
+      _setCoreOption = null;
+    }
+
+    try {
+      if (lib.providesSymbol('emu_cheat_reset')) {
+        _cheatReset = lib.lookupFunction<_EmuIntVoidNative, _EmuIntVoidDart>(
+          'emu_cheat_reset',
+        );
+      }
+    } catch (_) {
+      _cheatReset = null;
+    }
+
+    try {
+      if (lib.providesSymbol('emu_cheat_set')) {
+        _cheatSet = lib.lookupFunction<_EmuCheatSetNative, _EmuCheatSetDart>(
+          'emu_cheat_set',
+        );
+      }
+    } catch (_) {
+      _cheatSet = null;
+    }
+
+    try {
+      if (lib.providesSymbol('emu_get_recent_logs')) {
+        _getRecentLogs = lib.lookupFunction<_EmuRaReadNative, _EmuRaReadDart>(
+          'emu_get_recent_logs',
+        );
+      }
+    } catch (_) {
+      _getRecentLogs = null;
+    }
+
+    try {
+      if (lib.providesSymbol('emu_log_message')) {
+        _logMessage =
+            lib.lookupFunction<_EmuLogMessageNative, _EmuLogMessageDart>(
+          'emu_log_message',
+        );
+      }
+    } catch (_) {
+      _logMessage = null;
     }
 
     try {
@@ -572,6 +641,105 @@ class NativeBridge {
     final fn = _setRewindEnabled;
     if (fn == null) return false;
     return fn(enabled ? 1 : 0) == 0;
+  }
+
+  /// Lê as opções dinâmicas do core Libretro ativo em formato JSON.
+  /// Retorna `null` quando a bridge/símbolo não estiver disponível ou sem opções.
+  String? getCoreOptionsJson() {
+    _ensureLoaded();
+    final fn = _getCoreOptionsJson;
+    if (fn == null) return null;
+    final outBuf = calloc<Uint8>(_kCoreOptionsBufCap);
+    try {
+      final len = fn(outBuf, _kCoreOptionsBufCap);
+      if (len <= 0) return null;
+      final raw =
+          utf8.decode(outBuf.asTypedList(len), allowMalformed: true).trim();
+      return raw.isEmpty ? null : raw;
+    } catch (_) {
+      return null;
+    } finally {
+      calloc.free(outBuf);
+    }
+  }
+
+  /// Atualiza uma opção dinâmica do core Libretro ativo (`key`, `value`).
+  bool setCoreOption(String key, String value) {
+    _ensureLoaded();
+    final fn = _setCoreOption;
+    if (fn == null) return false;
+    final keyPtr = key.toNativeUtf8();
+    final valPtr = value.toNativeUtf8();
+    try {
+      return fn(keyPtr, valPtr) == 0;
+    } catch (_) {
+      return false;
+    } finally {
+      calloc.free(keyPtr);
+      calloc.free(valPtr);
+    }
+  }
+
+  /// Limpa todos os cheats registrados no core Libretro ativo.
+  /// Retorna `0` em sucesso, `-4` se bloqueado pelo RetroAchievements Hardcore, ou `< 0` em erro/indisponibilidade.
+  int cheatReset() {
+    _ensureLoaded();
+    final fn = _cheatReset;
+    if (fn == null) return -1;
+    try {
+      return fn();
+    } catch (_) {
+      return -1;
+    }
+  }
+
+  /// Registra/alterna um cheat no core Libretro ativo.
+  /// Retorna `0` em sucesso, `-4` se bloqueado pelo RetroAchievements Hardcore, ou `< 0` em erro/indisponibilidade.
+  int cheatSet(int index, bool enabled, String code) {
+    _ensureLoaded();
+    final fn = _cheatSet;
+    if (fn == null) return -1;
+    final codePtr = code.toNativeUtf8();
+    try {
+      return fn(index, enabled ? 1 : 0, codePtr);
+    } catch (_) {
+      return -1;
+    } finally {
+      calloc.free(codePtr);
+    }
+  }
+
+  /// Lê os logs recentes do ring buffer nativo da engine.
+  /// Retorna string vazia quando indisponível.
+  String getRecentLogs() {
+    _ensureLoaded();
+    final fn = _getRecentLogs;
+    if (fn == null) return '';
+    final outBuf = calloc<Uint8>(_kRecentLogsBufCap);
+    try {
+      final len = fn(outBuf, _kRecentLogsBufCap);
+      if (len <= 0) return '';
+      return utf8.decode(outBuf.asTypedList(len), allowMalformed: true);
+    } catch (_) {
+      return '';
+    } finally {
+      calloc.free(outBuf);
+    }
+  }
+
+  /// Registra uma mensagem de log no ring buffer nativo (`level`: 0=DEBUG, 1=INFO, 2=WARN, 3=ERROR).
+  void logNativeMessage(int level, String message) {
+    _ensureLoaded();
+    final fn = _logMessage;
+    if (fn == null) return;
+    final msgPtr = message.toNativeUtf8();
+    try {
+      fn(level, msgPtr);
+    } catch (_) {
+      // Ignora falhas de log para não afetar o fluxo principal.
+    } finally {
+      calloc.free(msgPtr);
+    }
   }
 
   void swapDisc(int discIndex) {

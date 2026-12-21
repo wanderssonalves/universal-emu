@@ -1354,6 +1354,106 @@ pub unsafe extern "C" fn emu_unprotect_secret(
     })
 }
 
+/// Retorna as opções dinâmicas do core ativo em formato JSON (`CoreOptionEntry[]`), gravando UTF-8 em `out_buf`.
+/// Retorna a quantidade de bytes gravados (`>= 0`) em sucesso, `-1` para argumentos inválidos,
+/// `-3` em pânico ou `-10` se `out_cap` for insuficiente.
+///
+/// # Safety
+/// `out_buf`, se não nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn emu_get_core_options_json(out_buf: *mut u8, out_cap: usize) -> i32 {
+    ffi_catch(-3, || {
+        if out_buf.is_null() || out_cap == 0 {
+            return -1;
+        }
+        let json = crate::get_core_options_json();
+        write_bytes_to_buf(out_buf, out_cap, json.as_bytes())
+    })
+}
+
+/// Define uma opção dinâmica do core em tempo real e persiste o override em disco.
+/// Retorna `0` em sucesso, `-1` se `key` ou `value` for nulo/UTF-8 inválido, `-2` se a chave for vazia, ou `-3` em pânico.
+///
+/// # Safety
+/// `key` e `value` devem ser nulos ou strings C terminadas em NUL válidas.
+#[no_mangle]
+pub unsafe extern "C" fn emu_set_core_option(
+    key: *const c_char,
+    value: *const c_char,
+) -> i32 {
+    ffi_catch(-3, || {
+        let (Some(k), Some(v)) = (cstr_to_string(key), cstr_to_string(value)) else {
+            return -1;
+        };
+        if crate::set_core_option(k, v) {
+            0
+        } else {
+            -2
+        }
+    })
+}
+
+/// Reseta todos os cheats ativos na sessão de emulação.
+/// Retorna `0` em sucesso, `-2` se não houver sessão ativa, ou `-3` em pânico.
+#[no_mangle]
+pub extern "C" fn emu_cheat_reset() -> i32 {
+    ffi_catch(-3, crate::cheat_reset)
+}
+
+/// Aplica (`enabled != 0`) ou desativa (`enabled == 0`) um cheat no índice especificado.
+/// Retorna `0` em sucesso, `-1` para ponteiro nulo/UTF-8 inválido, `-2` se não houver sessão ativa,
+/// `-3` em pânico, ou `-4` (`HARDCORE_LOCKED`) se RetroAchievements Hardcore estiver ativo e `enabled != 0`.
+///
+/// # Safety
+/// `code` deve ser nulo ou uma string C terminada em NUL válida.
+#[no_mangle]
+pub unsafe extern "C" fn emu_cheat_set(
+    index: u32,
+    enabled: i32,
+    code: *const c_char,
+) -> i32 {
+    ffi_catch(-3, || {
+        let Some(code_str) = cstr_to_string(code) else {
+            return -1;
+        };
+        crate::cheat_set(index, enabled != 0, code_str)
+    })
+}
+
+/// Copia as últimas linhas do ring buffer de logs (até 500 linhas, separadas por `\n`) em UTF-8 para `out_buf`.
+/// Retorna a quantidade de bytes gravados (`>= 0`) em sucesso, `-1` para argumentos inválidos,
+/// `-3` em pânico ou `-10` se `out_cap` for insuficiente.
+///
+/// # Safety
+/// `out_buf`, se não nulo e `out_cap > 0`, deve apontar para um buffer gravável de ao menos `out_cap` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn emu_get_recent_logs(out_buf: *mut u8, out_cap: usize) -> i32 {
+    ffi_catch(-3, || {
+        if out_buf.is_null() || out_cap == 0 {
+            return -1;
+        }
+        let logs = crate::logger::get_recent_logs();
+        write_bytes_to_buf(out_buf, out_cap, logs.as_bytes())
+    })
+}
+
+/// Registra uma mensagem no logger em memória (ring buffer de 500 linhas) e arquivo rotativo.
+/// Níveis: `0=DEBUG`, `1=INFO`, `2=WARN`, `3=ERROR`.
+/// Retorna `0` em sucesso, `-1` se `msg` for nulo/UTF-8 inválido, ou `-3` em pânico.
+///
+/// # Safety
+/// `msg` deve ser nulo ou uma string C terminada em NUL válida.
+#[no_mangle]
+pub unsafe extern "C" fn emu_log_message(level: i32, msg: *const c_char) -> i32 {
+    ffi_catch(-3, || {
+        let Some(text) = cstr_to_string(msg) else {
+            return -1;
+        };
+        crate::logger::log_message(level, &text);
+        0
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1454,6 +1554,45 @@ mod tests {
                 -1
             );
             assert_eq!(emu_poll_rumble(4, &mut strong, &mut weak), -1);
+            assert_eq!(emu_get_core_options_json(std::ptr::null_mut(), 16), -1);
+            assert_eq!(emu_get_core_options_json(buf.as_mut_ptr(), 0), -1);
+            assert_eq!(emu_set_core_option(std::ptr::null(), std::ptr::null()), -1);
+            assert_eq!(emu_cheat_set(0, 1, std::ptr::null()), -1);
+            assert_eq!(emu_get_recent_logs(std::ptr::null_mut(), 16), -1);
+            assert_eq!(emu_get_recent_logs(buf.as_mut_ptr(), 0), -1);
+            assert_eq!(emu_log_message(1, std::ptr::null()), -1);
+        }
+    }
+
+    #[test]
+    fn ffi_cheat_hardcore_lock_returns_minus_4() {
+        use std::sync::atomic::Ordering;
+
+        let code = CString::new("7E0010:99").unwrap();
+        crate::CHEAT_HARDCORE_TEST_OVERRIDE.store(true, Ordering::SeqCst);
+        unsafe {
+            assert_eq!(
+                emu_cheat_set(0, 1, code.as_ptr()),
+                crate::CHEAT_ERR_HARDCORE_LOCKED
+            );
+            assert_eq!(emu_cheat_set(0, 1, code.as_ptr()), -4);
+            // Desativar cheat (enabled == 0) não é bloqueado por Hardcore Lock (sem sessão retorna -2).
+            assert_ne!(emu_cheat_set(0, 0, code.as_ptr()), -4);
+        }
+        crate::CHEAT_HARDCORE_TEST_OVERRIDE.store(false, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn ffi_log_message_and_get_recent_logs_roundtrip() {
+        unsafe {
+            let msg = CString::new("fase_c_ffi_log_probe").unwrap();
+            assert_eq!(emu_log_message(1, msg.as_ptr()), 0);
+
+            let mut buf = vec![0u8; 65536];
+            let written = emu_get_recent_logs(buf.as_mut_ptr(), buf.len());
+            assert!(written > 0);
+            let text = std::str::from_utf8(&buf[..written as usize]).unwrap();
+            assert!(text.contains("fase_c_ffi_log_probe"));
         }
     }
 

@@ -3,12 +3,370 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_uint, c_void, CStr, CString};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
 static HW_ACCEL_N64_PSP: AtomicBool = AtomicBool::new(false);
 static VARS_DIRTY_GLOBAL: AtomicBool = AtomicBool::new(false);
 static CORE_RESOLUTIONS: OnceLock<RwLock<HashMap<String, u32>>> = OnceLock::new();
+static CORE_OPTIONS_STORE: OnceLock<RwLock<CoreOptionsStore>> = OnceLock::new();
+
+const MAX_CORE_OPTIONS_COUNT: usize = 2048;
+
+/// Definição normalizada de uma opção de core libretro (v0, v1 ou v2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreOptionEntry {
+    pub key: String,
+    pub desc: String,
+    pub info: String,
+    pub category: String,
+    pub values: Vec<String>,
+    pub default_value: String,
+    pub current_value: String,
+}
+
+#[derive(Debug, Default)]
+struct CoreOptionsStore {
+    core_id: String,
+    system_dir: Option<PathBuf>,
+    entries: Vec<CoreOptionEntry>,
+    overrides: HashMap<String, String>,
+}
+
+fn core_options_store() -> &'static RwLock<CoreOptionsStore> {
+    CORE_OPTIONS_STORE.get_or_init(|| RwLock::new(CoreOptionsStore::default()))
+}
+
+pub fn sanitize_core_id(raw: &str) -> String {
+    let lower = raw.trim().to_ascii_lowercase();
+    let stripped = lower
+        .strip_suffix("_libretro_android")
+        .or_else(|| lower.strip_suffix("_libretro"))
+        .unwrap_or(&lower);
+    stripped
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect()
+}
+
+fn core_options_file_path(system_dir: &Path, core_id: &str) -> Option<PathBuf> {
+    let clean_id = sanitize_core_id(core_id);
+    if clean_id.is_empty() {
+        return None;
+    }
+    let base = match system_dir.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => system_dir.join(".."),
+    };
+    Some(base.join("core_options").join(format!("{clean_id}.json")))
+}
+
+fn load_persisted_core_options(system_dir: &Path, core_id: &str) -> HashMap<String, String> {
+    let Some(path) = core_options_file_path(system_dir, core_id) else {
+        return HashMap::new();
+    };
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return HashMap::new();
+    };
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return HashMap::new();
+    };
+    let mut out = HashMap::with_capacity(map.len());
+    for (k, v) in map {
+        if let Some(s) = v.as_str() {
+            out.insert(k, s.to_string());
+        }
+    }
+    out
+}
+
+fn persist_core_options(system_dir: &Path, core_id: &str, overrides: &HashMap<String, String>) {
+    let Some(path) = core_options_file_path(system_dir, core_id) else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut map = serde_json::Map::with_capacity(overrides.len());
+    for (k, v) in overrides {
+        map.insert(k.clone(), serde_json::Value::String(v.clone()));
+    }
+    if let Ok(json) = serde_json::to_string_pretty(&serde_json::Value::Object(map)) {
+        let _ = std::fs::write(&path, json);
+    }
+}
+
+fn init_core_options_session(core_id: &str, system_dir: &CStr) {
+    let clean_id = sanitize_core_id(core_id);
+    let sys_path = system_dir.to_str().ok().map(PathBuf::from);
+    let loaded = sys_path
+        .as_deref()
+        .map(|p| load_persisted_core_options(p, &clean_id))
+        .unwrap_or_default();
+
+    if let Ok(mut store) = core_options_store().write() {
+        store.core_id = clean_id;
+        store.system_dir = sys_path;
+        store.entries.clear();
+        store.overrides = loaded;
+    }
+}
+
+fn clear_core_options_session() {
+    if let Ok(mut store) = core_options_store().write() {
+        store.core_id.clear();
+        store.system_dir = None;
+        store.entries.clear();
+        store.overrides.clear();
+    }
+}
+
+fn register_core_options(mut entries: Vec<CoreOptionEntry>) {
+    if let Ok(mut store) = core_options_store().write() {
+        for entry in &mut entries {
+            if let Some(overridden) = store.overrides.get(&entry.key) {
+                entry.current_value = overridden.clone();
+            } else if entry.current_value.is_empty() {
+                entry.current_value = entry.default_value.clone();
+            }
+        }
+        store.entries = entries;
+    }
+}
+
+fn lookup_core_option_override(key: &str) -> Option<String> {
+    core_options_store()
+        .read()
+        .ok()
+        .and_then(|store| store.overrides.get(key).cloned())
+}
+
+fn lookup_core_option_entry_value(key: &str) -> Option<String> {
+    core_options_store().read().ok().and_then(|store| {
+        store
+            .entries
+            .iter()
+            .find(|e| e.key == key)
+            .map(|e| e.current_value.clone())
+            .filter(|v| !v.is_empty())
+    })
+}
+
+/// Retorna a lista atual de opções registradas pelo core ativo.
+pub fn get_core_options() -> Vec<CoreOptionEntry> {
+    core_options_store()
+        .read()
+        .map(|store| store.entries.clone())
+        .unwrap_or_default()
+}
+
+/// Serializa as opções do core ativo como array JSON de `CoreOptionEntry`.
+pub fn get_core_options_json() -> String {
+    let entries = get_core_options();
+    let json_items: Vec<serde_json::Value> = entries
+        .into_iter()
+        .map(|e| {
+            serde_json::json!({
+                "key": e.key,
+                "desc": e.desc,
+                "info": e.info,
+                "category": e.category,
+                "values": e.values,
+                "default_value": e.default_value,
+                "current_value": e.current_value,
+            })
+        })
+        .collect();
+    serde_json::to_string(&json_items).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// Define uma opção de core em tempo real, persiste em `<system_dir>/../core_options/<core_id>.json`
+/// e marca `VARS_DIRTY_GLOBAL = true` para notificar o core via `GET_VARIABLE_UPDATE`.
+pub fn set_core_option(key: &str, value: &str) -> bool {
+    let trimmed_key = key.trim();
+    if trimmed_key.is_empty() {
+        return false;
+    }
+
+    let snapshot = if let Ok(mut store) = core_options_store().write() {
+        store
+            .overrides
+            .insert(trimmed_key.to_string(), value.to_string());
+        for entry in &mut store.entries {
+            if entry.key == trimmed_key {
+                entry.current_value = value.to_string();
+            }
+        }
+        Some((
+            store.system_dir.clone(),
+            store.core_id.clone(),
+            store.overrides.clone(),
+        ))
+    } else {
+        None
+    };
+
+    if let Some((Some(sys_dir), core_id, overrides)) = snapshot {
+        persist_core_options(&sys_dir, &core_id, &overrides);
+    }
+
+    VARS_DIRTY_GLOBAL.store(true, Ordering::SeqCst);
+    true
+}
+
+unsafe fn opt_cstr(ptr: *const c_char) -> Option<String> {
+    if ptr.is_null() {
+        return None;
+    }
+    CStr::from_ptr(ptr).to_str().ok().map(String::from)
+}
+
+unsafe fn parse_core_options_v0(data: *const c_void) -> Vec<CoreOptionEntry> {
+    let mut entries = Vec::new();
+    let mut ptr = data as *const retro_variable;
+    for _ in 0..MAX_CORE_OPTIONS_COUNT {
+        let var = &*ptr;
+        if var.key.is_null() {
+            break;
+        }
+        if let Some(key) = opt_cstr(var.key) {
+            let raw = opt_cstr(var.value).unwrap_or_default();
+            let (desc, values_part) = match raw.split_once(';') {
+                Some((d, v)) => (d.trim().to_string(), v.trim()),
+                None => (raw.trim().to_string(), ""),
+            };
+            let values: Vec<String> = values_part
+                .split('|')
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect();
+            let default_value = values.first().cloned().unwrap_or_default();
+            entries.push(CoreOptionEntry {
+                key: key.clone(),
+                desc: if desc.is_empty() { key } else { desc },
+                info: String::new(),
+                category: String::new(),
+                values,
+                current_value: default_value.clone(),
+                default_value,
+            });
+        }
+        ptr = ptr.add(1);
+    }
+    entries
+}
+
+unsafe fn extract_option_values(
+    vals: &[retro_core_option_value; RETRO_NUM_CORE_OPTION_VALUES_MAX],
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for v in vals {
+        if v.value.is_null() {
+            break;
+        }
+        if let Some(s) = opt_cstr(v.value) {
+            out.push(s);
+        }
+    }
+    out
+}
+
+unsafe fn parse_core_options_v1(data: *const c_void) -> Vec<CoreOptionEntry> {
+    let mut entries = Vec::new();
+    let mut ptr = data as *const retro_core_option_definition;
+    for _ in 0..MAX_CORE_OPTIONS_COUNT {
+        let def = &*ptr;
+        if def.key.is_null() {
+            break;
+        }
+        if let Some(key) = opt_cstr(def.key) {
+            let desc = opt_cstr(def.desc)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| key.clone());
+            let info = opt_cstr(def.info).unwrap_or_default();
+            let values = extract_option_values(&def.values);
+            let default_value = opt_cstr(def.default_value)
+                .filter(|s| !s.is_empty())
+                .or_else(|| values.first().cloned())
+                .unwrap_or_default();
+            entries.push(CoreOptionEntry {
+                key,
+                desc,
+                info,
+                category: String::new(),
+                values,
+                current_value: default_value.clone(),
+                default_value,
+            });
+        }
+        ptr = ptr.add(1);
+    }
+    entries
+}
+
+unsafe fn parse_core_options_v2(data: *const c_void) -> Vec<CoreOptionEntry> {
+    let v2 = &*(data as *const retro_core_options_v2);
+    let mut categories: HashMap<String, String> = HashMap::new();
+    if !v2.categories.is_null() {
+        let mut cat_ptr = v2.categories;
+        for _ in 0..MAX_CORE_OPTIONS_COUNT {
+            let cat = &*cat_ptr;
+            if cat.key.is_null() {
+                break;
+            }
+            if let Some(ckey) = opt_cstr(cat.key) {
+                let cdesc = opt_cstr(cat.desc)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| ckey.clone());
+                categories.insert(ckey, cdesc);
+            }
+            cat_ptr = cat_ptr.add(1);
+        }
+    }
+
+    let mut entries = Vec::new();
+    if !v2.definitions.is_null() {
+        let mut def_ptr = v2.definitions;
+        for _ in 0..MAX_CORE_OPTIONS_COUNT {
+            let def = &*def_ptr;
+            if def.key.is_null() {
+                break;
+            }
+            if let Some(key) = opt_cstr(def.key) {
+                let desc = opt_cstr(def.desc_categorized)
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| opt_cstr(def.desc).filter(|s| !s.is_empty()))
+                    .unwrap_or_else(|| key.clone());
+                let info = opt_cstr(def.info_categorized)
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| opt_cstr(def.info).filter(|s| !s.is_empty()))
+                    .unwrap_or_default();
+                let category = opt_cstr(def.category_key)
+                    .filter(|s| !s.is_empty())
+                    .map(|ck| categories.get(&ck).cloned().unwrap_or(ck))
+                    .unwrap_or_default();
+                let values = extract_option_values(&def.values);
+                let default_value = opt_cstr(def.default_value)
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| values.first().cloned())
+                    .unwrap_or_default();
+                entries.push(CoreOptionEntry {
+                    key,
+                    desc,
+                    info,
+                    category,
+                    values,
+                    current_value: default_value.clone(),
+                    default_value,
+                });
+            }
+            def_ptr = def_ptr.add(1);
+        }
+    }
+    entries
+}
 
 pub fn set_hw_accel_n64_psp(enabled: bool) {
     HW_ACCEL_N64_PSP.store(enabled, Ordering::SeqCst);
@@ -181,6 +539,10 @@ pub struct CallbackContext {
     pub touch_frames_remaining: u32,
     pub touch_x: i16,
     pub touch_y: i16,
+    /// Identificador do core ativo para persistência de opções dinâmicas.
+    pub core_id: String,
+    /// Cache de `CString` na thread do core para ponteiros estáveis em `GET_VARIABLE`.
+    pub var_value_cache: HashMap<String, CString>,
 }
 
 thread_local! {
@@ -189,12 +551,14 @@ thread_local! {
 
 pub fn install_context(ctx: CallbackContext) {
     ensure_shader_cache_dirs(&ctx.system_dir, &ctx.save_dir);
+    init_core_options_session(&ctx.core_id, &ctx.system_dir);
     ACTIVE_CTX.with(|cell| {
         *cell.borrow_mut() = Some(ctx);
     });
 }
 
 pub fn clear_context() {
+    clear_core_options_session();
     ACTIVE_CTX.with(|cell| {
         *cell.borrow_mut() = None;
     });
@@ -570,10 +934,34 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
             | RETRO_ENVIRONMENT_SET_CONTROLLER_INFO
             | RETRO_ENVIRONMENT_SET_ROTATION
             | RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL
-            | RETRO_ENVIRONMENT_SET_VARIABLES
             | RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME
             | RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS
             | 65587 /* RETRO_ENVIRONMENT_GET_INPUT_BITMASKS */ => true,
+            RETRO_ENVIRONMENT_SET_VARIABLES => {
+                if data.is_null() {
+                    register_core_options(Vec::new());
+                    return true;
+                }
+                let entries = parse_core_options_v0(data);
+                register_core_options(entries);
+                true
+            }
+            RETRO_ENVIRONMENT_SET_CORE_OPTIONS => {
+                if data.is_null() {
+                    return false;
+                }
+                let entries = parse_core_options_v1(data);
+                register_core_options(entries);
+                true
+            }
+            RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2 => {
+                if data.is_null() {
+                    return false;
+                }
+                let entries = parse_core_options_v2(data);
+                register_core_options(entries);
+                true
+            }
             RETRO_ENVIRONMENT_SET_MEMORY_MAPS => {
                 if !data.is_null() {
                     let mmap = &*(data as *const retro_memory_map);
@@ -594,74 +982,120 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                 var.value = if var.key.is_null() {
                     std::ptr::null()
                 } else {
-                    match CStr::from_ptr(var.key).to_bytes() {
-                        b"pcsx2_bios" => ctx.ps2_bios.as_ref().map_or(std::ptr::null(), |name| name.as_ptr()),
-                        b"ppsspp_backend" => c"opengl".as_ptr(),
-                        b"ppsspp_software_rendering" => {
-                            if hw_accel_n64_psp() { c"disabled".as_ptr() } else { c"enabled".as_ptr() }
+                    let key_cstr = CStr::from_ptr(var.key);
+                    let key_str = key_cstr.to_str().ok();
+
+                    // 1. Override dinâmico definido pelo usuário / persistido em disco tem prioridade máxima.
+                    if let Some(overridden) = key_str.and_then(lookup_core_option_override) {
+                        if let Ok(cval) = CString::new(overridden) {
+                            let k = key_str.unwrap_or_default().to_string();
+                            let needs_update = ctx
+                                .var_value_cache
+                                .get(&k)
+                                .map(|existing| existing.as_bytes() != cval.as_bytes())
+                                .unwrap_or(true);
+                            if needs_update {
+                                ctx.var_value_cache.insert(k.clone(), cval);
+                            }
+                            ctx.var_value_cache
+                                .get(&k)
+                                .map_or(std::ptr::null(), |c| c.as_ptr())
+                        } else {
+                            std::ptr::null()
                         }
-                        b"ppsspp_internal_resolution" => match get_core_resolution("ppsspp", 3) {
-                            1 => c"480x272".as_ptr(),
-                            2 => c"960x544".as_ptr(),
-                            _ => c"1440x816".as_ptr(),
-                        },
-                        b"ppsspp_lazy_texture_caching" => c"enabled".as_ptr(),
-                        b"ppsspp_gpu_hardware_transform" => c"enabled".as_ptr(),
-                        b"mupen64plus-rdp-plugin" => {
-                            if hw_accel_n64_psp() { c"gliden64".as_ptr() } else { c"angrylion".as_ptr() }
+                    } else {
+                        let hardcoded = match key_cstr.to_bytes() {
+                            b"pcsx2_bios" => ctx.ps2_bios.as_ref().map_or(std::ptr::null(), |name| name.as_ptr()),
+                            b"ppsspp_backend" => c"opengl".as_ptr(),
+                            b"ppsspp_software_rendering" => {
+                                if hw_accel_n64_psp() { c"disabled".as_ptr() } else { c"enabled".as_ptr() }
+                            }
+                            b"ppsspp_internal_resolution" => match get_core_resolution("ppsspp", 3) {
+                                1 => c"480x272".as_ptr(),
+                                2 => c"960x544".as_ptr(),
+                                _ => c"1440x816".as_ptr(),
+                            },
+                            b"ppsspp_lazy_texture_caching" => c"enabled".as_ptr(),
+                            b"ppsspp_gpu_hardware_transform" => c"enabled".as_ptr(),
+                            b"mupen64plus-rdp-plugin" => {
+                                if hw_accel_n64_psp() { c"gliden64".as_ptr() } else { c"angrylion".as_ptr() }
+                            }
+                            b"mupen64plus-43screensize" => match get_core_resolution("mupen64plus", 2) {
+                                1 => c"640x480".as_ptr(),
+                                3 => c"1920x1440".as_ptr(),
+                                _ => c"1280x960".as_ptr(),
+                            },
+                            b"mupen64plus-169screensize" => match get_core_resolution("mupen64plus", 2) {
+                                1 => c"640x360".as_ptr(),
+                                3 => c"1920x1080".as_ptr(),
+                                _ => c"1280x720".as_ptr(),
+                            },
+                            b"mupen64plus-EnableShadersStorage" => c"True".as_ptr(),
+                            b"mupen64plus-ThreadedRenderer" => c"True".as_ptr(),
+                            b"pcsx_rearmed_neon_enhancement_enable" => c"enabled".as_ptr(),
+                            b"pcsx2_upscale_multiplier" => c"2".as_ptr(),
+                            b"citra_resolution_factor" => match get_core_resolution("citra", 3) {
+                                1 => c"1x (Native)".as_ptr(),
+                                2 => c"2x (800x480)".as_ptr(),
+                                _ => c"3x (1200x720)".as_ptr(),
+                            },
+                            b"citra_use_shader_jit" => c"enabled".as_ptr(),
+                            b"citra_use_hw_shader" => c"enabled".as_ptr(),
+                            b"citra_use_acc_geo_shaders" => c"enabled".as_ptr(),
+                            b"dolphin_efb_scale" => match get_core_resolution("dolphin", 2) {
+                                1 => c"x1 (640 x 528)".as_ptr(),
+                                3 => c"x3 (1920 x 1584)".as_ptr(),
+                                _ => c"x2 (1280 x 1056)".as_ptr(),
+                            },
+                            b"dolphin_shader_compilation_mode" => c"a-sync UberShaders".as_ptr(),
+                            b"dolphin_wait_for_shaders" => c"disabled".as_ptr(),
+                            b"reicast_internal_resolution" => match get_core_resolution("flycast", 2) {
+                                1 => c"640x480".as_ptr(),
+                                3 => c"1920x1440".as_ptr(),
+                                _ => c"1280x960".as_ptr(),
+                            },
+                            b"reicast_threaded_rendering" => c"enabled".as_ptr(),
+                            b"melonds_opengl_resolution" => c"3x native (768x576)".as_ptr(),
+                            b"cemu_gpu_api" | b"vita3k_backend_renderer" | b"rpcs3_renderer" => c"OpenGL".as_ptr(),
+                            b"cemu_next_screen_layout_button" => c"Select + R3".as_ptr(),
+                            b"melonds_boot_directly" => c"enabled".as_ptr(),
+                            b"melonds_console_mode" => c"DS".as_ptr(),
+                            b"ue_switch_docked_mode" => {
+                                if ctx.switch_docked { c"docked".as_ptr() } else { c"handheld".as_ptr() }
+                            }
+                            b"ue_switch_controller_profile" => match ctx.switch_controller_profile {
+                                0 => c"handheld".as_ptr(),
+                                1 => c"pro".as_ptr(),
+                                2 => c"dual_joycon".as_ptr(),
+                                3 => c"joycon_right".as_ptr(),
+                                4 => c"joycon_left".as_ptr(),
+                                _ => c"pro".as_ptr(),
+                            },
+                            _ => std::ptr::null(),
+                        };
+
+                        if !hardcoded.is_null() {
+                            hardcoded
+                        } else if let Some(val) = key_str.and_then(lookup_core_option_entry_value) {
+                            if let Ok(cval) = CString::new(val) {
+                                let k = key_str.unwrap_or_default().to_string();
+                                let needs_update = ctx
+                                    .var_value_cache
+                                    .get(&k)
+                                    .map(|existing| existing.as_bytes() != cval.as_bytes())
+                                    .unwrap_or(true);
+                                if needs_update {
+                                    ctx.var_value_cache.insert(k.clone(), cval);
+                                }
+                                ctx.var_value_cache
+                                    .get(&k)
+                                    .map_or(std::ptr::null(), |c| c.as_ptr())
+                            } else {
+                                std::ptr::null()
+                            }
+                        } else {
+                            std::ptr::null()
                         }
-                        b"mupen64plus-43screensize" => match get_core_resolution("mupen64plus", 2) {
-                            1 => c"640x480".as_ptr(),
-                            3 => c"1920x1440".as_ptr(),
-                            _ => c"1280x960".as_ptr(),
-                        },
-                        b"mupen64plus-169screensize" => match get_core_resolution("mupen64plus", 2) {
-                            1 => c"640x360".as_ptr(),
-                            3 => c"1920x1080".as_ptr(),
-                            _ => c"1280x720".as_ptr(),
-                        },
-                        b"mupen64plus-EnableShadersStorage" => c"True".as_ptr(),
-                        b"mupen64plus-ThreadedRenderer" => c"True".as_ptr(),
-                        b"pcsx_rearmed_neon_enhancement_enable" => c"enabled".as_ptr(),
-                        b"pcsx2_upscale_multiplier" => c"2".as_ptr(),
-                        b"citra_resolution_factor" => match get_core_resolution("citra", 3) {
-                            1 => c"1x (Native)".as_ptr(),
-                            2 => c"2x (800x480)".as_ptr(),
-                            _ => c"3x (1200x720)".as_ptr(),
-                        },
-                        b"citra_use_shader_jit" => c"enabled".as_ptr(),
-                        b"citra_use_hw_shader" => c"enabled".as_ptr(),
-                        b"citra_use_acc_geo_shaders" => c"enabled".as_ptr(),
-                        b"dolphin_efb_scale" => match get_core_resolution("dolphin", 2) {
-                            1 => c"x1 (640 x 528)".as_ptr(),
-                            3 => c"x3 (1920 x 1584)".as_ptr(),
-                            _ => c"x2 (1280 x 1056)".as_ptr(),
-                        },
-                        b"dolphin_shader_compilation_mode" => c"a-sync UberShaders".as_ptr(),
-                        b"dolphin_wait_for_shaders" => c"disabled".as_ptr(),
-                        b"reicast_internal_resolution" => match get_core_resolution("flycast", 2) {
-                            1 => c"640x480".as_ptr(),
-                            3 => c"1920x1440".as_ptr(),
-                            _ => c"1280x960".as_ptr(),
-                        },
-                        b"reicast_threaded_rendering" => c"enabled".as_ptr(),
-                        b"melonds_opengl_resolution" => c"3x native (768x576)".as_ptr(),
-                        b"cemu_gpu_api" | b"vita3k_backend_renderer" | b"rpcs3_renderer" => c"OpenGL".as_ptr(),
-                        b"cemu_next_screen_layout_button" => c"Select + R3".as_ptr(),
-                        b"melonds_boot_directly" => c"enabled".as_ptr(),
-                        b"melonds_console_mode" => c"DS".as_ptr(),
-                        b"ue_switch_docked_mode" => {
-                            if ctx.switch_docked { c"docked".as_ptr() } else { c"handheld".as_ptr() }
-                        }
-                        b"ue_switch_controller_profile" => match ctx.switch_controller_profile {
-                            0 => c"handheld".as_ptr(),
-                            1 => c"pro".as_ptr(),
-                            2 => c"dual_joycon".as_ptr(),
-                            3 => c"joycon_right".as_ptr(),
-                            4 => c"joycon_left".as_ptr(),
-                            _ => c"pro".as_ptr(),
-                        },
-                        _ => std::ptr::null(),
                     }
                 };
                 !var.value.is_null()
@@ -711,7 +1145,7 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
             }
             RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION => {
                 if !data.is_null() {
-                    *(data as *mut c_uint) = 0;
+                    *(data as *mut c_uint) = 2;
                 }
                 true
             }
@@ -1023,6 +1457,8 @@ mod tests {
             touch_frames_remaining: 0,
             touch_x: 0,
             touch_y: 0,
+            core_id: String::new(),
+            var_value_cache: HashMap::new(),
         });
     }
 
@@ -1154,5 +1590,212 @@ mod tests {
         assert_eq!(poll_rumble(0), (0, 0));
         assert_eq!(poll_rumble(3), (0, 0));
         clear_context();
+    }
+
+    static CORE_OPTS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn install_test_context_with_core(core_id: &str, system_dir: &Path) {
+        install_context(CallbackContext {
+            pixel_format: PixelFormat::ZeroRgb1555,
+            system_dir: CString::new(system_dir.to_string_lossy().as_ref()).unwrap(),
+            ps2_bios: None,
+            save_dir: CString::new(system_dir.to_string_lossy().as_ref()).unwrap(),
+            framebuffer: Arc::new(RwLock::new(FrameBuffer::default())),
+            audio: AudioRing::new(48_000.0),
+            av_info: retro_system_av_info::default(),
+            input_bitmasks: [0; 4],
+            analog_axes: [[0; 4]; 4],
+            disk_control: None,
+            hw_render: None,
+            gl_ctx: None,
+            memory_map: Vec::new(),
+            switch_docked: false,
+            switch_controller_profile: 0,
+            vars_dirty: false,
+            shake_frames_remaining: 0,
+            touch_frames_remaining: 0,
+            touch_x: 0,
+            touch_y: 0,
+            core_id: core_id.to_string(),
+            var_value_cache: HashMap::new(),
+        });
+    }
+
+    #[test]
+    fn core_options_v0_v1_v2_parsing_and_dirty_flag_persistence() {
+        let _guard = CORE_OPTS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("ue_core_opts_{nanos}"));
+        let sys_dir = root.join("system");
+        std::fs::create_dir_all(&sys_dir).unwrap();
+
+        install_test_context_with_core("snes9x_libretro", &sys_dir);
+
+        // Verifica versão reportada = 2
+        let mut opts_ver: c_uint = 0;
+        unsafe {
+            assert!(environment_callback(
+                RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION,
+                (&mut opts_ver as *mut c_uint).cast(),
+            ));
+        }
+        assert_eq!(opts_ver, 2);
+
+        // --- v0: RETRO_ENVIRONMENT_SET_VARIABLES ---
+        let v0_vars = [
+            retro_variable {
+                key: c"snes9x_aspect".as_ptr(),
+                value: c"Preferred aspect ratio; 4:3|8:7|uncorrected".as_ptr(),
+            },
+            retro_variable {
+                key: std::ptr::null(),
+                value: std::ptr::null(),
+            },
+        ];
+        unsafe {
+            assert!(environment_callback(
+                RETRO_ENVIRONMENT_SET_VARIABLES,
+                v0_vars.as_ptr() as *mut c_void,
+            ));
+        }
+        let entries_v0 = get_core_options();
+        assert_eq!(entries_v0.len(), 1);
+        assert_eq!(entries_v0[0].key, "snes9x_aspect");
+        assert_eq!(entries_v0[0].desc, "Preferred aspect ratio");
+        assert_eq!(entries_v0[0].values, vec!["4:3", "8:7", "uncorrected"]);
+        assert_eq!(entries_v0[0].default_value, "4:3");
+        assert_eq!(entries_v0[0].current_value, "4:3");
+
+        // --- v1: RETRO_ENVIRONMENT_SET_CORE_OPTIONS ---
+        let mut v1_def = retro_core_option_definition {
+            key: c"snes9x_overclock".as_ptr(),
+            desc: c"Reduce Slowdown".as_ptr(),
+            info: c"Overclock SuperFX".as_ptr(),
+            default_value: c"compatible".as_ptr(),
+            ..Default::default()
+        };
+        v1_def.values[0] = retro_core_option_value {
+            value: c"disabled".as_ptr(),
+            label: c"Disabled".as_ptr(),
+        };
+        v1_def.values[1] = retro_core_option_value {
+            value: c"compatible".as_ptr(),
+            label: c"Compatible".as_ptr(),
+        };
+        let v1_defs = [v1_def, retro_core_option_definition::default()];
+        unsafe {
+            assert!(environment_callback(
+                RETRO_ENVIRONMENT_SET_CORE_OPTIONS,
+                v1_defs.as_ptr() as *mut c_void,
+            ));
+        }
+        let entries_v1 = get_core_options();
+        assert_eq!(entries_v1.len(), 1);
+        assert_eq!(entries_v1[0].key, "snes9x_overclock");
+        assert_eq!(entries_v1[0].desc, "Reduce Slowdown");
+        assert_eq!(entries_v1[0].info, "Overclock SuperFX");
+        assert_eq!(entries_v1[0].values, vec!["disabled", "compatible"]);
+        assert_eq!(entries_v1[0].default_value, "compatible");
+        assert_eq!(entries_v1[0].current_value, "compatible");
+
+        // --- v2: RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2 ---
+        let v2_cats = [
+            retro_core_option_v2_category {
+                key: c"video".as_ptr(),
+                desc: c"Video Settings".as_ptr(),
+                info: c"Display options".as_ptr(),
+            },
+            retro_core_option_v2_category::default(),
+        ];
+        let mut v2_def = retro_core_option_v2_definition {
+            key: c"snes9x_blargg".as_ptr(),
+            desc: c"Blargg NTSC Filter".as_ptr(),
+            desc_categorized: c"NTSC Filter".as_ptr(),
+            info: c"Legacy info".as_ptr(),
+            info_categorized: c"Applies NTSC video filter".as_ptr(),
+            category_key: c"video".as_ptr(),
+            default_value: c"disabled".as_ptr(),
+            ..Default::default()
+        };
+        v2_def.values[0] = retro_core_option_value {
+            value: c"disabled".as_ptr(),
+            label: c"Disabled".as_ptr(),
+        };
+        v2_def.values[1] = retro_core_option_value {
+            value: c"rgb".as_ptr(),
+            label: c"RGB".as_ptr(),
+        };
+        let v2_defs = [v2_def, retro_core_option_v2_definition::default()];
+        let v2_bundle = retro_core_options_v2 {
+            categories: v2_cats.as_ptr(),
+            definitions: v2_defs.as_ptr(),
+        };
+        unsafe {
+            assert!(environment_callback(
+                RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2,
+                (&v2_bundle as *const retro_core_options_v2) as *mut c_void,
+            ));
+        }
+        let entries_v2 = get_core_options();
+        assert_eq!(entries_v2.len(), 1);
+        assert_eq!(entries_v2[0].key, "snes9x_blargg");
+        assert_eq!(entries_v2[0].desc, "NTSC Filter");
+        assert_eq!(entries_v2[0].info, "Applies NTSC video filter");
+        assert_eq!(entries_v2[0].category, "Video Settings");
+        assert_eq!(entries_v2[0].values, vec!["disabled", "rgb"]);
+        assert_eq!(entries_v2[0].current_value, "disabled");
+
+        // --- set_core_option marca VARS_DIRTY_GLOBAL e atualiza GET_VARIABLE ---
+        let mut updated = false;
+        unsafe {
+            // Limpa qualquer estado anterior
+            let _ = environment_callback(
+                RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE,
+                (&mut updated as *mut bool).cast(),
+            );
+        }
+        assert!(set_core_option("snes9x_blargg", "rgb"));
+        unsafe {
+            assert!(environment_callback(
+                RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE,
+                (&mut updated as *mut bool).cast(),
+            ));
+            assert!(updated, "GET_VARIABLE_UPDATE deve retornar true após set_core_option");
+
+            let mut var = retro_variable {
+                key: c"snes9x_blargg".as_ptr(),
+                value: std::ptr::null(),
+            };
+            assert!(environment_callback(
+                RETRO_ENVIRONMENT_GET_VARIABLE,
+                (&mut var as *mut retro_variable).cast(),
+            ));
+            assert!(!var.value.is_null());
+            assert_eq!(CStr::from_ptr(var.value).to_str().unwrap(), "rgb");
+        }
+
+        // Verifica persistência em <system_dir>/../core_options/<core_id>.json
+        let persisted = root.join("core_options").join("snes9x.json");
+        assert!(persisted.is_file());
+
+        // Nova sessão deve recarregar o override persistido automaticamente
+        clear_context();
+        install_test_context_with_core("snes9x_libretro", &sys_dir);
+        unsafe {
+            assert!(environment_callback(
+                RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2,
+                (&v2_bundle as *const retro_core_options_v2) as *mut c_void,
+            ));
+        }
+        let reloaded = get_core_options();
+        assert_eq!(reloaded[0].current_value, "rgb");
+
+        clear_context();
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -32,6 +32,9 @@ class PlayerQuickMenu extends StatelessWidget {
   final VoidCallback onReset;
   final VoidCallback onShakeOrTouch;
   final VoidCallback onOpenAchievements;
+  final VoidCallback? onOpenCoreOptions;
+  final VoidCallback? onOpenCheats;
+  final VoidCallback? onOpenPerGameSettings;
   final VoidCallback onEditTouchLayout;
   final VoidCallback onToggleVirtualControls;
   final void Function(int slot) onSaveSlot;
@@ -68,6 +71,9 @@ class PlayerQuickMenu extends StatelessWidget {
     required this.onReset,
     required this.onShakeOrTouch,
     required this.onOpenAchievements,
+    this.onOpenCoreOptions,
+    this.onOpenCheats,
+    this.onOpenPerGameSettings,
     required this.onEditTouchLayout,
     required this.onToggleVirtualControls,
     required this.onSaveSlot,
@@ -314,6 +320,51 @@ class PlayerQuickMenu extends StatelessWidget {
                       label: const Text('Conquistas RetroAchievements'),
                     ),
                   ),
+                  if (onOpenCoreOptions != null) ...[
+                    const SizedBox(height: Spacing.sm),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: onOpenCoreOptions,
+                        icon: const Icon(
+                          Icons.tune_rounded,
+                          size: 18,
+                          color: AppColors.accent,
+                        ),
+                        label: const Text('Opções do Motor'),
+                      ),
+                    ),
+                  ],
+                  if (onOpenCheats != null) ...[
+                    const SizedBox(height: Spacing.sm),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: onOpenCheats,
+                        icon: const Icon(
+                          Icons.bolt_rounded,
+                          size: 18,
+                          color: AppColors.accent,
+                        ),
+                        label: const Text('Cheats'),
+                      ),
+                    ),
+                  ],
+                  if (onOpenPerGameSettings != null) ...[
+                    const SizedBox(height: Spacing.sm),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: onOpenPerGameSettings,
+                        icon: const Icon(
+                          Icons.settings_applications_outlined,
+                          size: 18,
+                          color: AppColors.accent,
+                        ),
+                        label: const Text('Configurações deste Jogo'),
+                      ),
+                    ),
+                  ],
                   if (isMobile) ...[
                     const SizedBox(height: Spacing.sm),
                     Row(

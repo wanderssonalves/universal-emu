@@ -64,6 +64,7 @@ extension NativeBridgeStorage on NativeBridge {
   String get coresDir => _ensureSubdir('cores');
   String get biosDir => _ensureSubdir('bios');
   String get savesDir => _ensureSubdir('saves');
+  String get cheatsDir => _ensureSubdir('saves${Platform.pathSeparator}cheats');
   String get coversDir => _ensureSubdir('cache${Platform.pathSeparator}covers');
 
   String _ensureSubdir(String name) {
@@ -352,6 +353,19 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
 
   Future<void> saveProfileJson(String json) async {
     final file = File('$dataRootDir${Platform.pathSeparator}profile.json');
+    await file.writeAsString(json);
+  }
+
+  Future<String?> loadPerGameSettingsJson() async {
+    final file =
+        File('$dataRootDir${Platform.pathSeparator}per_game_settings.json');
+    if (!file.existsSync()) return null;
+    return file.readAsString();
+  }
+
+  Future<void> savePerGameSettingsJson(String json) async {
+    final file =
+        File('$dataRootDir${Platform.pathSeparator}per_game_settings.json');
     await file.writeAsString(json);
   }
 

@@ -831,7 +831,7 @@ mod egl_offscreen {
                 }};
             }
 
-            let get_string_ptr = get_proc_address(b"glGetString\0".as_ptr() as *const c_char);
+            let get_string_ptr = get_proc_address(c"glGetString".as_ptr());
             let get_string = if get_string_ptr.is_null() {
                 None
             } else {

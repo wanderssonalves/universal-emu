@@ -4,8 +4,10 @@
 #![allow(non_snake_case, dead_code)]
 
 use std::sync::{OnceLock, RwLock};
+#[cfg(target_os = "windows")]
 use std::time::Duration;
 
+#[cfg(target_os = "windows")]
 use crate::ffi_types::*;
 
 #[derive(Debug, Default, Clone, Copy)]

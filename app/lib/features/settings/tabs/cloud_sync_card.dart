@@ -4,6 +4,7 @@ import '../../../core/cloud/cloud_sync_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/status_badge.dart';
+import 'cloud_drive_setup_dialog.dart';
 
 /// Card de sincronização de saves na nuvem via Google Drive (Console Archive).
 class CloudSyncCard extends StatefulWidget {
@@ -39,6 +40,15 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
 
   Future<void> _handleConnect() async {
     if (_connecting || _disconnecting) return;
+    final hasClientId = await _service.hasOAuthClientId();
+    if (!hasClientId) {
+      if (!mounted) return;
+      final saved = await CloudDriveSetupDialog.show(
+        context,
+        service: _service,
+      );
+      if (!saved || !mounted) return;
+    }
     setState(() => _connecting = true);
     try {
       final ok = await _service.connect();
@@ -58,6 +68,25 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
       if (mounted) {
         setState(() => _connecting = false);
       }
+    }
+  }
+
+  Future<void> _handleConfigureOAuth() async {
+    if (_connecting || _disconnecting) return;
+    final saved = await CloudDriveSetupDialog.show(
+      context,
+      service: _service,
+    );
+    if (!saved || !mounted) return;
+    if (!_service.isConnected) {
+      await _handleConnect();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Credenciais OAuth do Google Drive atualizadas.'),
+        ),
+      );
     }
   }
 
@@ -351,6 +380,28 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
+                          ],
+                        ),
+                      ),
+                      FocusableButton(
+                        onPressed:
+                            (_connecting || _disconnecting || _service.isSyncing)
+                                ? null
+                                : _handleConfigureOAuth,
+                        backgroundColor: AppColors.surfaceAlt,
+                        borderColor: AppColors.border,
+                        foregroundColor: AppColors.textMuted,
+                        borderRadius: Radii.sm,
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.vpn_key_outlined,
+                              size: 15,
+                              color: AppColors.textMuted,
+                            ),
+                            SizedBox(width: Spacing.xs),
+                            Text('Configurar OAuth'),
                           ],
                         ),
                       ),

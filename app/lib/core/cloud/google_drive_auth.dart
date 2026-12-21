@@ -19,6 +19,8 @@ const String kAndroidOAuthRedirectUri =
 
 const String _kEnvDesktopClientId =
     String.fromEnvironment('GOOGLE_DRIVE_CLIENT_ID_DESKTOP');
+const String _kEnvDesktopClientSecret =
+    String.fromEnvironment('GOOGLE_DRIVE_CLIENT_SECRET_DESKTOP');
 const String _kEnvAndroidClientId =
     String.fromEnvironment('GOOGLE_DRIVE_CLIENT_ID_ANDROID');
 
@@ -69,35 +71,96 @@ class GoogleDriveAuthException implements Exception {
       : 'GoogleDriveAuthException: $message';
 }
 
+/// Specific exception thrown when no OAuth2 Client ID is configured yet.
+class GoogleDriveMissingConfigException extends GoogleDriveAuthException {
+  const GoogleDriveMissingConfigException()
+      : super(
+          'Client ID do Google Drive não configurado. '
+          'Configure suas credenciais OAuth do Google Cloud para continuar.',
+        );
+}
+
 /// OAuth2 client configuration resolved from `--dart-define` and optional
-/// `<data_root>/cloud_sync_config.json`. Never embeds a `client_secret`.
+/// `<data_root>/cloud_sync_config.json`.
 class GoogleDriveOAuthConfig {
   static const String configFileName = 'cloud_sync_config.json';
 
   final String desktopClientId;
+  final String desktopClientSecret;
   final String androidClientId;
 
   const GoogleDriveOAuthConfig({
     required this.desktopClientId,
+    this.desktopClientSecret = '',
     required this.androidClientId,
   });
 
   String get currentPlatformClientId =>
       Platform.isAndroid ? androidClientId : desktopClientId;
 
+  String get currentPlatformClientSecret =>
+      Platform.isAndroid ? '' : desktopClientSecret;
+
+  bool get hasCurrentPlatformClientId => currentPlatformClientId.isNotEmpty;
+
+  static File configFile(String dataRootDir) =>
+      File('$dataRootDir${Platform.pathSeparator}$configFileName');
+
+  /// Parses either a Google Cloud Console downloaded OAuth JSON
+  /// (`{"installed": {"client_id": ..., "client_secret": ...}}`) or a flat
+  /// `cloud_sync_config.json` object.
+  static ({String? clientId, String? clientSecret})? parseCredentialsJson(
+    String rawJson,
+  ) {
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map) return null;
+      final nested = decoded['installed'] ?? decoded['web'];
+      final map = nested is Map ? nested : decoded;
+      final id = (map['client_id'] ??
+              map['desktopClientId'] ??
+              map['GOOGLE_DRIVE_CLIENT_ID_DESKTOP'] ??
+              map['desktop_client_id'] ??
+              map['androidClientId'] ??
+              map['GOOGLE_DRIVE_CLIENT_ID_ANDROID'])
+          ?.toString()
+          .trim();
+      final secret = (map['client_secret'] ??
+              map['desktopClientSecret'] ??
+              map['GOOGLE_DRIVE_CLIENT_SECRET_DESKTOP'] ??
+              map['desktop_client_secret'])
+          ?.toString()
+          .trim();
+      if (id == null || id.isEmpty) return null;
+      return (clientId: id, clientSecret: secret);
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<GoogleDriveOAuthConfig> load(String dataRootDir) async {
     var desktop = _kEnvDesktopClientId.trim();
+    var desktopSecret = _kEnvDesktopClientSecret.trim();
     var android = _kEnvAndroidClientId.trim();
 
-    final file = File('$dataRootDir${Platform.pathSeparator}$configFileName');
+    final file = configFile(dataRootDir);
     if (file.existsSync()) {
       try {
         final raw = await file.readAsString();
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
-          final fileDesktop = (decoded['desktopClientId'] ??
-                  decoded['GOOGLE_DRIVE_CLIENT_ID_DESKTOP'] ??
-                  decoded['desktop_client_id'])
+          final nested = decoded['installed'];
+          final map = nested is Map ? nested : decoded;
+          final fileDesktop = (map['desktopClientId'] ??
+                  map['GOOGLE_DRIVE_CLIENT_ID_DESKTOP'] ??
+                  map['desktop_client_id'] ??
+                  (nested is Map ? map['client_id'] : null))
+              ?.toString()
+              .trim();
+          final fileDesktopSecret = (map['desktopClientSecret'] ??
+                  map['GOOGLE_DRIVE_CLIENT_SECRET_DESKTOP'] ??
+                  map['desktop_client_secret'] ??
+                  (nested is Map ? map['client_secret'] : null))
               ?.toString()
               .trim();
           final fileAndroid = (decoded['androidClientId'] ??
@@ -107,6 +170,9 @@ class GoogleDriveOAuthConfig {
               .trim();
           if (fileDesktop != null && fileDesktop.isNotEmpty) {
             desktop = fileDesktop;
+          }
+          if (fileDesktopSecret != null && fileDesktopSecret.isNotEmpty) {
+            desktopSecret = fileDesktopSecret;
           }
           if (fileAndroid != null && fileAndroid.isNotEmpty) {
             android = fileAndroid;
@@ -119,8 +185,45 @@ class GoogleDriveOAuthConfig {
 
     return GoogleDriveOAuthConfig(
       desktopClientId: desktop,
+      desktopClientSecret: desktopSecret,
       androidClientId: android,
     );
+  }
+
+  static Future<void> save(
+    String dataRootDir, {
+    String? desktopClientId,
+    String? desktopClientSecret,
+    String? androidClientId,
+  }) async {
+    final existing = await load(dataRootDir);
+    final mergedDesktop = desktopClientId != null
+        ? desktopClientId.trim()
+        : existing.desktopClientId;
+    final mergedDesktopSecret = desktopClientSecret != null
+        ? desktopClientSecret.trim()
+        : existing.desktopClientSecret;
+    final mergedAndroid = androidClientId != null
+        ? androidClientId.trim()
+        : existing.androidClientId;
+
+    final dir = Directory(dataRootDir);
+    if (!dir.existsSync()) {
+      await dir.create(recursive: true);
+    }
+    final file = configFile(dataRootDir);
+    final tmp = File('${file.path}.tmp');
+    final payload = <String, dynamic>{
+      if (mergedDesktop.isNotEmpty) 'desktopClientId': mergedDesktop,
+      if (mergedDesktopSecret.isNotEmpty)
+        'desktopClientSecret': mergedDesktopSecret,
+      if (mergedAndroid.isNotEmpty) 'androidClientId': mergedAndroid,
+    };
+    await tmp.writeAsString(
+      const JsonEncoder.withIndent('  ').convert(payload),
+      flush: true,
+    );
+    await tmp.rename(file.path);
   }
 }
 
@@ -285,12 +388,9 @@ class GoogleDriveAuthStore {
   }) async {
     final config = await GoogleDriveOAuthConfig.load(dataRootDir);
     final clientId = config.currentPlatformClientId;
+    final clientSecret = config.currentPlatformClientSecret;
     if (clientId.isEmpty) {
-      throw const GoogleDriveAuthException(
-        'Client ID do Google Drive não configurado. '
-        'Defina GOOGLE_DRIVE_CLIENT_ID_DESKTOP / GOOGLE_DRIVE_CLIENT_ID_ANDROID '
-        'ou configure cloud_sync_config.json.',
-      );
+      throw const GoogleDriveMissingConfigException();
     }
 
     final verifier = generateCodeVerifier();
@@ -373,6 +473,7 @@ class GoogleDriveAuthStore {
       );
       final tokens = await _exchangeCodeForTokens(
         clientId: clientId,
+        clientSecret: clientSecret,
         code: code,
         codeVerifier: verifier,
         redirectUri: redirectUri,
@@ -460,12 +561,14 @@ class GoogleDriveAuthStore {
 
   Future<GoogleDriveTokens> _exchangeCodeForTokens({
     required String clientId,
+    String clientSecret = '',
     required String code,
     required String codeVerifier,
     required String redirectUri,
   }) async {
     final json = await _postForm(_tokenEndpoint, <String, String>{
       'client_id': clientId,
+      if (clientSecret.isNotEmpty) 'client_secret': clientSecret,
       'code': code,
       'code_verifier': codeVerifier,
       'redirect_uri': redirectUri,
@@ -498,14 +601,14 @@ class GoogleDriveAuthStore {
   Future<String> _refreshAccessToken(GoogleDriveTokens current) async {
     final config = await GoogleDriveOAuthConfig.load(dataRootDir);
     final clientId = config.currentPlatformClientId;
+    final clientSecret = config.currentPlatformClientSecret;
     if (clientId.isEmpty) {
-      throw const GoogleDriveAuthException(
-        'Client ID ausente para renovar token do Google Drive.',
-      );
+      throw const GoogleDriveMissingConfigException();
     }
 
     final json = await _postForm(_tokenEndpoint, <String, String>{
       'client_id': clientId,
+      if (clientSecret.isNotEmpty) 'client_secret': clientSecret,
       'refresh_token': current.refreshToken,
       'grant_type': 'refresh_token',
     });

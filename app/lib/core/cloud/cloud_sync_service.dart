@@ -175,6 +175,33 @@ class CloudSyncService extends ChangeNotifier {
   Set<String> get pendingUploads =>
       Set<String>.unmodifiable(_manifest.pendingUploads);
 
+  String get configFilePath =>
+      GoogleDriveOAuthConfig.configFile(_dataRootDir).path;
+
+  Future<GoogleDriveOAuthConfig> loadOAuthConfig() =>
+      GoogleDriveOAuthConfig.load(_dataRootDir);
+
+  Future<bool> hasOAuthClientId() async {
+    if (_authStore == null) return true;
+    final config = await GoogleDriveOAuthConfig.load(_dataRootDir);
+    return config.hasCurrentPlatformClientId;
+  }
+
+  Future<void> saveOAuthConfig({
+    String? desktopClientId,
+    String? desktopClientSecret,
+    String? androidClientId,
+  }) async {
+    await GoogleDriveOAuthConfig.save(
+      _dataRootDir,
+      desktopClientId: desktopClientId,
+      desktopClientSecret: desktopClientSecret,
+      androidClientId: androidClientId,
+    );
+    _lastError = null;
+    notifyListeners();
+  }
+
   /// Loads persisted manifest and encrypted OAuth credentials (if present).
   Future<void> initialize() async {
     _manifest = await CloudSyncManifest.load(_dataRootDir);

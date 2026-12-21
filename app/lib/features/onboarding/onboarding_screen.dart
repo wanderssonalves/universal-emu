@@ -1,18 +1,22 @@
 import 'package:flutter/material.dart';
 
 import '../cores/cores_screen.dart';
+import '../settings/tabs/cloud_drive_setup_dialog.dart';
+import '../../core/cloud/cloud_sync_service.dart';
 import '../../core/profile/player_profile.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/brand_mark.dart';
 
 /// Tela de boas-vindas exibida apenas na primeira abertura da aplicação:
-/// Tour rápido + escolha de motores para baixar + RetroAchievements (opcional).
+/// Tour rápido + escolha de motores para baixar + RetroAchievements (opcional)
+/// + Google Drive Cloud Sync (opcional).
 class OnboardingScreen extends StatefulWidget {
   final VoidCallback onComplete;
   final List<CoreItem> cores;
   final Set<String> readyCoreIds;
   final Future<bool> Function(String coreId)? onInstallCore;
+  final CloudSyncService? cloudSyncService;
 
   const OnboardingScreen({
     super.key,
@@ -20,6 +24,7 @@ class OnboardingScreen extends StatefulWidget {
     this.cores = const [],
     this.readyCoreIds = const {},
     this.onInstallCore,
+    this.cloudSyncService,
   });
 
   @override
@@ -35,10 +40,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   bool _loggingIn = false;
   String? _raFeedback;
   bool _raSuccess = false;
+  bool _connectingDrive = false;
+  String? _driveFeedback;
+  bool _driveSuccess = false;
   final Set<String> _selectedCoreIds = <String>{};
   final Set<String> _installedNow = <String>{};
   bool _downloadingCores = false;
   String? _downloadStatus;
+
+  CloudSyncService get _cloudService =>
+      widget.cloudSyncService ?? CloudSyncService.instance;
 
   @override
   void initState() {
@@ -139,6 +150,55 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
   }
 
+  Future<void> _connectGoogleDrive() async {
+    if (_connectingDrive) return;
+    final hasClientId = await _cloudService.hasOAuthClientId();
+    if (!hasClientId) {
+      if (!mounted) return;
+      final saved = await CloudDriveSetupDialog.show(
+        context,
+        service: _cloudService,
+      );
+      if (!saved || !mounted) return;
+    }
+    setState(() {
+      _connectingDrive = true;
+      _driveFeedback = null;
+    });
+    final ok = await _cloudService.connect();
+    if (!mounted) return;
+    if (ok) {
+      final email = _cloudService.accountEmail?.trim();
+      setState(() {
+        _connectingDrive = false;
+        _driveSuccess = true;
+        _driveFeedback = (email != null && email.isNotEmpty)
+            ? 'Google Drive conectado ($email)!'
+            : 'Google Drive conectado com sucesso!';
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      if (mounted) _goToPage(4);
+    } else {
+      setState(() {
+        _connectingDrive = false;
+        _driveSuccess = false;
+        _driveFeedback = _cloudService.lastError ??
+            'Não foi possível conectar ao Google Drive.';
+      });
+    }
+  }
+
+  Future<void> _configureDriveOAuth() async {
+    if (_connectingDrive) return;
+    final saved = await CloudDriveSetupDialog.show(
+      context,
+      service: _cloudService,
+    );
+    if (saved && mounted) {
+      await _connectGoogleDrive();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -178,6 +238,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         _buildTourPage(),
                         _buildCoresPage(),
                         _buildRetroAchievementsPage(),
+                        _buildGoogleDrivePage(),
                         _buildReadyPage(),
                       ],
                     ),
@@ -186,7 +247,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      for (int i = 0; i < 4; i++)
+                      for (int i = 0; i < 5; i++)
                         AnimatedContainer(
                           duration: Motion.fast,
                           margin: const EdgeInsets.symmetric(horizontal: 4),
@@ -204,20 +265,32 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     children: [
                       if (_page > 0)
                         OutlinedButton(
-                          onPressed: _downloadingCores ? null : () => _goToPage(_page - 1),
+                          onPressed: (_downloadingCores || _connectingDrive)
+                              ? null
+                              : () => _goToPage(_page - 1),
                           child: const Text('Voltar'),
                         )
                       else
                         const SizedBox.shrink(),
                       const Spacer(),
-                      if (_page < 3)
+                      if (_page < 4)
                         FilledButton(
                           style: FilledButton.styleFrom(
                             backgroundColor: AppColors.accent,
                             foregroundColor: AppColors.onAccent,
                           ),
-                          onPressed: _downloadingCores ? null : () => _goToPage(_page + 1),
-                          child: Text(_page == 2 ? 'Continuar sem login' : 'Próximo'),
+                          onPressed: (_downloadingCores || _connectingDrive)
+                              ? null
+                              : () => _goToPage(_page + 1),
+                          child: Text(
+                            _page == 2
+                                ? (_raSuccess ? 'Próximo' : 'Continuar sem login')
+                                : _page == 3
+                                    ? (_driveSuccess || _cloudService.isConnected
+                                        ? 'Próximo'
+                                        : 'Continuar sem Drive')
+                                    : 'Próximo',
+                          ),
                         )
                       else
                         FilledButton.icon(
@@ -466,6 +539,141 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             _raFeedback!,
             style: AppTypography.caption.copyWith(
               color: _raSuccess ? AppColors.success : AppColors.danger,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildGoogleDrivePage() {
+    final connected = _driveSuccess || _cloudService.isConnected;
+    final email = _cloudService.accountEmail?.trim();
+    return ListView(
+      children: [
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            const Icon(
+              Icons.cloud_sync_rounded,
+              color: AppColors.accent,
+              size: 28,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Google Drive — Cloud Sync (Opcional)',
+                style: AppTypography.h2.copyWith(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Quer conectar sua conta do Google Drive para manter seus saves sincronizados automaticamente entre PC e celular?',
+          style: AppTypography.bodyMuted,
+        ),
+        const SizedBox(height: 18),
+        _tourCard(
+          Icons.sync_rounded,
+          'Backup automático de saves',
+          'Seus saves de bateria (.srm, .sav, .mcr) são enviados ao iniciar e encerrar cada jogo.',
+        ),
+        const SizedBox(height: 10),
+        _tourCard(
+          Icons.lock_outline_rounded,
+          'Privado na sua conta Google',
+          'Os arquivos ficam apenas no seu Google Drive, com credenciais protegidas pelo sistema.',
+        ),
+        const SizedBox(height: 18),
+        if (connected)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.success.withValues(alpha: 0.12),
+              borderRadius: Radii.mdAll,
+              border: Border.all(
+                color: AppColors.success.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.cloud_done_rounded,
+                  color: AppColors.success,
+                  size: 22,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    (email != null && email.isNotEmpty)
+                        ? 'Conectado como $email'
+                        : 'Google Drive conectado com sucesso!',
+                    style: AppTypography.body.copyWith(
+                      color: AppColors.success,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else ...[
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.accent,
+                foregroundColor: AppColors.onAccent,
+              ),
+              onPressed: _connectingDrive ? null : _connectGoogleDrive,
+              icon: _connectingDrive
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.onAccent,
+                      ),
+                    )
+                  : const Icon(Icons.add_to_drive_rounded, size: 18),
+              label: Text(
+                _connectingDrive
+                    ? 'Conectando...'
+                    : 'Sim, conectar Google Drive',
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            height: 42,
+            child: OutlinedButton(
+              onPressed: _connectingDrive ? null : () => _goToPage(4),
+              child: const Text('Não agora, configurar depois'),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _connectingDrive ? null : _configureDriveOAuth,
+              icon: const Icon(Icons.vpn_key_outlined, size: 15),
+              label: const Text('Configurar Client ID OAuth'),
+            ),
+          ),
+        ],
+        if (_driveFeedback != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            _driveFeedback!,
+            style: AppTypography.caption.copyWith(
+              color: _driveSuccess ? AppColors.success : AppColors.danger,
             ),
           ),
         ],

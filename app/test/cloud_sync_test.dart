@@ -609,4 +609,37 @@ void main() {
       ]);
     });
   });
+
+  group('GoogleDriveOAuthConfig & Onboarding Drive step', () {
+    test('parses Google Cloud installed JSON and roundtrips save/load', () async {
+      final parsed = GoogleDriveOAuthConfig.parseCredentialsJson('''
+      {
+        "installed": {
+          "client_id": "123456-abc.apps.googleusercontent.com",
+          "client_secret": "GOCSPX-test-secret"
+        }
+      }
+      ''');
+      expect(parsed, isNotNull);
+      expect(parsed!.clientId, '123456-abc.apps.googleusercontent.com');
+      expect(parsed.clientSecret, 'GOCSPX-test-secret');
+
+      final tmp = await Directory.systemTemp.createTemp('ue_oauth_cfg_');
+      addTearDown(() async {
+        if (tmp.existsSync()) await tmp.delete(recursive: true);
+      });
+
+      await GoogleDriveOAuthConfig.save(
+        tmp.path,
+        desktopClientId: parsed.clientId,
+        desktopClientSecret: parsed.clientSecret,
+        androidClientId: '987654-android.apps.googleusercontent.com',
+      );
+
+      final loaded = await GoogleDriveOAuthConfig.load(tmp.path);
+      expect(loaded.desktopClientId, '123456-abc.apps.googleusercontent.com');
+      expect(loaded.desktopClientSecret, 'GOCSPX-test-secret');
+      expect(loaded.androidClientId, '987654-android.apps.googleusercontent.com');
+    });
+  });
 }

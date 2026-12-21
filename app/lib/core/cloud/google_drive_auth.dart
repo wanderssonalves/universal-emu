@@ -708,7 +708,12 @@ class GoogleDriveAuthStore {
 
   Future<void> _openSystemBrowser(String url) async {
     if (Platform.isWindows) {
-      await Process.start('cmd', <String>['/c', 'start', '', url]);
+      // rundll32 url.dll,FileProtocolHandler invokes ShellExecute directly
+      // without cmd.exe interpreting '&' query separators as shell operators.
+      await Process.start(
+        'rundll32',
+        <String>['url.dll,FileProtocolHandler', url],
+      );
     } else if (Platform.isMacOS) {
       await Process.start('open', <String>[url]);
     } else if (Platform.isLinux) {

@@ -102,7 +102,10 @@ class _CloudDriveSetupDialogState extends State<CloudDriveSetupDialog> {
     const url = 'https://console.cloud.google.com/apis/credentials';
     try {
       if (Platform.isWindows) {
-        await Process.start('cmd', <String>['/c', 'start', '', url]);
+        await Process.start(
+          'rundll32',
+          <String>['url.dll,FileProtocolHandler', url],
+        );
       } else if (Platform.isMacOS) {
         await Process.start('open', <String>[url]);
       } else if (Platform.isLinux) {

@@ -297,90 +297,89 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
             ),
 
             // Barra de Ações + Metadados
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                Spacing.xxl,
-                Spacing.md,
-                Spacing.xxl,
-                Spacing.lg,
-              ),
-              child: Row(
-                children: [
-                  SizedBox(
-                    height: 46,
-                    child: FilledButton.icon(
-                      focusNode: _playFocusNode,
-                      autofocus: true,
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                        widget.onPlay(_selectedDiscIndex, null);
-                      },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.accent,
-                        foregroundColor: AppColors.bg,
-                        padding: const EdgeInsets.symmetric(horizontal: 28),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: Radii.smAll,
-                        ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final isCompact = constraints.maxWidth < 760;
+                final hPad = isCompact ? Spacing.lg : Spacing.xxl;
+                final playButton = SizedBox(
+                  height: 46,
+                  child: FilledButton.icon(
+                    focusNode: _playFocusNode,
+                    autofocus: true,
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      widget.onPlay(_selectedDiscIndex, null);
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.accent,
+                      foregroundColor: AppColors.bg,
+                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: Radii.smAll,
                       ),
-                      icon: const Icon(Icons.play_arrow_rounded, size: 22),
-                      label: Text(
-                        'Jogar',
-                        style: AppTypography.title.copyWith(
-                          color: AppColors.bg,
-                          fontWeight: FontWeight.w700,
-                        ),
+                    ),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 22),
+                    label: Text(
+                      'Jogar',
+                      style: AppTypography.title.copyWith(
+                        color: AppColors.bg,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                  const SizedBox(width: Spacing.xxl),
+                );
+                final controllerStat = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'CONTROLE',
+                      style: AppTypography.mono.copyWith(
+                        fontSize: 10,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    const Icon(
+                      Icons.sports_esports_rounded,
+                      size: 18,
+                      color: AppColors.text,
+                    ),
+                  ],
+                );
+                final metaWidgets = <Widget>[
                   _MetaStat(label: 'TAMANHO', value: _formatRomSize()),
-                  const SizedBox(width: Spacing.xl),
                   _MetaStat(
                     label: 'MOTOR',
-                    value: widget.coreReady ? widget.game.coreName : '${widget.game.coreName} (auto)',
+                    value: widget.coreReady
+                        ? widget.game.coreName
+                        : '${widget.game.coreName} (auto)',
                   ),
-                  const SizedBox(width: Spacing.xl),
-                  _MetaStat(label: 'TEMPO DE JOGO', value: widget.game.playTime),
-                  const SizedBox(width: Spacing.xl),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'CONTROLE',
-                        style: AppTypography.mono.copyWith(
-                          fontSize: 10,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      const Icon(
-                        Icons.sports_esports_rounded,
-                        size: 18,
-                        color: AppColors.text,
-                      ),
-                    ],
+                  _MetaStat(
+                    label: 'TEMPO DE JOGO',
+                    value: widget.game.playTime,
                   ),
-                  const Spacer(),
+                  controllerStat,
+                ];
+                final actionButtons = <Widget>[
                   _SquareAction(
-                    tooltip: _favorite ? 'Remover dos favoritos' : 'Favoritar',
-                    icon: _favorite ? Icons.star_rounded : Icons.star_border_rounded,
+                    tooltip:
+                        _favorite ? 'Remover dos favoritos' : 'Favoritar',
+                    icon: _favorite
+                        ? Icons.star_rounded
+                        : Icons.star_border_rounded,
                     iconColor: _favorite ? AppColors.accent : AppColors.text,
                     onPressed: () {
                       setState(() => _favorite = !_favorite);
                       widget.onToggleFavorite?.call();
                     },
                   ),
-                  if (widget.onPickCustomCover != null) ...[
-                    const SizedBox(width: Spacing.sm),
+                  if (widget.onPickCustomCover != null)
                     _SquareAction(
                       tooltip: 'Alterar capa',
                       icon: Icons.image_outlined,
                       onPressed: widget.onPickCustomCover!,
                     ),
-                  ],
-                  if (widget.onRemoveGame != null) ...[
-                    const SizedBox(width: Spacing.sm),
+                  if (widget.onRemoveGame != null)
                     _SquareAction(
                       tooltip: 'Remover da biblioteca',
                       icon: Icons.delete_outline_rounded,
@@ -390,44 +389,102 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                         widget.onRemoveGame!();
                       },
                     ),
-                  ],
-                ],
-              ),
+                ];
+
+                if (isCompact) {
+                  return Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      hPad,
+                      Spacing.md,
+                      hPad,
+                      Spacing.lg,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: Spacing.sm,
+                          runSpacing: Spacing.sm,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [playButton, ...actionButtons],
+                        ),
+                        const SizedBox(height: Spacing.md),
+                        Wrap(
+                          spacing: Spacing.lg,
+                          runSpacing: Spacing.sm,
+                          children: metaWidgets,
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    hPad,
+                    Spacing.md,
+                    hPad,
+                    Spacing.lg,
+                  ),
+                  child: Row(
+                    children: [
+                      playButton,
+                      const SizedBox(width: Spacing.xxl),
+                      metaWidgets[0],
+                      const SizedBox(width: Spacing.xl),
+                      metaWidgets[1],
+                      const SizedBox(width: Spacing.xl),
+                      metaWidgets[2],
+                      const SizedBox(width: Spacing.xl),
+                      metaWidgets[3],
+                      const Spacer(),
+                      for (var i = 0; i < actionButtons.length; i++) ...[
+                        if (i > 0) const SizedBox(width: Spacing.sm),
+                        actionButtons[i],
+                      ],
+                    ],
+                  ),
+                );
+              },
             ),
 
             // Sub-abas em cápsula centralizada
             Center(
-              child: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: Radii.pillAll,
-                  border: Border.all(color: AppColors.borderSubtle),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _DetailTabPill(
-                      label: 'VISÃO GERAL',
-                      selected: _tab == 0,
-                      onTap: () => setState(() => _tab = 0),
-                    ),
-                    _DetailTabPill(
-                      label: 'SAVES',
-                      selected: _tab == 1,
-                      onTap: () => setState(() => _tab = 1),
-                    ),
-                    _DetailTabPill(
-                      label: 'CONQUISTAS',
-                      selected: _tab == 2,
-                      onTap: () => setState(() => _tab = 2),
-                    ),
-                    _DetailTabPill(
-                      label: 'INFORMAÇÕES',
-                      selected: _tab == 3,
-                      onTap: () => setState(() => _tab = 3),
-                    ),
-                  ],
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: Radii.pillAll,
+                    border: Border.all(color: AppColors.borderSubtle),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _DetailTabPill(
+                        label: 'VISÃO GERAL',
+                        selected: _tab == 0,
+                        onTap: () => setState(() => _tab = 0),
+                      ),
+                      _DetailTabPill(
+                        label: 'SAVES',
+                        selected: _tab == 1,
+                        onTap: () => setState(() => _tab = 1),
+                      ),
+                      _DetailTabPill(
+                        label: 'CONQUISTAS',
+                        selected: _tab == 2,
+                        onTap: () => setState(() => _tab = 2),
+                      ),
+                      _DetailTabPill(
+                        label: 'INFORMAÇÕES',
+                        selected: _tab == 3,
+                        onTap: () => setState(() => _tab = 3),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

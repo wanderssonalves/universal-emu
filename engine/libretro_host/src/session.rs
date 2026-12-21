@@ -11,7 +11,7 @@ use crossbeam_channel::{bounded, unbounded, Sender};
 use libloading::Library;
 use thiserror::Error;
 
-use crate::audio::AudioRing;
+use crate::audio::{set_fast_forward_multiplier, AudioRing};
 use crate::callbacks::{
     audio_sample_batch_callback, audio_sample_callback, clear_context, current_fps,
     environment_callback, get_memory_map_descriptors, input_poll_callback, input_state_callback,
@@ -20,6 +20,7 @@ use crate::callbacks::{
     update_analog_axes, update_input_bitmask, video_refresh_callback, CallbackContext,
 };
 use crate::ffi_types::*;
+use crate::rewind::{default_rewind_enabled, RewindBuffer, REWIND_CAPTURE_INTERVAL_FRAMES};
 use crate::state_io::{read_state_validated, write_state_atomic, StateOpResult, StateOpStatus};
 use crate::video::{FrameBuffer, PixelFormat};
 
@@ -89,6 +90,11 @@ pub fn next_op_id() -> u64 {
     NEXT_OP_ID.fetch_add(1, Ordering::SeqCst)
 }
 
+/// Retorna `true` se o usuário está autenticado no RetroAchievements com modo Hardcore ativo.
+pub fn is_ra_hardcore_active() -> bool {
+    retroachievements::get_user_info().is_some_and(|u| u.hardcore)
+}
+
 #[derive(Debug, Error)]
 pub enum HostError {
     #[error("Core não encontrado em: {0}")]
@@ -134,6 +140,10 @@ pub enum EmuCommand {
         path: PathBuf,
         reply: Option<Sender<StateOpResult>>,
     },
+    RewindStep {
+        reply: Option<Sender<bool>>,
+    },
+    SetRewindEnabled(bool),
     Stop,
 }
 
@@ -315,6 +325,23 @@ impl CoreSession {
 
     pub fn framebuffer(&self) -> Arc<RwLock<FrameBuffer>> {
         Arc::clone(&self.framebuffer)
+    }
+
+    pub fn rewind_step_sync(&self, timeout: Duration) -> bool {
+        if is_ra_hardcore_active() {
+            return false;
+        }
+        let (reply_tx, reply_rx) = bounded::<bool>(1);
+        if self
+            .cmd_tx
+            .send(EmuCommand::RewindStep {
+                reply: Some(reply_tx),
+            })
+            .is_err()
+        {
+            return false;
+        }
+        reply_rx.recv_timeout(timeout).unwrap_or(false)
     }
 
     fn wait_pending_saves(&self, max_wait: Duration) {
@@ -602,6 +629,10 @@ fn run_core_thread(
         let mut keyboard_bitmasks = [0u16; 4];
         let mut paused = false;
         let mut fast_forward = 1.0f32;
+        set_fast_forward_multiplier(1.0);
+        let mut rewind_buf = RewindBuffer::new();
+        rewind_buf.set_enabled(default_rewind_enabled());
+        let mut frame_counter: u64 = 0;
         let mut running = true;
 
         #[cfg(target_os = "windows")]
@@ -617,6 +648,7 @@ fn run_core_thread(
                     EmuCommand::Reset => {
                         retro_reset();
                         retroachievements::reset();
+                        rewind_buf.clear();
                     }
                     EmuCommand::UpdateInput { port, bitmask } => {
                         if port < 4 {
@@ -624,7 +656,10 @@ fn run_core_thread(
                         }
                         update_input_bitmask(port, bitmask);
                     }
-                    EmuCommand::SetFastForward(mult) => fast_forward = mult.clamp(0.5, 8.0),
+                    EmuCommand::SetFastForward(mult) => {
+                        fast_forward = mult.clamp(0.5, 8.0);
+                        set_fast_forward_multiplier(fast_forward);
+                    }
                     EmuCommand::SetVolume(vol) => set_audio_volume(vol),
                     EmuCommand::SwapDisc(index) => {
                         let _ = swap_disc(index);
@@ -671,6 +706,21 @@ fn run_core_thread(
                     EmuCommand::TriggerShakeOrTouch { shake, touch } => {
                         trigger_shake_or_touch(shake, touch);
                     }
+                    EmuCommand::RewindStep { reply } => {
+                        let ok = if is_ra_hardcore_active() {
+                            false
+                        } else if let Some(snapshot) = rewind_buf.pop() {
+                            retro_unserialize(snapshot.as_ptr() as *const _, snapshot.len())
+                        } else {
+                            false
+                        };
+                        if let Some(tx) = reply {
+                            let _ = tx.send(ok);
+                        }
+                    }
+                    EmuCommand::SetRewindEnabled(enabled) => {
+                        rewind_buf.set_enabled(enabled);
+                    }
                     EmuCommand::Stop => running = false,
                 }
             }
@@ -708,6 +758,9 @@ fn run_core_thread(
                                 StateOpStatus::SessionClosed,
                                 "Sessão encerrada antes de carregar o save state.",
                             ));
+                        }
+                        EmuCommand::RewindStep { reply: Some(tx) } => {
+                            let _ = tx.send(false);
                         }
                         _ => {}
                     }
@@ -756,6 +809,26 @@ fn run_core_thread(
             tick_motion_and_touch();
             retroachievements::do_frame();
 
+            frame_counter = frame_counter.wrapping_add(1);
+            if frame_counter.is_multiple_of(REWIND_CAPTURE_INTERVAL_FRAMES)
+                && rewind_buf.is_enabled()
+            {
+                let hardcore = is_ra_hardcore_active();
+                if hardcore {
+                    if !rewind_buf.is_empty() {
+                        rewind_buf.clear();
+                    }
+                } else {
+                    let size = retro_serialize_size();
+                    if rewind_buf.can_capture_size(size) {
+                        let mut snap = vec![0u8; size];
+                        if retro_serialize(snap.as_mut_ptr() as *mut _, size) {
+                            rewind_buf.push_with_hardcore_guard(snap, false);
+                        }
+                    }
+                }
+            }
+
             let target_fps = (current_fps() * fast_forward as f64).max(1.0);
             let frame_duration = Duration::from_secs_f64(1.0 / target_fps);
             let elapsed = frame_start.elapsed();
@@ -778,6 +851,7 @@ fn run_core_thread(
             let _ = std::fs::write(&sram_path, slice);
         }
 
+        set_fast_forward_multiplier(1.0);
         retroachievements::unload_game();
         clear_ra_memory_fns();
         notify_hw_context_destroy();

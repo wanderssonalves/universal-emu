@@ -1,9 +1,37 @@
 //! Pipeline de áudio: resampler linear estéreo (`core_rate -> device_rate`) +
 //! lock-free ring buffer com saída real via `cpal`.
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::HeapRb;
+
+/// Limiar de fast-forward acima do qual o áudio é suavemente silenciado para evitar estalos.
+pub const FAST_FORWARD_MUTE_THRESHOLD: f32 = 1.25;
+
+/// Passo de atenuação suave por sample (~5.3ms a 48 kHz) ao entrar em fast-forward.
+const FF_RAMP_DOWN_STEP: f32 = 1.0 / 256.0;
+
+/// Passo de restauração suave por sample (~2.6ms a 48 kHz) ao retornar para 1.0x.
+const FF_RAMP_UP_STEP: f32 = 1.0 / 128.0;
+
+static FAST_FORWARD_MULT_BITS: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
+
+/// Atualiza o multiplicador atual de fast-forward observado pelo pipeline de áudio.
+pub fn set_fast_forward_multiplier(mult: f32) {
+    let clamped = if mult.is_finite() {
+        mult.clamp(0.5, 8.0)
+    } else {
+        1.0
+    };
+    FAST_FORWARD_MULT_BITS.store(clamped.to_bits(), Ordering::Relaxed);
+}
+
+#[inline]
+pub fn fast_forward_multiplier() -> f32 {
+    f32::from_bits(FAST_FORWARD_MULT_BITS.load(Ordering::Relaxed))
+}
 
 pub struct AudioRing {
     producer: ringbuf::HeapProd<i16>,
@@ -11,6 +39,7 @@ pub struct AudioRing {
     pub input_sample_rate: f64,
     pub output_sample_rate: f64,
     volume: f32,
+    ff_gain: f32,
     // Estado do resampler linear estéreo
     frac_pos: f64,
     prev_l: f32,
@@ -90,6 +119,7 @@ impl AudioRing {
             input_sample_rate: initial_input_rate.max(8_000.0),
             output_sample_rate: output_rate,
             volume: 1.0,
+            ff_gain: 1.0,
             frac_pos: 0.0,
             prev_l: 0.0,
             prev_r: 0.0,
@@ -164,13 +194,36 @@ impl AudioRing {
 
     #[inline]
     fn to_i16(&self, sample: f32) -> i16 {
-        (sample * self.volume).clamp(i16::MIN as f32, i16::MAX as f32) as i16
+        (sample * self.volume * self.ff_gain).clamp(i16::MIN as f32, i16::MAX as f32) as i16
+    }
+
+    #[inline]
+    fn step_fast_forward_gain(&mut self) -> f32 {
+        let target = if fast_forward_multiplier() > FAST_FORWARD_MUTE_THRESHOLD {
+            0.0
+        } else {
+            1.0
+        };
+        if target < self.ff_gain {
+            self.ff_gain = (self.ff_gain - FF_RAMP_DOWN_STEP).max(0.0);
+        } else if target > self.ff_gain {
+            self.ff_gain = (self.ff_gain + FF_RAMP_UP_STEP).min(1.0);
+        }
+        target
     }
 
     /// Recebe 1 frame estéreo na taxa do core e reamostra com controle dinâmico de taxa (DRC)
     /// para evitar estalos, drift e áudio robótico.
     #[inline]
     pub fn push_sample(&mut self, left: i16, right: i16) {
+        let target_ff_gain = self.step_fast_forward_gain();
+        if target_ff_gain == 0.0 && self.ff_gain == 0.0 {
+            self.prev_l = 0.0;
+            self.prev_r = 0.0;
+            self.frac_pos = 0.0;
+            return;
+        }
+
         let cur_l = left as f32;
         let cur_r = right as f32;
 
@@ -204,5 +257,46 @@ impl AudioRing {
             self.push_sample(samples[f * 2], samples[f * 2 + 1]);
         }
         frames * 2
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fast_forward_smoothly_mutes_and_restores_gain() {
+        let rb = HeapRb::<i16>::new(4096);
+        let (producer, _consumer) = rb.split();
+        let mut ring = AudioRing {
+            producer,
+            _stream: None,
+            input_sample_rate: 48_000.0,
+            output_sample_rate: 48_000.0,
+            volume: 1.0,
+            ff_gain: 1.0,
+            frac_pos: 0.0,
+            prev_l: 0.0,
+            prev_r: 0.0,
+        };
+
+        // Em 1.0x mantém ganho cheio.
+        set_fast_forward_multiplier(1.0);
+        ring.push_sample(10_000, 10_000);
+        assert_eq!(ring.ff_gain, 1.0);
+
+        // Acima de 1.25x (2.0x) atenua suavemente até silenciar (0.0).
+        set_fast_forward_multiplier(2.0);
+        for _ in 0..300 {
+            ring.push_sample(10_000, 10_000);
+        }
+        assert_eq!(ring.ff_gain, 0.0);
+
+        // Ao voltar para 1.0x, restaura o ganho rapidamente para 1.0.
+        set_fast_forward_multiplier(1.0);
+        for _ in 0..150 {
+            ring.push_sample(10_000, 10_000);
+        }
+        assert_eq!(ring.ff_gain, 1.0);
     }
 }

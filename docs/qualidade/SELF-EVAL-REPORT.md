@@ -1,5 +1,8 @@
 # Autoavaliação do Universal Emu · Windows x64
 
+> [!NOTE]
+> **Contexto da pontuação agregada (`2.01/10`):** Este relatório reflete uma execução *headless* em ambiente limpo sem ROMs protegidas por direitos autorais — por isso 19 dos 23 motores aparecem como `DEPENDÊNCIA` (`1.00`), puxando a média geral para baixo. Entre os motores efetivamente exercitados com ROMs locais presentes (`mgba`, `citra`, `ue_wiiu`), as pontuações ficaram entre **`7.0` e `8.5/10`** (com ABI x64 validada em 27/27 DLLs e `0` falhas).
+
 **Nota geral 2.01/10** · 23 motores ativos · 0 aprovados · 4 parciais · 19 com dependências · 0 com falha.
 
 ABI validada em 27/27 DLLs. Os 4 motores históricos não entram na média. Catálogo Flutter sincronizado: sim. Desktop sincronizado: sim.

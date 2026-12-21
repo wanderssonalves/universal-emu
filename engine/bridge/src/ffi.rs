@@ -144,6 +144,22 @@ pub extern "C" fn emu_set_fast_forward(multiplier: f32) {
     ffi_catch((), || crate::set_fast_forward(multiplier));
 }
 
+/// Executa um passo de Rewind (retorna `0` em sucesso, `-1` se indisponível/hardcore/vazio).
+#[no_mangle]
+pub extern "C" fn emu_rewind_step() -> i32 {
+    ffi_catch(-1, || if crate::rewind_step() { 0 } else { -1 })
+}
+
+/// Habilita (`enabled != 0`) ou desabilita (`enabled == 0`) a captura de snapshots para Rewind.
+/// Retorna `0` em sucesso ou `-1` em erro interno.
+#[no_mangle]
+pub extern "C" fn emu_set_rewind_enabled(enabled: i32) -> i32 {
+    ffi_catch(-1, || {
+        crate::set_rewind_enabled(enabled != 0);
+        0
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn emu_swap_disc(disc_index: u32) {
     ffi_catch((), || crate::swap_disc(disc_index));
@@ -1212,6 +1228,27 @@ pub unsafe extern "C" fn emu_export_saves_zip(
     })
 }
 
+/// Restaura saves de um arquivo ZIP em `zip_path` para `save_dir` (com proteção contra Zip Slip e backup prévio).
+/// Retorna a quantidade de arquivos importados (>= 0), `-1` para ponteiros inválidos, ou `-2` em erro.
+///
+/// # Safety
+/// `save_dir` e `zip_path` devem ser nulos ou strings C terminadas em NUL válidas.
+#[no_mangle]
+pub unsafe extern "C" fn emu_import_saves_zip(
+    save_dir: *const c_char,
+    zip_path: *const c_char,
+) -> i32 {
+    ffi_catch(-3, || {
+        let (Some(dir), Some(zip)) = (cstr_to_string(save_dir), cstr_to_string(zip_path)) else {
+            return -1;
+        };
+        match crate::import_saves_zip(std::path::Path::new(&dir), std::path::Path::new(&zip)) {
+            Ok(count) => count as i32,
+            Err(_) => -2,
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1294,6 +1331,9 @@ mod tests {
                 emu_copy_frame(0, std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut()),
                 0
             );
+            assert_eq!(emu_import_saves_zip(std::ptr::null(), std::ptr::null()), -1);
+            assert_eq!(emu_set_rewind_enabled(1), 0);
+            assert_eq!(emu_rewind_step(), -1);
         }
     }
 }

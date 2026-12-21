@@ -52,6 +52,26 @@ extension _SettingsGeneralTab on _SettingsScreenState {
     }
   }
 
+  Future<void> _restoreSavesZip() async {
+    final path = await NativeBridge.instance.pickSingleFile(
+      title: 'Selecionar backup de saves (.zip)',
+    );
+    if (path == null || path.isEmpty) return;
+    final ok = await NativeBridge.instance.importSavesZip(path);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            ok
+                ? 'Backup de saves restaurado com sucesso.'
+                : 'Não foi possível restaurar o backup (.zip). Verifique o arquivo selecionado.',
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _importSwitchFirmware({required bool fromZip}) async {
     final src = fromZip
         ? await NativeBridge.instance.pickSingleFile(
@@ -263,6 +283,14 @@ extension _SettingsGeneralTab on _SettingsScreenState {
                       _backingUpSaves ? 'Compactando...' : 'Backup (.zip)',
                       style: const TextStyle(color: AppColors.onAccent),
                     ),
+                  ),
+                  FocusableButton(
+                    onPressed: _backingUpSaves ? null : _restoreSavesZip,
+                    backgroundColor: AppColors.surfaceAlt,
+                    borderColor: AppColors.border,
+                    foregroundColor: AppColors.text,
+                    borderRadius: Radii.sm,
+                    child: const Text('Restaurar (.zip)'),
                   ),
                   FocusableButton(
                     onPressed: () => NativeBridge.instance

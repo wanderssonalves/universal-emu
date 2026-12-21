@@ -1,35 +1,49 @@
 <div align="center">
   <img src="app/assets/brand/ue_mark.svg" alt="Universal_Emu Logo" width="84" />
   <h1>Universal_Emu</h1>
-  <p><strong>Hub modular de emulação com motor nativo em Rust e interface Console Archive em Flutter.</strong></p>
+  <p><strong>Hub modular de emulação multiplataforma com motor nativo em Rust e interface Console Archive em Flutter.</strong></p>
 
   <p>
     <img src="https://img.shields.io/badge/Engine-Rust-CE422B?style=flat-square&logo=rust&logoColor=white" alt="Rust Engine" />
     <img src="https://img.shields.io/badge/UI-Flutter-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter UI" />
     <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows x64" />
+    <img src="https://img.shields.io/badge/Platform-Android%20arm64--v8a-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android arm64-v8a" />
     <img src="https://img.shields.io/badge/API-Libretro%20%2B%20OpenGL%204.5-1F6FEB?style=flat-square" alt="Libretro + OpenGL 4.5" />
     <img src="https://img.shields.io/badge/RetroAchievements-rcheevos-E8A33D?style=flat-square" alt="RetroAchievements" />
+    <img src="https://img.shields.io/badge/License-MIT-4CAF50?style=flat-square" alt="MIT License" />
   </p>
 </div>
 
 ---
 
+## Download Direto
+
+Baixe a versão mais recente pronta para uso diretamente do GitHub Releases:
+
+| Plataforma | Arquivo | Download |
+| :--- | :--- | :--- |
+| **Windows x64** (Portátil) | `UniversalEmu-Windows-x64-Portable.zip` | [Baixar Windows Latest](https://github.com/wanderssonalves/universal-emu/releases/tag/windows-latest) |
+| **Android arm64-v8a** (APK) | `UniversalEmu-Android-arm64.apk` | [Baixar Android Latest](https://github.com/wanderssonalves/universal-emu/releases/tag/mobile-latest) |
+
+---
+
 ## Visão Geral
 
-O **Universal_Emu** reúne em uma única interface limpa e responsiva a execução de consoles clássicos e modernos via **Libretro**, com gerenciamento automático de cores, capas, saves, conquistas e suporte universal a controles no Windows.
+O **Universal_Emu** reúne em uma única interface limpa e responsiva a execução de consoles clássicos e modernos via **Libretro**, com motor nativo em **Rust** (`bridge.dll` no Windows x64 e `libbridge.so` no Android arm64-v8a), gerenciamento de cores, capas, saves, conquistas e suporte a controles físicos e virtuais.
 
 ### Principais Recursos
 
-- **Interface Console Archive (estilo Big Picture):**
+- **Interface Console Archive (Desktop & Mobile):**
   - **Início:** carrossel de jogos recentes, sub-abas rápidas (`Recentes`, `Favoritos`, `Conquistas`) e fundo dinâmico sutil pela capa selecionada.
   - **Biblioteca:** grade limpa com capas `2:3`, filtros dinâmicos por console (exibe apenas sistemas com jogos adicionados) e busca instantânea.
   - **Tela de Detalhes do Jogo:** hero banner, tamanho da ROM, motor, tempo de jogo, slots de save com miniatura e lista de conquistas do jogo.
-- **Emulação Nativa em Rust (`bridge.dll`):**
-  - Renderização por **software** e por **hardware OpenGL 4.5 Core** (FBO offscreen Win32) para cores 3D.
-  - Áudio de baixa latência via `cpal`, **Save States** por slot, **Quick Resume** automático ao sair e modos de tela **16:9 (Tela Cheia sem bordas)**, **4:3** e **1:1**.
-  - Importação por **Drag & Drop** na janela, scanner de pastas e download sob demanda dos motores.
+- **Emulação Nativa em Rust (`bridge.dll` / `libbridge.so`):**
+  - Renderização por **software** e por **hardware OpenGL 4.5 Core** (FBO offscreen Win32 no Windows) para cores 3D.
+  - Áudio de baixa latência via `cpal`, **Save States** por slot, **Rewind**, **Fast-Forward inteligente**, **Quick Resume** automático ao sair e modos de tela **16:9**, **4:3** e **1:1**.
+  - Importação por **Drag & Drop** (Windows), seletor de pastas/ROMs (Windows e Android) e gerenciamento integrado de motores.
 - **Controles Universais:**
-  - Thread dedicada combinando **XInput**, **gilrs** e **WinMM**, funcionando em controles Xbox, PlayStation (DualShock/DualSense), 8BitDo e controles genéricos — tanto na navegação da interface quanto dentro dos jogos.
+  - **Windows x64:** thread dedicada combinando **XInput**, **gilrs** e **WinMM**, funcionando em controles Xbox, PlayStation (DualShock/DualSense), 8BitDo e controles genéricos — tanto na navegação quanto nos jogos.
+  - **Android arm64-v8a:** controles Bluetooth/USB compatíveis com Android Gamepad API e overlay tátil integrado.
   - Mapeamento configurável por botão em **Ajustes**.
 - **Perfil, XP & RetroAchievements:**
   - Integração nativa via `rcheevos` (modos Hardcore e Casual) com cálculo automático de hash e memory maps.
@@ -37,7 +51,23 @@ O **Universal_Emu** reúne em uma única interface limpa e responsiva a execuç�
 
 ---
 
-## Sistemas suportados (23 motores)
+## Comparativo de Plataformas
+
+| Recurso | Windows x64 | Android arm64-v8a |
+| :--- | :--- | :--- |
+| **Biblioteca nativa Rust** | `bridge.dll` | `libbridge.so` |
+| **Distribuição dos cores Libretro** | Download sob demanda via `core_manager` (Buildbot) | Empacotados no APK em `jniLibs/arm64-v8a/` |
+| **Renderização 3D / Vídeo** | Software + OpenGL 4.5 Core (FBO offscreen Win32) | Software + superfície nativa Android |
+| **Consoles modernos standalone** | RPCS3, Vita3K, Cemu e Ryujinx (via launcher) | Não aplicável (foco em cores Libretro embutidos) |
+| **Entrada / Controles** | Teclado, XInput, gilrs, WinMM | Controles Bluetooth/USB + controles táteis na tela |
+| **Importação de ROMs** | Drag & Drop + Scanner de pastas | Seletor de arquivos/pastas Android |
+| **RetroAchievements (`rcheevos`)** | Sim (Hardcore & Casual) | Sim (Hardcore & Casual) |
+
+> **Nota técnica — Android API 29+ (W^X / `execmem`):** A partir do Android 10 (API 29), a política de segurança W^X (*Write XOR Execute*) impede que aplicativos executem bibliotecas nativas (`.so`) baixadas dinamicamente no diretório gravável de dados do app. Por esse motivo, no **Android arm64-v8a**, todos os cores Libretro suportados são empacotados diretamente dentro do APK em `app/android/app/src/main/jniLibs/arm64-v8a/` e carregados a partir do diretório nativo somente-leitura instalado pelo sistema.
+
+---
+
+## Sistemas suportados (23 motores no catálogo)
 
 | Categoria | Sistemas & Motores |
 | :--- | :--- |
@@ -46,61 +76,48 @@ O **Universal_Emu** reúne em uma única interface limpa e responsiva a execuç�
 | **PlayStation** | PS1 (`PCSX-ReARMed` HLE), PS2 (`LRPS2`), PSP (`PPSSPP`), PS Vita (`Vita3K`), PS3 (`RPCS3`) |
 | **Sega** | Master System / Game Gear (`Genesis Plus GX`), Mega Drive / CD / 32X (`PicoDrive`), Saturn (`Beetle Saturn`), Dreamcast (`Flycast`) |
 | **Outros** | Atari 2600 (`Stella`), Atari 7800 (`ProSystem`), Neo Geo Pocket (`Beetle NeoPop`) |
-| **Consoles Modernos & Custom Cores** | Wii U (`Cemu`), Nintendo Switch (`Ryujinx (experimental)` — *suporte experimental via adaptador customizado + launcher*) |
+| **Consoles Modernos (Windows)** | Wii U (`Cemu`), Nintendo Switch (`Ryujinx` — *suporte experimental via launcher*) |
 
-> **Nota:** Motores de consoles modernos podem exigir firmware/BIOS oficial fornecida pelo usuário na pasta `bios/` (configurável em **Ajustes > Pastas & BIOS**). O suporte integrado ao **Nintendo Switch** via `ue_switch_core` encontra-se em estágio **experimental**.
+> **Nota:** Motores de consoles modernos podem exigir firmware/BIOS oficial fornecida pelo usuário na pasta `bios/` (configurável em **Ajustes > Pastas & BIOS**). Para detalhes sobre os stubs experimentais de PS3, Vita e Wii U, consulte [engine/custom_cores/README.md](engine/custom_cores/README.md).
 
 ---
-
-## Como testar os emuladores no Windows x64
-
-Com o [Rust e as ferramentas de compilação](#pré-requisitos) instalados, abra o PowerShell na raiz do repositório e execute
-
-```powershell
-cargo run --manifest-path engine/Cargo.toml --release -p ue_self_eval -- --seconds 10
-```
-
-O comando procura o Universal Emu na Área de Trabalho, lê os jogos cadastrados e mede 10 segundos por jogo após a chegada do primeiro frame. Os saves de teste ficam em pastas temporárias. Para medir por mais tempo, troque `10` por `30`.
-
-Se a instalação estiver em outra pasta ou você quiser testar uma coleção separada, ajuste os caminhos no exemplo abaixo.
-
-```powershell
-cargo run --manifest-path engine/Cargo.toml --release -p ue_self_eval -- --desktop "D:\Universal Emu" --roms "D:\Jogos de teste" --seconds 30
-```
-
-Os resultados locais substituem os arquivos [SELF-EVAL-REPORT.md](docs/qualidade/SELF-EVAL-REPORT.md) e [SELF-EVAL-REPORT.json](docs/qualidade/SELF-EVAL-REPORT.json). Para mantê-los separados, acrescente `--out "D:\Resultados"`. O [guia de autoavaliação](docs/qualidade/SELF-EVAL.md) explica a pontuação, o uso em CI e como indicar BIOS e jogos. Use seus próprios arquivos e mantenha-os fora do Git.
 
 ## Arquitetura do Projeto
 
 ```text
 universal-emu/
-├── engine/                       # Workspace Rust (motor nativo + FFI)
-│   ├── bridge/                   # DLL C-ABI (bridge.dll) consumida pelo Flutter
-│   ├── libretro_host/            # Host Libretro: vídeo, OpenGL 4.5, áudio, saves e gamepad
-│   ├── core_manager/             # Catálogo e download/remoção de cores sob demanda
-│   ├── library/                  # Scanner de ROMs, metadados e hash
-│   ├── retroachievements/        # Integração rcheevos (conquistas, login e sessão)
-│   └── custom_cores/             # Adaptadores e cores customizados (Wii U, Vita, PS3, Switch)
-├── app/                          # Interface multiplataforma em Flutter
+├── engine/                         # Workspace Rust (motor nativo + FFI)
+│   ├── bridge/                     # Biblioteca C-ABI (bridge.dll / libbridge.so) consumida pelo Flutter
+│   ├── libretro_host/              # Host Libretro: vídeo, OpenGL 4.5, áudio, saves, rewind e gamepad
+│   ├── core_manager/               # Catálogo e gerenciamento/download de cores
+│   ├── library/                    # Scanner de ROMs, metadados e hash
+│   ├── retroachievements/          # Integração rcheevos (conquistas, login e sessão)
+│   ├── qa_runner/                  # Ferramenta de autoavaliação automatizada (ue_self_eval)
+│   └── custom_cores/               # Stubs experimentais C++/Rust (PS3, Vita, Wii U) — ver README local
+├── app/                            # Interface multiplataforma em Flutter
 │   ├── lib/
-│   │   ├── core/                 # Bridge FFI, tema Console Archive, perfil e widgets base
-│   │   └── features/             # home, library, game_detail, player, cores, profile, settings
-│   └── windows/                  # Runner Win32 (Drag & Drop, Titlebar escura, Tela cheia)
-├── cores_catalog.json            # Catálogo padrão de cores suportados
-└── launch_universal_emu.bat      # Atalho rápido de compilação e execução no Windows
+│   │   ├── core/                   # Bridge FFI, tema Console Archive, perfil e widgets base
+│   │   └── features/               # home, library, game_detail, player, cores, profile, settings
+│   ├── windows/                    # Runner Win32 (Drag & Drop, Titlebar escura, Tela cheia)
+│   └── android/                    # Projeto Android/Gradle + jniLibs/arm64-v8a/ (libbridge.so + cores)
+├── docs/                           # Documentação técnica e relatórios de qualidade
+├── cores_catalog.json              # Catálogo padrão de cores suportados
+├── LICENSE                         # Licença MIT do Universal_Emu
+└── THIRD_PARTY_NOTICES.md          # Créditos e licenças de bibliotecas, cores e fontes
 ```
 
 ---
 
-## Como Compilar e Executar (Windows)
+## Como Compilar e Executar
 
 ### Pré-requisitos
 
-- **Rust** (toolchain `stable` MSVC): https://rustup.rs/
-- **Flutter SDK** (com suporte a Windows Desktop): https://docs.flutter.dev/get-started/install
-- **Visual Studio Build Tools** (C++ Desktop Development)
+- **Rust** (toolchain `stable`): https://rustup.rs/
+- **Flutter SDK** (3.x com suporte a Windows Desktop e/ou Android): https://docs.flutter.dev/get-started/install
+- **Windows x64:** Visual Studio Build Tools (*Desktop development with C++*)
+- **Android arm64-v8a:** Android SDK + NDK, alvo Rust `aarch64-linux-android` (`rustup target add aarch64-linux-android`) e [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk)
 
-### Passo a passo
+### Windows x64
 
 1. **Compilar o motor nativo em Rust (`bridge.dll`):**
    ```powershell
@@ -108,7 +125,7 @@ universal-emu/
    cargo build --release -p bridge
    ```
 
-2. **Validar e compilar a interface Flutter (Release):**
+2. **Compilar a interface Flutter (Release):**
    ```powershell
    cd ..\app
    flutter pub get
@@ -121,7 +138,55 @@ universal-emu/
    .\build\windows\x64\runner\Release\universal_emu.exe
    ```
 
-> Para validar rapidamente em desenvolvimento sem gerar o pacote completo, você também pode executar `cargo check --workspace` em `engine/` e `flutter analyze lib` em `app/`.
+### Android arm64-v8a
+
+1. **Compilar o motor nativo em Rust (`libbridge.so`) para `arm64-v8a`:**
+   ```powershell
+   cd engine
+   cargo ndk -t arm64-v8a -o ..\app\android\app\src\main\jniLibs build --release -p bridge
+   ```
+
+2. **Garantir que os cores Libretro `.so` (`arm64-v8a`) estejam presentes em `app/android/app/src/main/jniLibs/arm64-v8a/`** (necessário devido à restrição W^X do Android API 29+).
+
+3. **Compilar o APK de release:**
+   ```powershell
+   cd ..\app
+   flutter pub get
+   flutter build apk --release --target-platform android-arm64
+   ```
+   O APK gerado estará em `app/build/app/outputs/flutter-apk/app-release.apk`.
+
+### Validação rápida (Testes e Lint)
+
+```powershell
+# Engine (Rust)
+cd engine
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets -- -D warnings
+
+# App (Flutter)
+cd ..\app
+flutter analyze lib test
+flutter test
+```
+
+---
+
+## Como testar os emuladores no Windows x64
+
+Com o Rust e as ferramentas de compilação instalados, execute na raiz do repositório:
+
+```powershell
+cargo run --manifest-path engine/Cargo.toml --release -p ue_self_eval -- --seconds 10
+```
+
+Para indicar pastas específicas de instalação e ROMs de teste:
+
+```powershell
+cargo run --manifest-path engine/Cargo.toml --release -p ue_self_eval -- --desktop "D:\Universal Emu" --roms "D:\Jogos de teste" --seconds 30
+```
+
+Os resultados locais atualizam [SELF-EVAL-REPORT.md](docs/qualidade/SELF-EVAL-REPORT.md) e [SELF-EVAL-REPORT.json](docs/qualidade/SELF-EVAL-REPORT.json). Para mantê-los separados, acrescente `--out "D:\Resultados"`. Consulte o [guia de autoavaliação](docs/qualidade/SELF-EVAL.md) para detalhes sobre a pontuação e os requisitos de BIOS/ROMs.
 
 ---
 
@@ -134,4 +199,23 @@ universal-emu/
 | Voltar / Fechar | `Esc` / `Backspace` | `B` (ou `○`) |
 | Alternar Abas | `[` / `]` | `L1` / `R1` |
 | Menu Rápido | `Esc` (no jogo) | `Start` |
-| Tela Cheia | `F11` | — |
+| Tela Cheia (Windows) | `F11` | — |
+
+---
+
+## Contribuição
+
+Contribuições são muito bem-vindas! Para colaborar:
+
+1. Faça um fork do repositório e crie uma branch descritiva (`feat/...`, `fix/...`, `docs/...`).
+2. Mantenha o código limpo e validado antes de abrir o Pull Request:
+   - Em `engine/`: `cargo test --workspace --locked` e `cargo clippy --workspace --all-targets -- -D warnings`.
+   - Em `app/`: `flutter analyze lib test` e `flutter test`.
+3. **Nunca** faça commit de ROMs, arquivos de BIOS, chaves proprietárias ou credenciais pessoais.
+4. Descreva claramente no Pull Request o problema resolvido, as plataformas testadas (Windows x64 e/ou Android arm64-v8a) e como reproduzir.
+
+---
+
+## Licença & Créditos
+
+O código-fonte do **Universal_Emu** é distribuído sob a [Licença MIT](LICENSE). Os créditos e licenças de APIs, cores Libretro, crates Rust, SDKs e fontes de terceiros estão listados em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -85,6 +85,8 @@ class NativeBridge {
       (0.0, 0.0, 0.0, 0.0);
   void setVolume(double volume) {}
   void setFastForward(double multiplier) {}
+  bool rewindStep() => false;
+  bool setRewindEnabled(bool enabled) => false;
   void swapDisc(int discIndex) {}
   Future<void> initPlatformStorage() async {}
   void setSwitchMode({required bool docked, required int controllerProfile}) {}
@@ -164,6 +166,7 @@ class NativeBridge {
       (summary: null, error: 'Indisponível na Web');
   Future<String?> scaffoldEmuDeckFolders() async => null;
   Future<String?> backupSavesZip() async => null;
+  Future<bool> importSavesZip(String zipPath) async => false;
   Future<void> openFolderInExplorer(String path) async {}
   Future<String?> getSwitchFirmwareVersion() async => null;
   Future<({String? version, String? error})> installSwitchFirmware(String sourcePath) async =>

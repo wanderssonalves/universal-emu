@@ -36,6 +36,8 @@ class NativeBridge {
   _EmuSendInputDart? _sendInput;
   _EmuSetFloatDart? _setVolume;
   _EmuSetFloatDart? _setFastForward;
+  _EmuIntVoidDart? _rewindStep;
+  _EmuIntFromIntDart? _setRewindEnabled;
   _EmuSwapDiscDart? _swapDisc;
   _EmuSetSwitchModeDart? _setSwitchMode;
   _EmuTriggerShakeDart? _triggerShakeOrTouch;
@@ -218,6 +220,20 @@ class NativeBridge {
           _EmuSetCoreResolutionDart>('emu_set_core_resolution');
     } catch (_) {
       _setCoreResolution = null;
+    }
+
+    try {
+      _rewindStep = lib.lookupFunction<_EmuIntVoidNative, _EmuIntVoidDart>(
+          'emu_rewind_step');
+    } catch (_) {
+      _rewindStep = null;
+    }
+
+    try {
+      _setRewindEnabled = lib.lookupFunction<_EmuIntFromIntNative,
+          _EmuIntFromIntDart>('emu_set_rewind_enabled');
+    } catch (_) {
+      _setRewindEnabled = null;
     }
 
     try {
@@ -419,6 +435,22 @@ class NativeBridge {
   void setFastForward(double multiplier) {
     _ensureLoaded();
     _setFastForward?.call(multiplier);
+  }
+
+  /// Executa um passo de rewind (restaura o snapshot anterior no ring buffer).
+  bool rewindStep() {
+    _ensureLoaded();
+    final fn = _rewindStep;
+    if (fn == null) return false;
+    return fn() == 0;
+  }
+
+  /// Habilita ou desabilita a captura de snapshots de rewind em tempo real.
+  bool setRewindEnabled(bool enabled) {
+    _ensureLoaded();
+    final fn = _setRewindEnabled;
+    if (fn == null) return false;
+    return fn(enabled ? 1 : 0) == 0;
   }
 
   void swapDisc(int discIndex) {

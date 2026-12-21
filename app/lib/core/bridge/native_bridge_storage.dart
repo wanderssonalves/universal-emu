@@ -431,6 +431,34 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     }
   }
 
+  /// Restaura saves a partir de um backup `.zip` validado contra Zip Slip via bridge nativa.
+  Future<bool> importSavesZip(String zipPath) async {
+    _ensureLoaded();
+    if (_lib == null) return false;
+    final destDir = savesDir;
+    return Isolate.run(() {
+      try {
+        final lib = NativeBridge._openLibrary();
+        if (lib == null || !lib.providesSymbol('emu_import_saves_zip')) {
+          return false;
+        }
+        final fn = lib.lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>(
+          'emu_import_saves_zip',
+        );
+        final dirPtr = destDir.toNativeUtf8();
+        final zipPtr = zipPath.toNativeUtf8();
+        try {
+          return fn(dirPtr, zipPtr) >= 0;
+        } finally {
+          calloc.free(dirPtr);
+          calloc.free(zipPtr);
+        }
+      } catch (_) {
+        return false;
+      }
+    });
+  }
+
   Future<void> openFolderInExplorer(String path) async {
     if (!Platform.isWindows) return;
     try {

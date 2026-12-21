@@ -182,6 +182,9 @@ typedef _EmuRaReadDart = int Function(Pointer<Uint8> outBuf, int outCap);
 typedef _EmuSetIntNative = Void Function(Int32 val);
 typedef _EmuSetIntDart = void Function(int val);
 
+typedef _EmuIntFromIntNative = Int32 Function(Int32 val);
+typedef _EmuIntFromIntDart = int Function(int val);
+
 typedef _EmuSwitchFwGetNative = Int32 Function(
   Pointer<Utf8> coresDir,
   Pointer<Utf8> sysDir,

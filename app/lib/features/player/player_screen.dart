@@ -12,6 +12,7 @@ import '../../core/bridge/native_bridge.dart';
 import '../../core/profile/player_profile.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
+import '../../core/theme/tokens.dart';
 import 'mobile_touch_controls.dart';
 import 'widgets/player_hud_overlay.dart';
 import 'widgets/player_quick_menu.dart';
@@ -208,6 +209,10 @@ class _PlayerScreenState extends State<PlayerScreen>
       final globalAspect = map['globalAspect'] as String?;
       final globalFilter = map['globalFilter'] as String?;
       final playerVolume = (map['playerVolume'] as num?)?.toDouble();
+      final rewindEnabled = map['rewindEnabled'] as bool?;
+      if (rewindEnabled != null) {
+        NativeBridge.instance.setRewindEnabled(rewindEnabled);
+      }
 
       final bindings = map['bindings'] as Map<String, dynamic>?;
       final parsed = <LogicalKeyboardKey, int>{};
@@ -654,6 +659,15 @@ class _PlayerScreenState extends State<PlayerScreen>
       _showToast('Agitar Controle (Shake) / Toque enviado');
       return true;
     }
+    if (key == LogicalKeyboardKey.backspace &&
+        !_showMenu &&
+        !_paused &&
+        pressed &&
+        !_customKeyMap.containsKey(LogicalKeyboardKey.backspace)) {
+      final rewound = NativeBridge.instance.rewindStep();
+      _showToast(rewound ? 'Rewind' : 'Rewind indisponível');
+      return true;
+    }
 
     final customBit = _customKeyMap[key];
     if (customBit != null) {
@@ -1033,6 +1047,50 @@ class _PlayerScreenState extends State<PlayerScreen>
                   });
                 },
                 onExit: _exitPlayer,
+              ),
+            if (_speed > 1.0)
+              Positioned(
+                top: 12,
+                right: 12,
+                child: SafeArea(
+                  child: IgnorePointer(
+                    child: Container(
+                      key: const ValueKey('player-speed-badge'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.scrim.withValues(alpha: 0.68),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: brand.primary.withValues(alpha: 0.7),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.fast_forward_rounded,
+                            size: 13,
+                            color: brand.primary,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _speed == _speed.roundToDouble()
+                                ? '${_speed.toInt()}x'
+                                : '${_speed.toStringAsFixed(1)}x',
+                            style: AppTypography.mono.copyWith(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.text,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
             if (_raBanner != null) PlayerAchievementBanner(banner: _raBanner!),
             if (_toastMessage != null)

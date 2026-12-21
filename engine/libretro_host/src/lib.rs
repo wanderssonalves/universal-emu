@@ -6,11 +6,13 @@ pub mod ffi_types;
 #[cfg(target_os = "windows")]
 pub mod hid_pad;
 pub mod hw_render;
+pub mod rewind;
 pub mod session;
 pub mod state_io;
 pub mod video;
 pub mod winmm_pad;
 
+pub use rewind::RewindBuffer;
 pub use session::{CoreSession, EmuCommand, HostError, SessionConfig};
 pub use state_io::{StateOpResult, StateOpStatus};
 pub use video::{FrameBuffer, PixelFormat};

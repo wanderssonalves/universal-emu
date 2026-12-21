@@ -153,6 +153,131 @@ pub fn export_saves_zip(save_dir: String, dest_zip_path: String) -> Result<usize
     Ok(count)
 }
 
+fn sanitize_zip_entry_path(raw_name: &str) -> Result<PathBuf, String> {
+    if raw_name.is_empty() {
+        return Err("Entrada ZIP vazia.".to_string());
+    }
+    if raw_name.starts_with('/') || raw_name.starts_with('\\') {
+        return Err(format!("Caminho absoluto rejeitado no ZIP: '{raw_name}'"));
+    }
+    if raw_name.contains('\0') {
+        return Err(format!("Caminho com byte NUL rejeitado no ZIP: '{raw_name}'"));
+    }
+    let bytes = raw_name.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(format!(
+            "Prefixo de unidade Windows rejeitado no ZIP: '{raw_name}'"
+        ));
+    }
+
+    let normalized = raw_name.replace('\\', "/");
+    let mut rel = PathBuf::new();
+    for segment in normalized.split('/') {
+        if segment.is_empty() || segment == "." {
+            continue;
+        }
+        if segment == ".." {
+            return Err(format!(
+                "Tentativa de Zip Slip ('..') rejeitada no ZIP: '{raw_name}'"
+            ));
+        }
+        rel.push(segment);
+    }
+
+    for comp in rel.components() {
+        if !matches!(comp, std::path::Component::Normal(_)) {
+            return Err(format!(
+                "Componente de caminho inseguro rejeitado no ZIP: '{raw_name}'"
+            ));
+        }
+    }
+
+    Ok(rel)
+}
+
+fn dir_has_files(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_symlink() {
+            continue;
+        }
+        if ft.is_file() {
+            return true;
+        }
+        if ft.is_dir() && dir_has_files(&entry.path()) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Restaura saves de um arquivo ZIP em `zip_path` para `save_dir`.
+/// Rejeita qualquer entrada com path traversal (`..`, `/` ou `\` inicial, ou prefixo de unidade Windows).
+/// Antes de extrair, cria um backup prévio de `save_dir` caso já contenha arquivos.
+/// Retorna a quantidade de arquivos restaurados.
+pub fn import_saves_zip(save_dir: &Path, zip_path: &Path) -> Result<usize, String> {
+    if !zip_path.is_file() {
+        return Err(format!(
+            "Arquivo ZIP de saves não encontrado: '{}'",
+            zip_path.display()
+        ));
+    }
+
+    let file = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+
+    // Passagem 1: valida todas as entradas antes de alterar o disco.
+    let mut validated: Vec<(usize, PathBuf, bool)> = Vec::with_capacity(archive.len());
+    for i in 0..archive.len() {
+        let entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        let raw_name = entry.name().to_string();
+        let is_dir = entry.is_dir() || raw_name.ends_with('/') || raw_name.ends_with('\\');
+        let rel = sanitize_zip_entry_path(&raw_name)?;
+        validated.push((i, rel, is_dir));
+    }
+
+    // Cria backup pré-importação caso save_dir já possua arquivos.
+    if save_dir.is_dir() && dir_has_files(save_dir) {
+        let mut backup_path = save_dir.with_file_name("saves_pre_import_backup.zip");
+        if backup_path == zip_path {
+            backup_path = save_dir.with_file_name("saves_pre_import_backup_prev.zip");
+        }
+        export_saves_zip(
+            save_dir.to_string_lossy().into_owned(),
+            backup_path.to_string_lossy().into_owned(),
+        )?;
+    }
+
+    std::fs::create_dir_all(save_dir).map_err(|e| e.to_string())?;
+
+    // Passagem 2: extrai arquivos validados.
+    let mut count = 0usize;
+    for (idx, rel, is_dir) in validated {
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        let target = save_dir.join(&rel);
+        if is_dir {
+            std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut entry = archive.by_index(idx).map_err(|e| e.to_string())?;
+        let mut out = std::fs::File::create(&target).map_err(|e| e.to_string())?;
+        std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        count += 1;
+    }
+
+    Ok(count)
+}
+
 // --- Biblioteca e Capas ---
 
 pub fn scan_roms(roms_dir: String, allowed_extensions: Vec<String>) -> Vec<String> {
@@ -294,6 +419,18 @@ pub fn set_fast_forward(multiplier: f32) {
 
 pub fn set_volume(volume: f32) {
     send_command(EmuCommand::SetVolume(volume));
+}
+
+pub fn rewind_step() -> bool {
+    let Some(session) = active_session() else {
+        return false;
+    };
+    session.rewind_step_sync(Duration::from_millis(500))
+}
+
+pub fn set_rewind_enabled(enabled: bool) {
+    libretro_host::rewind::set_default_rewind_enabled(enabled);
+    send_command(EmuCommand::SetRewindEnabled(enabled));
 }
 
 pub fn swap_disc(disc_index: u32) {
@@ -515,6 +652,93 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, vec!["game1.srm", "gba/game2.sav"]);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn import_saves_zip_roundtrip_and_pre_import_backup() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("ue_bridge_import_rt_{nanos}"));
+        let src_saves = root.join("src_saves");
+        let dst_saves = root.join("dst_saves");
+        fs::create_dir_all(src_saves.join("snes")).unwrap();
+        fs::create_dir_all(&dst_saves).unwrap();
+
+        fs::write(src_saves.join("mario.srm"), b"new_mario_save").unwrap();
+        fs::write(src_saves.join("snes").join("zelda.srm"), b"new_zelda_save").unwrap();
+        fs::write(dst_saves.join("existing.srm"), b"old_existing_save").unwrap();
+
+        let exported_zip = root.join("export.zip");
+        let exported = export_saves_zip(
+            src_saves.to_string_lossy().into_owned(),
+            exported_zip.to_string_lossy().into_owned(),
+        )
+        .unwrap();
+        assert_eq!(exported, 2);
+
+        let imported = import_saves_zip(&dst_saves, &exported_zip).unwrap();
+        assert_eq!(imported, 2);
+        assert_eq!(fs::read(dst_saves.join("mario.srm")).unwrap(), b"new_mario_save");
+        assert_eq!(
+            fs::read(dst_saves.join("snes").join("zelda.srm")).unwrap(),
+            b"new_zelda_save"
+        );
+
+        let backup_zip = dst_saves.with_file_name("saves_pre_import_backup.zip");
+        assert!(backup_zip.is_file());
+        let backup_file = fs::File::open(&backup_zip).unwrap();
+        let mut backup_archive = zip::ZipArchive::new(backup_file).unwrap();
+        assert_eq!(backup_archive.len(), 1);
+        assert_eq!(backup_archive.by_index(0).unwrap().name(), "existing.srm");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn import_saves_zip_rejects_zip_slip_entries() {
+        use std::io::Write;
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("ue_bridge_zip_slip_{nanos}"));
+        let saves = root.join("saves");
+        fs::create_dir_all(&saves).unwrap();
+
+        for (idx, bad_name) in [
+            "../evil.txt",
+            "sub/../../evil.txt",
+            "/etc/passwd",
+            "\\Windows\\evil.txt",
+            "C:evil.txt",
+            "C:/evil.txt",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let zip_path = root.join(format!("bad_{idx}.zip"));
+            {
+                let f = fs::File::create(&zip_path).unwrap();
+                let mut w = zip::ZipWriter::new(f);
+                let opts = zip::write::SimpleFileOptions::default();
+                w.start_file("ok.srm", opts).unwrap();
+                w.write_all(b"safe").unwrap();
+                w.start_file(*bad_name, opts).unwrap();
+                w.write_all(b"evil").unwrap();
+                w.finish().unwrap();
+            }
+
+            let err = import_saves_zip(&saves, &zip_path).unwrap_err();
+            assert!(!err.is_empty());
+            // Nenhuma extração parcial deve ocorrer quando o ZIP contém entrada maliciosa.
+            assert!(!saves.join("ok.srm").exists());
+            assert!(!root.join("evil.txt").exists());
+        }
 
         let _ = fs::remove_dir_all(&root);
     }

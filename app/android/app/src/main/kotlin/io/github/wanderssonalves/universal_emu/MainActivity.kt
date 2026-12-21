@@ -1,5 +1,6 @@
 package io.github.wanderssonalves.universal_emu
 
+import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -12,6 +13,8 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
     private val channelName = "universal_emu/android"
+    private val oauthRedirectScheme = "io.github.wanderssonalves.universal_emu"
+    private var pendingOAuthResult: MethodChannel.Result? = null
 
     private val openMultipleDocumentsLauncher: ActivityResultLauncher<Array<String>> =
         registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -59,6 +62,7 @@ class MainActivity : FlutterFragmentActivity() {
                 )
                 "protectSecret" -> raKeystoreHelper.handleProtectSecret(call.arguments, result)
                 "unprotectSecret" -> raKeystoreHelper.handleUnprotectSecret(call.arguments, result)
+                "launchOAuthUrl" -> handleLaunchOAuthUrl(call.argument<String>("url"), result)
                 else -> result.notImplemented()
             }
         }
@@ -81,7 +85,34 @@ class MainActivity : FlutterFragmentActivity() {
         return super.onGenericMotionEvent(event)
     }
 
+    private fun handleLaunchOAuthUrl(url: String?, result: MethodChannel.Result) {
+        if (url.isNullOrBlank()) {
+            result.error("INVALID_ARG", "Missing OAuth URL.", null)
+            return
+        }
+        pendingOAuthResult?.error("CANCELLED", "Superseded by a new OAuth request.", null)
+        pendingOAuthResult = result
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Exception) {
+            pendingOAuthResult = null
+            result.error("LAUNCH_FAILED", e.message ?: "Unable to open OAuth URL.", null)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val data = intent.data
+        if (data?.scheme == oauthRedirectScheme) {
+            pendingOAuthResult?.success(data.toString())
+            pendingOAuthResult = null
+        }
+    }
+
     override fun onDestroy() {
+        pendingOAuthResult?.error("CANCELLED", "Activity destroyed before OAuth completed.", null)
+        pendingOAuthResult = null
         gamepadHandler.dispose()
         safRomImporter.dispose()
         videoTextureHandler.disposeAll()

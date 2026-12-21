@@ -323,6 +323,8 @@ extension _SettingsGeneralTab on _SettingsScreenState {
             },
           ),
         ),
+        const SizedBox(height: Spacing.lg),
+        const CloudSyncCard(),
         if (!_isAndroid) ...[
           const SizedBox(height: Spacing.xl),
           Text(

@@ -1,0 +1,663 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/services.dart' show MethodChannel;
+
+import '../bridge/native_bridge.dart';
+import 'cloud_sync_manifest.dart';
+
+const String kGoogleDriveScope = 'https://www.googleapis.com/auth/drive.file';
+const String kGoogleAuthEndpoint = 'https://accounts.google.com/o/oauth2/v2/auth';
+const String kGoogleTokenEndpoint = 'https://oauth2.googleapis.com/token';
+const String kGoogleRevokeEndpoint = 'https://oauth2.googleapis.com/revoke';
+const String kGoogleDriveAboutEndpoint =
+    'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)';
+const String kAndroidOAuthRedirectUri =
+    'io.github.wanderssonalves.universal_emu:/oauth2redirect';
+
+const String _kEnvDesktopClientId =
+    String.fromEnvironment('GOOGLE_DRIVE_CLIENT_ID_DESKTOP');
+const String _kEnvAndroidClientId =
+    String.fromEnvironment('GOOGLE_DRIVE_CLIENT_ID_ANDROID');
+
+const MethodChannel _kAndroidAuthChannel =
+    MethodChannel('universal_emu/android');
+
+const String _kPkceCharset =
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
+
+/// Pure-Dart RFC 7636 PKCE code verifier (43..128 unreserved characters).
+String generateCodeVerifier({int length = 64, Random? random}) {
+  if (length < 43 || length > 128) {
+    throw RangeError.range(length, 43, 128, 'length');
+  }
+  final rng = random ?? Random.secure();
+  final chars = List<int>.generate(
+    length,
+    (_) => _kPkceCharset.codeUnitAt(rng.nextInt(_kPkceCharset.length)),
+    growable: false,
+  );
+  return String.fromCharCodes(chars);
+}
+
+/// Pure-Dart RFC 7636 PKCE S256 challenge: `BASE64URL-ENCODE(SHA256(ASCII(verifier)))`
+/// without `=` padding.
+String computeS256Challenge(String verifier) {
+  final digest = sha256Bytes(ascii.encode(verifier));
+  return base64Url.encode(digest).replaceAll('=', '');
+}
+
+/// Cryptographically random anti-CSRF `state` token (base64url without padding).
+String generateState({int byteLength = 24, Random? random}) {
+  final rng = random ?? Random.secure();
+  final bytes = List<int>.generate(byteLength, (_) => rng.nextInt(256));
+  return base64Url.encode(bytes).replaceAll('=', '');
+}
+
+/// Exception thrown during Google Drive OAuth2 authentication or token refresh.
+class GoogleDriveAuthException implements Exception {
+  final String message;
+  final int? statusCode;
+
+  const GoogleDriveAuthException(this.message, {this.statusCode});
+
+  @override
+  String toString() => statusCode != null
+      ? 'GoogleDriveAuthException($statusCode): $message'
+      : 'GoogleDriveAuthException: $message';
+}
+
+/// OAuth2 client configuration resolved from `--dart-define` and optional
+/// `<data_root>/cloud_sync_config.json`. Never embeds a `client_secret`.
+class GoogleDriveOAuthConfig {
+  static const String configFileName = 'cloud_sync_config.json';
+
+  final String desktopClientId;
+  final String androidClientId;
+
+  const GoogleDriveOAuthConfig({
+    required this.desktopClientId,
+    required this.androidClientId,
+  });
+
+  String get currentPlatformClientId =>
+      Platform.isAndroid ? androidClientId : desktopClientId;
+
+  static Future<GoogleDriveOAuthConfig> load(String dataRootDir) async {
+    var desktop = _kEnvDesktopClientId.trim();
+    var android = _kEnvAndroidClientId.trim();
+
+    final file = File('$dataRootDir${Platform.pathSeparator}$configFileName');
+    if (file.existsSync()) {
+      try {
+        final raw = await file.readAsString();
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          final fileDesktop = (decoded['desktopClientId'] ??
+                  decoded['GOOGLE_DRIVE_CLIENT_ID_DESKTOP'] ??
+                  decoded['desktop_client_id'])
+              ?.toString()
+              .trim();
+          final fileAndroid = (decoded['androidClientId'] ??
+                  decoded['GOOGLE_DRIVE_CLIENT_ID_ANDROID'] ??
+                  decoded['android_client_id'])
+              ?.toString()
+              .trim();
+          if (fileDesktop != null && fileDesktop.isNotEmpty) {
+            desktop = fileDesktop;
+          }
+          if (fileAndroid != null && fileAndroid.isNotEmpty) {
+            android = fileAndroid;
+          }
+        }
+      } catch (_) {
+        // Ignore malformed config file and fall back to compile-time defines.
+      }
+    }
+
+    return GoogleDriveOAuthConfig(
+      desktopClientId: desktop,
+      androidClientId: android,
+    );
+  }
+}
+
+/// Stored OAuth2 token bundle persisted in encrypted form.
+class GoogleDriveTokens {
+  final String accessToken;
+  final String refreshToken;
+  final DateTime expiresAtUtc;
+  final String? accountEmail;
+
+  const GoogleDriveTokens({
+    required this.accessToken,
+    required this.refreshToken,
+    required this.expiresAtUtc,
+    this.accountEmail,
+  });
+
+  bool isExpiringWithin(Duration margin, {DateTime? nowUtc}) {
+    final now = (nowUtc ?? DateTime.now().toUtc());
+    return !now.add(margin).isBefore(expiresAtUtc);
+  }
+
+  GoogleDriveTokens copyWith({
+    String? accessToken,
+    String? refreshToken,
+    DateTime? expiresAtUtc,
+    String? accountEmail,
+  }) {
+    return GoogleDriveTokens(
+      accessToken: accessToken ?? this.accessToken,
+      refreshToken: refreshToken ?? this.refreshToken,
+      expiresAtUtc: expiresAtUtc ?? this.expiresAtUtc,
+      accountEmail: accountEmail ?? this.accountEmail,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'access_token': accessToken,
+        'refresh_token': refreshToken,
+        'expiresAtUtc': expiresAtUtc.toUtc().toIso8601String(),
+        if (accountEmail != null) 'accountEmail': accountEmail,
+      };
+
+  static GoogleDriveTokens? fromJson(Map<String, dynamic> json) {
+    final access = json['access_token'] as String?;
+    final refresh = json['refresh_token'] as String?;
+    final expiresStr = json['expiresAtUtc'] as String?;
+    if (access == null ||
+        access.isEmpty ||
+        refresh == null ||
+        refresh.isEmpty ||
+        expiresStr == null) {
+      return null;
+    }
+    final expires = DateTime.tryParse(expiresStr)?.toUtc();
+    if (expires == null) return null;
+    return GoogleDriveTokens(
+      accessToken: access,
+      refreshToken: refresh,
+      expiresAtUtc: expires,
+      accountEmail: json['accountEmail'] as String?,
+    );
+  }
+}
+
+typedef SecretProtectFn = Future<String?> Function(String plain);
+typedef SecretUnprotectFn = Future<String?> Function(String cipherB64);
+
+/// Manages Google Drive OAuth2 PKCE login, encrypted credential storage
+/// (`<data_root>/gdrive_credentials.dat`), automatic token refresh, and revoke.
+class GoogleDriveAuthStore {
+  static const String credentialsFileName = 'gdrive_credentials.dat';
+  static const Duration refreshMargin = Duration(seconds: 60);
+
+  final String dataRootDir;
+  final SecretProtectFn _protectSecret;
+  final SecretUnprotectFn _unprotectSecret;
+  final HttpClient Function() _httpClientFactory;
+  final String _tokenEndpoint;
+  final String _revokeEndpoint;
+  final String _aboutEndpoint;
+
+  GoogleDriveTokens? _tokens;
+  Future<String>? _refreshInFlight;
+
+  GoogleDriveAuthStore({
+    required this.dataRootDir,
+    SecretProtectFn? protectSecret,
+    SecretUnprotectFn? unprotectSecret,
+    HttpClient Function()? httpClientFactory,
+    String tokenEndpoint = kGoogleTokenEndpoint,
+    String revokeEndpoint = kGoogleRevokeEndpoint,
+    String aboutEndpoint = kGoogleDriveAboutEndpoint,
+  })  : _protectSecret = protectSecret ?? NativeBridge.instance.protectSecret,
+        _unprotectSecret =
+            unprotectSecret ?? NativeBridge.instance.unprotectSecret,
+        _httpClientFactory = httpClientFactory ?? HttpClient.new,
+        _tokenEndpoint = tokenEndpoint,
+        _revokeEndpoint = revokeEndpoint,
+        _aboutEndpoint = aboutEndpoint;
+
+  GoogleDriveTokens? get currentTokens => _tokens;
+  bool get isConnected => _tokens != null;
+  String? get accountEmail => _tokens?.accountEmail;
+
+  File get _credentialsFile =>
+      File('$dataRootDir${Platform.pathSeparator}$credentialsFileName');
+
+  /// Loads encrypted credentials from `<data_root>/gdrive_credentials.dat`.
+  Future<GoogleDriveTokens?> load() async {
+    final file = _credentialsFile;
+    if (!file.existsSync()) {
+      _tokens = null;
+      return null;
+    }
+    try {
+      final cipher = (await file.readAsString()).trim();
+      if (cipher.isEmpty) {
+        _tokens = null;
+        return null;
+      }
+      final plain = await _unprotectSecret(cipher);
+      if (plain == null || plain.isEmpty) {
+        _tokens = null;
+        return null;
+      }
+      final decoded = jsonDecode(plain);
+      if (decoded is Map<String, dynamic>) {
+        _tokens = GoogleDriveTokens.fromJson(decoded);
+        return _tokens;
+      }
+    } catch (_) {
+      _tokens = null;
+    }
+    return _tokens;
+  }
+
+  /// Encrypts and persists [tokens] to `<data_root>/gdrive_credentials.dat`.
+  Future<void> save(GoogleDriveTokens tokens) async {
+    final plain = jsonEncode(tokens.toJson());
+    final cipher = await _protectSecret(plain);
+    if (cipher == null || cipher.isEmpty) {
+      throw const GoogleDriveAuthException(
+        'Camada de proteção nativa indisponível para salvar credenciais do Google Drive.',
+      );
+    }
+    final dir = Directory(dataRootDir);
+    if (!dir.existsSync()) {
+      await dir.create(recursive: true);
+    }
+    final file = _credentialsFile;
+    final tmp = File('${file.path}.tmp');
+    await tmp.writeAsString(cipher, flush: true);
+    await tmp.rename(file.path);
+    _tokens = tokens;
+  }
+
+  /// Runs the platform OAuth2 PKCE flow (Windows loopback server or Android
+  /// custom scheme via `MethodChannel('universal_emu/android')`).
+  Future<GoogleDriveTokens> authenticate({
+    Duration timeout = const Duration(minutes: 3),
+  }) async {
+    final config = await GoogleDriveOAuthConfig.load(dataRootDir);
+    final clientId = config.currentPlatformClientId;
+    if (clientId.isEmpty) {
+      throw const GoogleDriveAuthException(
+        'Client ID do Google Drive não configurado. '
+        'Defina GOOGLE_DRIVE_CLIENT_ID_DESKTOP / GOOGLE_DRIVE_CLIENT_ID_ANDROID '
+        'ou configure cloud_sync_config.json.',
+      );
+    }
+
+    final verifier = generateCodeVerifier();
+    final challenge = computeS256Challenge(verifier);
+    final state = generateState();
+
+    if (Platform.isAndroid) {
+      final authUrl = _buildAuthUri(
+        clientId: clientId,
+        redirectUri: kAndroidOAuthRedirectUri,
+        codeChallenge: challenge,
+        state: state,
+      ).toString();
+
+      final callbackUrl = await _kAndroidAuthChannel.invokeMethod<String>(
+        'launchOAuthUrl',
+        <String, dynamic>{'url': authUrl},
+      ).timeout(timeout);
+
+      if (callbackUrl == null || callbackUrl.isEmpty) {
+        throw const GoogleDriveAuthException('Autenticação cancelada.');
+      }
+
+      final code = _extractValidatedCode(Uri.parse(callbackUrl), state);
+      final tokens = await _exchangeCodeForTokens(
+        clientId: clientId,
+        code: code,
+        codeVerifier: verifier,
+        redirectUri: kAndroidOAuthRedirectUri,
+      );
+      await save(tokens);
+      return tokens;
+    }
+
+    // Desktop (Windows/Linux/macOS): ephemeral loopback HTTP server.
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final redirectUri = 'http://127.0.0.1:${server.port}/callback';
+    final authUrl = _buildAuthUri(
+      clientId: clientId,
+      redirectUri: redirectUri,
+      codeChallenge: challenge,
+      state: state,
+    ).toString();
+
+    final completer = Completer<String>();
+    final sub = server.listen((HttpRequest request) async {
+      if (request.uri.path != '/callback') {
+        request.response.statusCode = HttpStatus.notFound;
+        await request.response.close();
+        return;
+      }
+
+      try {
+        final code = _extractValidatedCode(request.uri, state);
+        request.response.statusCode = HttpStatus.ok;
+        request.response.headers.contentType = ContentType.html;
+        request.response.write(_kSuccessHtmlPage);
+        await request.response.close();
+        if (!completer.isCompleted) {
+          completer.complete(code);
+        }
+      } catch (e) {
+        request.response.statusCode = HttpStatus.badRequest;
+        request.response.headers.contentType = ContentType.html;
+        request.response.write(_kErrorHtmlPage);
+        await request.response.close();
+        if (!completer.isCompleted) {
+          completer.completeError(e);
+        }
+      }
+    });
+
+    try {
+      await _openSystemBrowser(authUrl);
+      final code = await completer.future.timeout(
+        timeout,
+        onTimeout: () => throw const GoogleDriveAuthException(
+          'Tempo esgotado aguardando autorização no navegador.',
+        ),
+      );
+      final tokens = await _exchangeCodeForTokens(
+        clientId: clientId,
+        code: code,
+        codeVerifier: verifier,
+        redirectUri: redirectUri,
+      );
+      await save(tokens);
+      return tokens;
+    } finally {
+      await sub.cancel();
+      await server.close(force: true);
+    }
+  }
+
+  /// Returns a valid access token, automatically refreshing 60s before expiry.
+  Future<String> getValidAccessToken() async {
+    final current = _tokens ?? await load();
+    if (current == null) {
+      throw const GoogleDriveAuthException('Google Drive não está conectado.');
+    }
+    if (!current.isExpiringWithin(refreshMargin)) {
+      return current.accessToken;
+    }
+    return _refreshInFlight ??= _refreshAccessToken(current).whenComplete(() {
+      _refreshInFlight = null;
+    });
+  }
+
+  /// Revokes the token at Google's revoke endpoint and deletes local credentials.
+  Future<void> disconnect() async {
+    final existing = _tokens ?? await load();
+    if (existing != null) {
+      final tokenToRevoke = existing.refreshToken.isNotEmpty
+          ? existing.refreshToken
+          : existing.accessToken;
+      await _revokeTokenBestEffort(tokenToRevoke);
+    }
+    _tokens = null;
+    final file = _credentialsFile;
+    if (file.existsSync()) {
+      try {
+        await file.delete();
+      } catch (_) {}
+    }
+  }
+
+  Uri _buildAuthUri({
+    required String clientId,
+    required String redirectUri,
+    required String codeChallenge,
+    required String state,
+  }) {
+    return Uri.parse(kGoogleAuthEndpoint).replace(
+      queryParameters: <String, String>{
+        'client_id': clientId,
+        'redirect_uri': redirectUri,
+        'response_type': 'code',
+        'scope': kGoogleDriveScope,
+        'code_challenge': codeChallenge,
+        'code_challenge_method': 'S256',
+        'state': state,
+        'access_type': 'offline',
+        'prompt': 'consent',
+      },
+    );
+  }
+
+  String _extractValidatedCode(Uri callbackUri, String expectedState) {
+    final error = callbackUri.queryParameters['error'];
+    if (error != null && error.isNotEmpty) {
+      throw GoogleDriveAuthException('Autorização negada pelo Google: $error');
+    }
+    final returnedState = callbackUri.queryParameters['state'];
+    if (returnedState != expectedState) {
+      throw const GoogleDriveAuthException(
+        'Parâmetro state inválido na resposta OAuth2 (proteção CSRF).',
+      );
+    }
+    final code = callbackUri.queryParameters['code'];
+    if (code == null || code.isEmpty) {
+      throw const GoogleDriveAuthException(
+        'Código de autorização ausente no retorno OAuth2.',
+      );
+    }
+    return code;
+  }
+
+  Future<GoogleDriveTokens> _exchangeCodeForTokens({
+    required String clientId,
+    required String code,
+    required String codeVerifier,
+    required String redirectUri,
+  }) async {
+    final json = await _postForm(_tokenEndpoint, <String, String>{
+      'client_id': clientId,
+      'code': code,
+      'code_verifier': codeVerifier,
+      'redirect_uri': redirectUri,
+      'grant_type': 'authorization_code',
+    });
+
+    final accessToken = json['access_token'] as String?;
+    final refreshToken = json['refresh_token'] as String?;
+    final expiresIn = (json['expires_in'] as num?)?.toInt() ?? 3600;
+    if (accessToken == null || accessToken.isEmpty) {
+      throw const GoogleDriveAuthException(
+        'Resposta OAuth2 sem access_token.',
+      );
+    }
+    if (refreshToken == null || refreshToken.isEmpty) {
+      throw const GoogleDriveAuthException(
+        'Resposta OAuth2 sem refresh_token.',
+      );
+    }
+
+    final email = await _fetchAccountEmailBestEffort(accessToken);
+    return GoogleDriveTokens(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      expiresAtUtc: DateTime.now().toUtc().add(Duration(seconds: expiresIn)),
+      accountEmail: email,
+    );
+  }
+
+  Future<String> _refreshAccessToken(GoogleDriveTokens current) async {
+    final config = await GoogleDriveOAuthConfig.load(dataRootDir);
+    final clientId = config.currentPlatformClientId;
+    if (clientId.isEmpty) {
+      throw const GoogleDriveAuthException(
+        'Client ID ausente para renovar token do Google Drive.',
+      );
+    }
+
+    final json = await _postForm(_tokenEndpoint, <String, String>{
+      'client_id': clientId,
+      'refresh_token': current.refreshToken,
+      'grant_type': 'refresh_token',
+    });
+
+    final accessToken = json['access_token'] as String?;
+    final expiresIn = (json['expires_in'] as num?)?.toInt() ?? 3600;
+    if (accessToken == null || accessToken.isEmpty) {
+      throw const GoogleDriveAuthException(
+        'Falha ao renovar access_token do Google Drive.',
+      );
+    }
+
+    final refreshed = current.copyWith(
+      accessToken: accessToken,
+      refreshToken: (json['refresh_token'] as String?) ?? current.refreshToken,
+      expiresAtUtc: DateTime.now().toUtc().add(Duration(seconds: expiresIn)),
+    );
+    await save(refreshed);
+    return refreshed.accessToken;
+  }
+
+  Future<String?> _fetchAccountEmailBestEffort(String accessToken) async {
+    final client = _httpClientFactory();
+    try {
+      final req = await client.getUrl(Uri.parse(_aboutEndpoint));
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $accessToken');
+      final res = await req.close().timeout(const Duration(seconds: 8));
+      final body = await utf8.decodeStream(res);
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final decoded = jsonDecode(body);
+        if (decoded is Map<String, dynamic>) {
+          final user = decoded['user'];
+          if (user is Map) {
+            final email = user['emailAddress'] as String?;
+            if (email != null && email.isNotEmpty) return email;
+          }
+        }
+      }
+    } catch (_) {
+      // Optional display metadata; never fail authentication on this.
+    } finally {
+      client.close(force: true);
+    }
+    return null;
+  }
+
+  Future<void> _revokeTokenBestEffort(String token) async {
+    final client = _httpClientFactory();
+    try {
+      final req = await client.postUrl(Uri.parse(_revokeEndpoint));
+      req.headers.contentType = ContentType(
+        'application',
+        'x-www-form-urlencoded',
+        charset: 'utf-8',
+      );
+      req.write(Uri(queryParameters: <String, String>{'token': token}).query);
+      final res = await req.close().timeout(const Duration(seconds: 8));
+      await res.drain<void>();
+    } catch (_) {
+      // Best effort: local credentials are still deleted when offline.
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<Map<String, dynamic>> _postForm(
+    String url,
+    Map<String, String> fields,
+  ) async {
+    final client = _httpClientFactory();
+    try {
+      final req = await client.postUrl(Uri.parse(url));
+      req.headers.contentType = ContentType(
+        'application',
+        'x-www-form-urlencoded',
+        charset: 'utf-8',
+      );
+      req.write(Uri(queryParameters: fields).query);
+      final res = await req.close().timeout(const Duration(seconds: 15));
+      final body = await utf8.decodeStream(res);
+      final decoded = body.trim().isNotEmpty ? jsonDecode(body) : <String, dynamic>{};
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        final errMsg = decoded is Map
+            ? (decoded['error_description'] ?? decoded['error'] ?? body)
+                .toString()
+            : body;
+        throw GoogleDriveAuthException(errMsg, statusCode: res.statusCode);
+      }
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+      throw const GoogleDriveAuthException('Resposta OAuth2 inesperada.');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> _openSystemBrowser(String url) async {
+    if (Platform.isWindows) {
+      await Process.start('cmd', <String>['/c', 'start', '', url]);
+    } else if (Platform.isMacOS) {
+      await Process.start('open', <String>[url]);
+    } else if (Platform.isLinux) {
+      await Process.start('xdg-open', <String>[url]);
+    }
+  }
+}
+
+const String _kSuccessHtmlPage = '''
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Universal_Emu — Google Drive Conectado</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #10131a; color: #f3f5f8;
+           display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+    .card { background: #181d27; border: 1px solid #2b3345; border-radius: 14px;
+            padding: 32px 36px; max-width: 420px; text-align: center; }
+    h1 { font-size: 20px; margin: 0 0 10px; color: #7ce38b; }
+    p { font-size: 14px; color: #b7c0d0; margin: 0; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Google Drive conectado!</h1>
+    <p>A autorização foi concluída com sucesso. Você já pode fechar esta aba e voltar ao Universal_Emu.</p>
+  </div>
+</body>
+</html>
+''';
+
+const String _kErrorHtmlPage = '''
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Universal_Emu — Falha na Autorização</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #10131a; color: #f3f5f8;
+           display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+    .card { background: #181d27; border: 1px solid #4a262c; border-radius: 14px;
+            padding: 32px 36px; max-width: 420px; text-align: center; }
+    h1 { font-size: 20px; margin: 0 0 10px; color: #ff7b82; }
+    p { font-size: 14px; color: #b7c0d0; margin: 0; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Não foi possível concluir a autorização</h1>
+    <p>Feche esta aba e tente conectar novamente no Universal_Emu.</p>
+  </div>
+</body>
+</html>
+''';

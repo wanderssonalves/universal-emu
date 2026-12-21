@@ -12,6 +12,7 @@ import '../../../core/theme/console_branding.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/status_badge.dart';
 import 'diagnostic_exporter.dart';
+import 'tabs/cloud_sync_card.dart';
 import 'widgets/diagnostic_export_dialog.dart';
 import 'widgets/ryujinx_controller_config.dart';
 

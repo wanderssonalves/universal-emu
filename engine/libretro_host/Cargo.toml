@@ -8,7 +8,6 @@ core_manager = { path = "../core_manager" }
 cpal = "0.15"
 crossbeam-channel.workspace = true
 flate2 = "1.1"
-gilrs = "0.11"
 libloading.workspace = true
 log.workspace = true
 retroachievements = { path = "../retroachievements" }
@@ -16,3 +15,6 @@ ringbuf.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+gilrs = "0.11"

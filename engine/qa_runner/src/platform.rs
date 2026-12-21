@@ -90,6 +90,9 @@ pub use win::*;
 #[cfg(not(windows))]
 mod other {
     pub struct Job;
+    impl Drop for Job {
+        fn drop(&mut self) {}
+    }
     impl Job {
         pub fn attach(_: &std::process::Child) -> std::io::Result<Self> {
             Err(std::io::Error::other("Windows x64 necessário"))

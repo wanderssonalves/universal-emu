@@ -76,6 +76,8 @@ extension _SettingsControlsTab on _SettingsScreenState {
             ),
           ),
           const SizedBox(height: Spacing.md),
+          _buildTouchControlsPrefsCard(),
+          const SizedBox(height: Spacing.md),
           _buildBindingProfileCard(),
           const SizedBox(height: Spacing.md),
           RyujinxControllerConfig(
@@ -124,6 +126,72 @@ extension _SettingsControlsTab on _SettingsScreenState {
       globalBindings: _bindings,
       consoleBindings: _consoleBindings,
       defaults: _SettingsScreenState._defaultBindings,
+    );
+  }
+
+  Widget _buildTouchControlsPrefsCard() {
+    return Container(
+      padding: const EdgeInsets.all(Spacing.lg),
+      decoration: AppTheme.cardDecoration(radius: Radii.md),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: Spacing.sm,
+              runSpacing: Spacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Icon(
+                  Icons.touch_app_rounded,
+                  size: 18,
+                  color: AppColors.accent,
+                ),
+                Text(
+                  'Controles Virtuais & Feedback Tátil',
+                  style: AppTypography.title.copyWith(color: AppColors.text),
+                ),
+              ],
+            ),
+            const SizedBox(height: Spacing.xs),
+            SwitchListTile(
+              key: const ValueKey('toggle-touch-haptics'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Vibração tátil nos botões virtuais'),
+              subtitle: Text(
+                'Aplica feedback tátil ao tocar no D-Pad, botões de ação, ombros e atalhos na tela.',
+                style:
+                    AppTypography.caption.copyWith(color: AppColors.textMuted),
+              ),
+              value: _touchHapticsEnabled,
+              onChanged: (v) async {
+                _updateState(() => _touchHapticsEnabled = v);
+                await _saveSettings();
+              },
+            ),
+            const Divider(
+              height: Spacing.md,
+              color: AppColors.borderSubtle,
+            ),
+            SwitchListTile(
+              key: const ValueKey('toggle-auto-hide-touch'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Ocultar controles virtuais com controle físico'),
+              subtitle: Text(
+                'Esconde os botões virtuais automaticamente quando um gamepad USB/Bluetooth estiver conectado.',
+                style:
+                    AppTypography.caption.copyWith(color: AppColors.textMuted),
+              ),
+              value: _hideTouchWithGamepad,
+              onChanged: (v) async {
+                _updateState(() => _hideTouchWithGamepad = v);
+                await _saveSettings();
+              },
+            ),
+          ],
+        ),
+      ),
     );
   }
 

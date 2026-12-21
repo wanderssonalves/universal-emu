@@ -34,6 +34,8 @@ class NativeBridge {
   _EmuVoidDart? _resume;
   _EmuVoidDart? _reset;
   _EmuSendInputDart? _sendInput;
+  _EmuSendAnalogDart? _sendAnalog;
+  _EmuPollRumbleDart? _pollRumble;
   _EmuSetFloatDart? _setVolume;
   _EmuSetFloatDart? _setFastForward;
   _EmuIntVoidDart? _rewindStep;
@@ -67,8 +69,16 @@ class NativeBridge {
   _EmuPollGamepadDart? _pollUiGamepad;
   _EmuPollUiSticksDart? _pollUiSticks;
   Pointer<Float>? _stickBuf;
+  Pointer<Uint16>? _rumbleStrongBuf;
+  Pointer<Uint16>? _rumbleWeakBuf;
+
+  static const MethodChannel _kAndroidGamepadChannel =
+      MethodChannel('universal_emu/android_gamepad');
+  static const EventChannel _kAndroidGamepadEventsChannel =
+      EventChannel('universal_emu/android_gamepad_events');
 
   Stream<Map<String, dynamic>>? _androidImportProgressStream;
+  Stream<Map<String, dynamic>>? _androidGamepadEventsStream;
   String? _androidDataDir;
   String? _androidNativeLibDir;
 
@@ -156,6 +166,8 @@ class NativeBridge {
       _outW = calloc<Uint32>(1);
       _outH = calloc<Uint32>(1);
       _stickBuf = calloc<Float>(4);
+      _rumbleStrongBuf = calloc<Uint16>(1);
+      _rumbleWeakBuf = calloc<Uint16>(1);
     } catch (e) {
       stderr.writeln('[bridge] falha ao carregar simbolos essenciais: $e');
       _lib = null;
@@ -234,6 +246,20 @@ class NativeBridge {
           _EmuIntFromIntDart>('emu_set_rewind_enabled');
     } catch (_) {
       _setRewindEnabled = null;
+    }
+
+    try {
+      _sendAnalog = lib.lookupFunction<_EmuSendAnalogNative,
+          _EmuSendAnalogDart>('emu_send_analog');
+    } catch (_) {
+      _sendAnalog = null;
+    }
+
+    try {
+      _pollRumble = lib.lookupFunction<_EmuPollRumbleNative,
+          _EmuPollRumbleDart>('emu_poll_rumble');
+    } catch (_) {
+      _pollRumble = null;
     }
 
     try {
@@ -410,6 +436,101 @@ class NativeBridge {
   void sendInput(int port, int bitmask) {
     _ensureLoaded();
     _sendInput?.call(port, bitmask);
+  }
+
+  /// Envia os eixos analógicos normalizados (`-1.0..1.0`) para a porta informada.
+  bool sendAnalog(int port, double lx, double ly, double rx, double ry) {
+    _ensureLoaded();
+    final fn = _sendAnalog;
+    if (fn == null) return false;
+    return fn(port, lx, ly, rx, ry) == 0;
+  }
+
+  /// Lê o estado atual de rumble (`strong`, `weak` em `0..65535`) solicitado pelo core.
+  ({int strong, int weak})? pollRumble(int port) {
+    _ensureLoaded();
+    final fn = _pollRumble;
+    final strongPtr = _rumbleStrongBuf;
+    final weakPtr = _rumbleWeakBuf;
+    if (fn == null || strongPtr == null || weakPtr == null) return null;
+    if (fn(port, strongPtr, weakPtr) != 0) return null;
+    return (strong: strongPtr.value, weak: weakPtr.value);
+  }
+
+  /// Stream de eventos de controles físicos no Android (`input` e `devices`).
+  /// Retorna stream vazia em plataformas não-Android.
+  Stream<Map<String, dynamic>> get androidGamepadEvents {
+    if (!Platform.isAndroid) {
+      return const Stream<Map<String, dynamic>>.empty();
+    }
+    return _androidGamepadEventsStream ??= _kAndroidGamepadEventsChannel
+        .receiveBroadcastStream()
+        .map<Map<String, dynamic>>((dynamic event) {
+      if (event is Map) {
+        return event.map<String, dynamic>(
+          (dynamic key, dynamic value) => MapEntry(key.toString(), value),
+        );
+      }
+      return const <String, dynamic>{};
+    });
+  }
+
+  /// Lista controles físicos conectados no Android (`port`, `deviceId`, `name`, ...).
+  Future<List<Map<String, dynamic>>> listAndroidGamepads() async {
+    if (!Platform.isAndroid) return const <Map<String, dynamic>>[];
+    try {
+      final raw = await _kAndroidGamepadChannel
+          .invokeListMethod<dynamic>('listDevices');
+      if (raw == null) return const <Map<String, dynamic>>[];
+      return raw
+          .whereType<Map<dynamic, dynamic>>()
+          .map(
+            (m) => m.map<String, dynamic>(
+              (dynamic k, dynamic v) => MapEntry(k.toString(), v),
+            ),
+          )
+          .toList(growable: false);
+    } catch (_) {
+      return const <Map<String, dynamic>>[];
+    }
+  }
+
+  /// Ajusta a deadzone dos analógicos de controles físicos no Android (`0.0..0.95`).
+  Future<bool> setAndroidGamepadDeadzone(double deadzone) async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final ok = await _kAndroidGamepadChannel.invokeMethod<bool>(
+        'setDeadzone',
+        <String, dynamic>{'deadzone': deadzone},
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Aplica rumble (`0..65535`) ao controle físico Android da porta informada.
+  Future<bool> setAndroidRumble(
+    int port,
+    int strong,
+    int weak, {
+    bool fallbackToDeviceVibrator = true,
+  }) async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final ok = await _kAndroidGamepadChannel.invokeMethod<bool>(
+        'setRumble',
+        <String, dynamic>{
+          'port': port,
+          'strong': strong.clamp(0, 65535),
+          'weak': weak.clamp(0, 65535),
+          'fallbackToDeviceVibrator': fallbackToDeviceVibrator,
+        },
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   int pollUiGamepad() {

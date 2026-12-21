@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -71,6 +72,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _editingTouchLayout = false;
   bool _showMobileQuickBar = false;
   bool? _touchControlsOverride; // null = auto, true = force show, false = force hide
+  bool _touchHapticsEnabled = true;
+  bool _autoHideTouchWithGamepad = true;
   Offset? _touchPointerPos;
   DateTime _lastTouchDispatch = DateTime.fromMillisecondsSinceEpoch(0);
   double _shaderTime = 0.0;
@@ -100,7 +103,44 @@ class _PlayerScreenState extends State<PlayerScreen>
       (_) => _pollPlayerGamepad(),
     );
     _enterFullscreen();
+    unawaited(_loadTouchPreferences());
     _bootSession();
+  }
+
+  Future<void> _loadTouchPreferences() async {
+    try {
+      final raw = await NativeBridge.instance.loadSettingsJson();
+      if (raw == null || raw.isEmpty || !mounted) return;
+      final map = jsonDecode(raw);
+      if (map is! Map<String, dynamic>) return;
+      final haptics = (map['touchHapticsEnabled'] as bool?) ?? true;
+      final autoHide = (map['autoHideTouchWithGamepad'] as bool?) ??
+          (map['hideTouchWithGamepad'] as bool?) ??
+          true;
+      if (mounted &&
+          (haptics != _touchHapticsEnabled ||
+              autoHide != _autoHideTouchWithGamepad)) {
+        setState(() {
+          _touchHapticsEnabled = haptics;
+          _autoHideTouchWithGamepad = autoHide;
+        });
+      }
+    } catch (_) {}
+  }
+
+  bool get _rewindBlockedByHardcore =>
+      PlayerProfileStore.instance.raConnected &&
+      PlayerProfileStore.instance.raHardcore;
+
+  void _triggerRewind() {
+    if (_rewindBlockedByHardcore) {
+      _session.showToast(
+        'Rewind bloqueado no modo RetroAchievements Hardcore',
+      );
+      return;
+    }
+    final rewound = NativeBridge.instance.rewindStep();
+    _session.showToast(rewound ? 'Rewind' : 'Rewind indisponível');
   }
 
   Future<void> _bootSession() async {
@@ -336,10 +376,11 @@ class _PlayerScreenState extends State<PlayerScreen>
           ),
         );
 
+        final autoShowVirtual =
+            !_autoHideTouchWithGamepad || !_session.physicalControllerConnected;
         final showVirtualControls = isMobile &&
             (_editingTouchLayout ||
-                (_touchControlsOverride ??
-                    !_session.physicalControllerConnected));
+                (_touchControlsOverride ?? autoShowVirtual));
 
         final canvasWidget = _session.isTouchScreenConsole
             ? GestureDetector(
@@ -376,12 +417,17 @@ class _PlayerScreenState extends State<PlayerScreen>
                           child: canvasWidget,
                         ),
                       ),
-                if (showVirtualControls)
+                if (showVirtualControls && !_showMenu)
                   MobileTouchControls(
                     brand: brand,
                     coreId: widget.coreId,
                     system: widget.system,
                     isEditing: _editingTouchLayout,
+                    hapticsEnabled: _touchHapticsEnabled,
+                    speed: _session.speed,
+                    onToggleFastForward: _session.toggleFastForward,
+                    onRewind: _triggerRewind,
+                    rewindBlockedByHardcore: _rewindBlockedByHardcore,
                     onExitEditor: () {
                       setState(() => _editingTouchLayout = false);
                       _session.showToast('Layout touch salvo');
@@ -497,6 +543,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                     onShakeOrTouch: _session.triggerShakeOrTouch,
                     onOpenAchievements: _openAchievementsModal,
                     onEditTouchLayout: () {
+                      if (_touchHapticsEnabled) {
+                        HapticFeedback.selectionClick();
+                      }
                       setState(() {
                         _showMenu = false;
                         _touchControlsOverride = true;
@@ -504,9 +553,12 @@ class _PlayerScreenState extends State<PlayerScreen>
                       });
                     },
                     onToggleVirtualControls: () {
+                      if (_touchHapticsEnabled) {
+                        HapticFeedback.selectionClick();
+                      }
                       setState(() {
-                        final currentlyVisible = _touchControlsOverride ??
-                            !_session.physicalControllerConnected;
+                        final currentlyVisible =
+                            _touchControlsOverride ?? autoShowVirtual;
                         _touchControlsOverride = !currentlyVisible;
                       });
                     },

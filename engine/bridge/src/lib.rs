@@ -414,6 +414,20 @@ pub fn send_input(port: usize, bitmask: u16) {
     send_command(EmuCommand::UpdateInput { port, bitmask });
 }
 
+pub fn send_analog(port: usize, lx: i16, ly: i16, rx: i16, ry: i16) {
+    send_command(EmuCommand::UpdateAnalog {
+        port,
+        lx,
+        ly,
+        rx,
+        ry,
+    });
+}
+
+pub fn poll_rumble(port: usize) -> (u16, u16) {
+    libretro_host::callbacks::poll_rumble(port)
+}
+
 pub fn set_fast_forward(multiplier: f32) {
     send_command(EmuCommand::SetFastForward(multiplier));
 }

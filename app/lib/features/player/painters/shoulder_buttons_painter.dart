@@ -6,6 +6,7 @@ class ShoulderButton extends StatefulWidget {
   final bool isLeft;
   final int bit;
   final void Function(int bit, bool pressed) onButton;
+  final bool hapticsEnabled;
 
   const ShoulderButton({
     super.key,
@@ -13,6 +14,7 @@ class ShoulderButton extends StatefulWidget {
     required this.isLeft,
     required this.bit,
     required this.onButton,
+    this.hapticsEnabled = true,
   });
 
   @override
@@ -24,7 +26,7 @@ class _ShoulderButtonState extends State<ShoulderButton> {
 
   void _set(bool v) {
     if (_pressed == v) return;
-    if (v) HapticFeedback.lightImpact();
+    if (v && widget.hapticsEnabled) HapticFeedback.selectionClick();
     setState(() => _pressed = v);
     widget.onButton(widget.bit, v);
   }
@@ -105,6 +107,7 @@ class SystemCircleButton extends StatefulWidget {
   final Color pressedColor;
   final Color glyphColor;
   final void Function(int bit, bool pressed) onButton;
+  final bool hapticsEnabled;
 
   const SystemCircleButton({
     super.key,
@@ -115,6 +118,7 @@ class SystemCircleButton extends StatefulWidget {
     required this.pressedColor,
     required this.glyphColor,
     required this.onButton,
+    this.hapticsEnabled = true,
   });
 
   @override
@@ -126,7 +130,7 @@ class _SystemCircleButtonState extends State<SystemCircleButton> {
 
   void _set(bool v) {
     if (_pressed == v) return;
-    if (v) HapticFeedback.lightImpact();
+    if (v && widget.hapticsEnabled) HapticFeedback.selectionClick();
     setState(() => _pressed = v);
     widget.onButton(widget.bit, v);
   }

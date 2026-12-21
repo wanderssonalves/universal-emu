@@ -9,6 +9,7 @@ class PlayStationDiamond extends StatelessWidget {
   final Color baseColor;
   final Color pressedColor;
   final void Function(int bit, bool pressed) onButton;
+  final bool hapticsEnabled;
 
   const PlayStationDiamond({
     super.key,
@@ -16,6 +17,7 @@ class PlayStationDiamond extends StatelessWidget {
     required this.baseColor,
     required this.pressedColor,
     required this.onButton,
+    this.hapticsEnabled = true,
   });
 
   @override
@@ -35,6 +37,7 @@ class PlayStationDiamond extends StatelessWidget {
               baseColor: baseColor,
               pressedColor: pressedColor,
               onButton: onButton,
+              hapticsEnabled: hapticsEnabled,
             ),
           ),
           Align(
@@ -47,6 +50,7 @@ class PlayStationDiamond extends StatelessWidget {
               baseColor: baseColor,
               pressedColor: pressedColor,
               onButton: onButton,
+              hapticsEnabled: hapticsEnabled,
             ),
           ),
           Align(
@@ -59,6 +63,7 @@ class PlayStationDiamond extends StatelessWidget {
               baseColor: baseColor,
               pressedColor: pressedColor,
               onButton: onButton,
+              hapticsEnabled: hapticsEnabled,
             ),
           ),
           Align(
@@ -71,6 +76,7 @@ class PlayStationDiamond extends StatelessWidget {
               baseColor: baseColor,
               pressedColor: pressedColor,
               onButton: onButton,
+              hapticsEnabled: hapticsEnabled,
             ),
           ),
         ],
@@ -87,6 +93,7 @@ class _PsSymbolButton extends StatefulWidget {
   final Color baseColor;
   final Color pressedColor;
   final void Function(int bit, bool pressed) onButton;
+  final bool hapticsEnabled;
 
   const _PsSymbolButton({
     required this.symbol,
@@ -96,6 +103,7 @@ class _PsSymbolButton extends StatefulWidget {
     required this.baseColor,
     required this.pressedColor,
     required this.onButton,
+    required this.hapticsEnabled,
   });
 
   @override
@@ -107,7 +115,7 @@ class _PsSymbolButtonState extends State<_PsSymbolButton> {
 
   void _set(bool v) {
     if (_pressed == v) return;
-    if (v) HapticFeedback.lightImpact();
+    if (v && widget.hapticsEnabled) HapticFeedback.lightImpact();
     setState(() => _pressed = v);
     widget.onButton(widget.bit, v);
   }
@@ -204,6 +212,7 @@ class AbxyDiamond extends StatelessWidget {
   final Color pressedColor;
   final Color glyphColor;
   final void Function(int bit, bool pressed) onButton;
+  final bool hapticsEnabled;
 
   const AbxyDiamond({
     super.key,
@@ -220,6 +229,7 @@ class AbxyDiamond extends StatelessWidget {
     required this.pressedColor,
     required this.glyphColor,
     required this.onButton,
+    this.hapticsEnabled = true,
   });
 
   @override
@@ -239,6 +249,7 @@ class AbxyDiamond extends StatelessWidget {
               pressedColor: pressedColor,
               glyphColor: glyphColor,
               onButton: onButton,
+              hapticsEnabled: hapticsEnabled,
             ),
           ),
           Align(
@@ -251,6 +262,7 @@ class AbxyDiamond extends StatelessWidget {
               pressedColor: pressedColor,
               glyphColor: glyphColor,
               onButton: onButton,
+              hapticsEnabled: hapticsEnabled,
             ),
           ),
           Align(
@@ -263,6 +275,7 @@ class AbxyDiamond extends StatelessWidget {
               pressedColor: pressedColor,
               glyphColor: glyphColor,
               onButton: onButton,
+              hapticsEnabled: hapticsEnabled,
             ),
           ),
           Align(
@@ -275,6 +288,7 @@ class AbxyDiamond extends StatelessWidget {
               pressedColor: pressedColor,
               glyphColor: glyphColor,
               onButton: onButton,
+              hapticsEnabled: hapticsEnabled,
             ),
           ),
         ],
@@ -291,6 +305,7 @@ class FaceCircleButton extends StatefulWidget {
   final Color pressedColor;
   final Color glyphColor;
   final void Function(int bit, bool pressed) onButton;
+  final bool hapticsEnabled;
 
   const FaceCircleButton({
     super.key,
@@ -301,6 +316,7 @@ class FaceCircleButton extends StatefulWidget {
     required this.pressedColor,
     required this.glyphColor,
     required this.onButton,
+    this.hapticsEnabled = true,
   });
 
   @override
@@ -312,7 +328,7 @@ class _FaceCircleButtonState extends State<FaceCircleButton> {
 
   void _set(bool v) {
     if (_pressed == v) return;
-    if (v) HapticFeedback.lightImpact();
+    if (v && widget.hapticsEnabled) HapticFeedback.lightImpact();
     setState(() => _pressed = v);
     widget.onButton(widget.bit, v);
   }

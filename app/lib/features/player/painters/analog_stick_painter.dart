@@ -4,11 +4,13 @@ part of '../touch_painters.dart';
 class CirclePadStick extends StatefulWidget {
   final double size;
   final void Function(int bit, bool pressed) onButton;
+  final bool hapticsEnabled;
 
   const CirclePadStick({
     super.key,
     required this.size,
     required this.onButton,
+    this.hapticsEnabled = true,
   });
 
   @override
@@ -41,22 +43,22 @@ class _CirclePadStickState extends State<CirclePadStick> {
     final nextDown = ny > dead;
 
     if (nextLeft != _left) {
-      if (nextLeft) HapticFeedback.lightImpact();
+      if (nextLeft && widget.hapticsEnabled) HapticFeedback.lightImpact();
       _left = nextLeft;
       widget.onButton(JoypadBits.left, _left);
     }
     if (nextRight != _right) {
-      if (nextRight) HapticFeedback.lightImpact();
+      if (nextRight && widget.hapticsEnabled) HapticFeedback.lightImpact();
       _right = nextRight;
       widget.onButton(JoypadBits.right, _right);
     }
     if (nextUp != _up) {
-      if (nextUp) HapticFeedback.lightImpact();
+      if (nextUp && widget.hapticsEnabled) HapticFeedback.lightImpact();
       _up = nextUp;
       widget.onButton(JoypadBits.up, _up);
     }
     if (nextDown != _down) {
-      if (nextDown) HapticFeedback.lightImpact();
+      if (nextDown && widget.hapticsEnabled) HapticFeedback.lightImpact();
       _down = nextDown;
       widget.onButton(JoypadBits.down, _down);
     }
@@ -97,7 +99,7 @@ class _CirclePadStickState extends State<CirclePadStick> {
     return Listener(
       behavior: HitTestBehavior.opaque,
       onPointerDown: (e) {
-        HapticFeedback.lightImpact();
+        if (widget.hapticsEnabled) HapticFeedback.lightImpact();
         _update(e.localPosition);
       },
       onPointerMove: (e) => _update(e.localPosition),

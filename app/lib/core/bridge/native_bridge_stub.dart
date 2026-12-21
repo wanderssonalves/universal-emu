@@ -80,6 +80,20 @@ class NativeBridge {
   void resume() {}
   void reset() {}
   void sendInput(int port, int bitmask) {}
+  bool sendAnalog(int port, double lx, double ly, double rx, double ry) => false;
+  ({int strong, int weak})? pollRumble(int port) => null;
+  Stream<Map<String, dynamic>> get androidGamepadEvents =>
+      const Stream<Map<String, dynamic>>.empty();
+  Future<List<Map<String, dynamic>>> listAndroidGamepads() async =>
+      const <Map<String, dynamic>>[];
+  Future<bool> setAndroidGamepadDeadzone(double deadzone) async => false;
+  Future<bool> setAndroidRumble(
+    int port,
+    int strong,
+    int weak, {
+    bool fallbackToDeviceVibrator = true,
+  }) async =>
+      false;
   int pollUiGamepad() => 0;
   (double lx, double ly, double rx, double ry) pollUiSticks() =>
       (0.0, 0.0, 0.0, 0.0);

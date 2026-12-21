@@ -46,6 +46,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final Map<String, int> _folderCounts = <String, int>{};
   final Map<String, String> _standaloneExes = <String, String>{};
   bool _hideTouchWithGamepad = true;
+  bool _touchHapticsEnabled = true;
   bool _autoSaveLoad = true;
   bool _hwAccelN64Psp = false;
   final Map<String, int> _coreResolutions = <String, int>{
@@ -306,7 +307,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ConsoleBindingsResolver.parseGlobalBindings(map['bindings']);
       final savedConsoleBindings =
           ConsoleBindingsResolver.parseConsoleBindings(map['consoleBindings']);
-      final hideTouch = (map['hideTouchWithGamepad'] as bool?) ?? true;
+      final hideTouch = (map['autoHideTouchWithGamepad'] as bool?) ??
+          (map['hideTouchWithGamepad'] as bool?) ??
+          true;
+      final touchHaptics = (map['touchHapticsEnabled'] as bool?) ?? true;
       final autoSaveLoad = (map['autoSaveLoad'] as bool?) ?? true;
       final globalAspect = (map['globalAspect'] as String?) ?? 'original';
       final globalFilter = (map['globalFilter'] as String?) ?? 'crisp';
@@ -328,6 +332,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _consoleBindings = savedConsoleBindings;
           _bindingProfileVersion++;
           _hideTouchWithGamepad = hideTouch;
+          _touchHapticsEnabled = touchHaptics;
           _autoSaveLoad = autoSaveLoad;
           _globalAspect = switch (globalAspect) {
             'widescreen' => 'widescreen',
@@ -371,13 +376,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _saveSettings() async {
-    final json = jsonEncode({
+    Map<String, dynamic> existing = <String, dynamic>{};
+    try {
+      final raw = await NativeBridge.instance.loadSettingsJson();
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          existing = Map<String, dynamic>.from(decoded);
+        }
+      }
+    } catch (_) {}
+
+    existing.addAll(<String, dynamic>{
       'romFolders': _romFolders,
       'folderCounts': _folderCounts,
       'standaloneExes': _standaloneExes,
       'bindings': _bindings,
       'consoleBindings': ConsoleBindingsResolver.toJson(_consoleBindings),
       'hideTouchWithGamepad': _hideTouchWithGamepad,
+      'autoHideTouchWithGamepad': _hideTouchWithGamepad,
+      'touchHapticsEnabled': _touchHapticsEnabled,
       'autoSaveLoad': _autoSaveLoad,
       'hwAccelN64Psp': _hwAccelN64Psp,
       'coreResolutions': _coreResolutions,
@@ -393,7 +411,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'hardwareAccel': _hardwareAccel,
       'logLevel': _logLevel,
     });
-    await NativeBridge.instance.saveSettingsJson(json);
+    await NativeBridge.instance.saveSettingsJson(jsonEncode(existing));
     widget.onStandaloneChanged?.call(Map<String, String>.from(_standaloneExes));
   }
 

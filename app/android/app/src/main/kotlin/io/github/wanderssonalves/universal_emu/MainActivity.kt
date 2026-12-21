@@ -1,6 +1,8 @@
 package io.github.wanderssonalves.universal_emu
 
 import android.net.Uri
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -31,6 +33,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     private val raKeystoreHelper = RaKeystoreHelper()
     private val videoTextureHandler = VideoTextureHandler()
+    private val gamepadHandler: AndroidGamepadHandler by lazy {
+        AndroidGamepadHandler(applicationContext)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -59,9 +64,25 @@ class MainActivity : FlutterFragmentActivity() {
         }
 
         videoTextureHandler.attach(flutterEngine)
+        gamepadHandler.attach(flutterEngine)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (gamepadHandler.handleKeyEvent(event)) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (gamepadHandler.handleGenericMotionEvent(event)) {
+            return true
+        }
+        return super.onGenericMotionEvent(event)
     }
 
     override fun onDestroy() {
+        gamepadHandler.dispose()
         safRomImporter.dispose()
         videoTextureHandler.disposeAll()
         super.onDestroy()

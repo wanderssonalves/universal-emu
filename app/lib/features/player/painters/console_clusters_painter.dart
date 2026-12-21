@@ -7,6 +7,7 @@ class TwoButtonCluster extends StatelessWidget {
   final Color pressedColor;
   final Color glyphColor;
   final void Function(int bit, bool pressed) onButton;
+  final bool hapticsEnabled;
 
   const TwoButtonCluster({
     super.key,
@@ -15,6 +16,7 @@ class TwoButtonCluster extends StatelessWidget {
     required this.pressedColor,
     required this.glyphColor,
     required this.onButton,
+    this.hapticsEnabled = true,
   });
 
   @override
@@ -34,6 +36,7 @@ class TwoButtonCluster extends StatelessWidget {
               pressedColor: pressedColor,
               glyphColor: glyphColor,
               onButton: onButton,
+              hapticsEnabled: hapticsEnabled,
             ),
           ),
           Align(
@@ -46,6 +49,7 @@ class TwoButtonCluster extends StatelessWidget {
               pressedColor: pressedColor,
               glyphColor: glyphColor,
               onButton: onButton,
+              hapticsEnabled: hapticsEnabled,
             ),
           ),
         ],
@@ -61,6 +65,7 @@ class SegaSixButtonCluster extends StatelessWidget {
   final Color pressedColor;
   final Color glyphColor;
   final void Function(int bit, bool pressed) onButton;
+  final bool hapticsEnabled;
 
   const SegaSixButtonCluster({
     super.key,
@@ -69,6 +74,7 @@ class SegaSixButtonCluster extends StatelessWidget {
     required this.pressedColor,
     required this.glyphColor,
     required this.onButton,
+    this.hapticsEnabled = true,
   });
 
   @override
@@ -91,6 +97,7 @@ class SegaSixButtonCluster extends StatelessWidget {
                 pressedColor: pressedColor,
                 glyphColor: glyphColor,
                 onButton: onButton,
+                hapticsEnabled: hapticsEnabled,
               ),
               FaceCircleButton(
                 label: 'Y',
@@ -100,6 +107,7 @@ class SegaSixButtonCluster extends StatelessWidget {
                 pressedColor: pressedColor,
                 glyphColor: glyphColor,
                 onButton: onButton,
+                hapticsEnabled: hapticsEnabled,
               ),
               FaceCircleButton(
                 label: 'Z',
@@ -109,6 +117,7 @@ class SegaSixButtonCluster extends StatelessWidget {
                 pressedColor: pressedColor,
                 glyphColor: glyphColor,
                 onButton: onButton,
+                hapticsEnabled: hapticsEnabled,
               ),
             ],
           ),
@@ -124,6 +133,7 @@ class SegaSixButtonCluster extends StatelessWidget {
                 pressedColor: pressedColor,
                 glyphColor: glyphColor,
                 onButton: onButton,
+                hapticsEnabled: hapticsEnabled,
               ),
               FaceCircleButton(
                 label: 'B',
@@ -133,6 +143,7 @@ class SegaSixButtonCluster extends StatelessWidget {
                 pressedColor: pressedColor,
                 glyphColor: glyphColor,
                 onButton: onButton,
+                hapticsEnabled: hapticsEnabled,
               ),
               FaceCircleButton(
                 label: 'C',
@@ -142,6 +153,7 @@ class SegaSixButtonCluster extends StatelessWidget {
                 pressedColor: pressedColor,
                 glyphColor: glyphColor,
                 onButton: onButton,
+                hapticsEnabled: hapticsEnabled,
               ),
             ],
           ),
@@ -158,6 +170,7 @@ class N64ButtonCluster extends StatelessWidget {
   final Color pressedColor;
   final Color glyphColor;
   final void Function(int bit, bool pressed) onButton;
+  final bool hapticsEnabled;
 
   const N64ButtonCluster({
     super.key,
@@ -166,6 +179,7 @@ class N64ButtonCluster extends StatelessWidget {
     required this.pressedColor,
     required this.glyphColor,
     required this.onButton,
+    this.hapticsEnabled = true,
   });
 
   @override
@@ -187,6 +201,7 @@ class N64ButtonCluster extends StatelessWidget {
               pressedColor: pressedColor,
               glyphColor: glyphColor,
               onButton: onButton,
+              hapticsEnabled: hapticsEnabled,
             ),
           ),
           Align(
@@ -199,6 +214,7 @@ class N64ButtonCluster extends StatelessWidget {
               pressedColor: pressedColor,
               glyphColor: glyphColor,
               onButton: onButton,
+              hapticsEnabled: hapticsEnabled,
             ),
           ),
           // B (left) & A (bottom)
@@ -212,6 +228,7 @@ class N64ButtonCluster extends StatelessWidget {
               pressedColor: pressedColor,
               glyphColor: glyphColor,
               onButton: onButton,
+              hapticsEnabled: hapticsEnabled,
             ),
           ),
           Align(
@@ -224,6 +241,7 @@ class N64ButtonCluster extends StatelessWidget {
               pressedColor: pressedColor,
               glyphColor: glyphColor,
               onButton: onButton,
+              hapticsEnabled: hapticsEnabled,
             ),
           ),
         ],

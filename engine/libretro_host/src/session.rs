@@ -13,11 +13,12 @@ use thiserror::Error;
 
 use crate::audio::{set_fast_forward_multiplier, AudioRing};
 use crate::callbacks::{
-    audio_sample_batch_callback, audio_sample_callback, clear_context, current_fps,
-    environment_callback, get_memory_map_descriptors, input_poll_callback, input_state_callback,
-    install_context, notify_hw_context_destroy, notify_hw_context_reset, set_audio_volume,
-    set_switch_mode, set_system_av_info, swap_disc, tick_motion_and_touch, trigger_shake_or_touch,
-    update_analog_axes, update_input_bitmask, video_refresh_callback, CallbackContext,
+    audio_sample_batch_callback, audio_sample_callback, clear_all_rumble, clear_context,
+    current_fps, environment_callback, get_memory_map_descriptors, input_poll_callback,
+    input_state_callback, install_context, notify_hw_context_destroy, notify_hw_context_reset,
+    set_audio_volume, set_switch_mode, set_system_av_info, swap_disc, tick_motion_and_touch,
+    trigger_shake_or_touch, update_analog_axes, update_input_bitmask, video_refresh_callback,
+    CallbackContext,
 };
 use crate::ffi_types::*;
 use crate::rewind::{default_rewind_enabled, RewindBuffer, REWIND_CAPTURE_INTERVAL_FRAMES};
@@ -119,6 +120,13 @@ pub enum EmuCommand {
     Resume,
     Reset,
     UpdateInput { port: usize, bitmask: u16 },
+    UpdateAnalog {
+        port: usize,
+        lx: i16,
+        ly: i16,
+        rx: i16,
+        ry: i16,
+    },
     SetFastForward(f32),
     SetVolume(f32),
     SwapDisc(u32),
@@ -199,6 +207,8 @@ impl CoreSession {
                 if let Err(err) = res {
                     let _ = init_tx.send(Err(err));
                 }
+                clear_all_rumble();
+                crate::winmm_pad::stop_all_rumble();
                 clear_context();
             })
             .map_err(HostError::Io)?;
@@ -627,8 +637,11 @@ fn run_core_thread(
 
         // 3. Loop principal de 60 FPS (com suporte automático a controles físicos USB/Bluetooth via thread dedicada)
         let mut keyboard_bitmasks = [0u16; 4];
+        let mut virtual_analog = [[0i16; 4]; 4];
         let mut paused = false;
         let mut fast_forward = 1.0f32;
+        clear_all_rumble();
+        crate::winmm_pad::stop_all_rumble();
         set_fast_forward_multiplier(1.0);
         let mut rewind_buf = RewindBuffer::new();
         rewind_buf.set_enabled(default_rewind_enabled());
@@ -643,9 +656,15 @@ fn run_core_thread(
 
             while let Ok(cmd) = cmd_rx.try_recv() {
                 match cmd {
-                    EmuCommand::Pause => paused = true,
+                    EmuCommand::Pause => {
+                        paused = true;
+                        clear_all_rumble();
+                        crate::winmm_pad::stop_all_rumble();
+                    }
                     EmuCommand::Resume => paused = false,
                     EmuCommand::Reset => {
+                        clear_all_rumble();
+                        crate::winmm_pad::stop_all_rumble();
                         retro_reset();
                         retroachievements::reset();
                         rewind_buf.clear();
@@ -655,6 +674,24 @@ fn run_core_thread(
                             keyboard_bitmasks[port] = bitmask;
                         }
                         update_input_bitmask(port, bitmask);
+                    }
+                    EmuCommand::UpdateAnalog {
+                        port,
+                        lx,
+                        ly,
+                        rx,
+                        ry,
+                    } => {
+                        if port < 4 {
+                            virtual_analog[port] = [lx, ly, rx, ry];
+                        }
+                        update_analog_axes(
+                            port,
+                            lx as f32 / 32767.0,
+                            ly as f32 / 32767.0,
+                            rx as f32 / 32767.0,
+                            ry as f32 / 32767.0,
+                        );
                     }
                     EmuCommand::SetFastForward(mult) => {
                         fast_forward = mult.clamp(0.5, 8.0);
@@ -785,24 +822,35 @@ fn run_core_thread(
                 let kb = keyboard_bitmasks[port];
                 update_input_bitmask(port, kb | p.bitmask);
 
-                // Se não há movimento no analógico esquerdo físico, espelha o D-Pad do teclado
-                // para o analógico esquerdo (permite controlar jogos 3D de Switch/N64/PS1/Wii U/3DS no teclado).
+                // Se não há movimento no analógico esquerdo físico, usa o analógico virtual
+                // (touch/FFI) ou espelha o D-Pad do teclado para o analógico esquerdo.
+                let va = virtual_analog[port];
                 let (mut lx, mut ly) = (p.lx, p.ly);
                 if lx.abs() < 0.05 && ly.abs() < 0.05 {
-                    if (kb & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)) != 0 {
-                        lx -= 1.0;
-                    }
-                    if (kb & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)) != 0 {
-                        lx += 1.0;
-                    }
-                    if (kb & (1 << RETRO_DEVICE_ID_JOYPAD_UP)) != 0 {
-                        ly -= 1.0;
-                    }
-                    if (kb & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)) != 0 {
-                        ly += 1.0;
+                    if va[0] != 0 || va[1] != 0 {
+                        lx = va[0] as f32 / 32767.0;
+                        ly = va[1] as f32 / 32767.0;
+                    } else {
+                        if (kb & (1 << RETRO_DEVICE_ID_JOYPAD_LEFT)) != 0 {
+                            lx -= 1.0;
+                        }
+                        if (kb & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT)) != 0 {
+                            lx += 1.0;
+                        }
+                        if (kb & (1 << RETRO_DEVICE_ID_JOYPAD_UP)) != 0 {
+                            ly -= 1.0;
+                        }
+                        if (kb & (1 << RETRO_DEVICE_ID_JOYPAD_DOWN)) != 0 {
+                            ly += 1.0;
+                        }
                     }
                 }
-                update_analog_axes(port, lx, ly, p.rx, p.ry);
+                let (mut rx, mut ry) = (p.rx, p.ry);
+                if rx.abs() < 0.05 && ry.abs() < 0.05 && (va[2] != 0 || va[3] != 0) {
+                    rx = va[2] as f32 / 32767.0;
+                    ry = va[3] as f32 / 32767.0;
+                }
+                update_analog_axes(port, lx, ly, rx, ry);
             }
 
             retro_run();
@@ -851,6 +899,8 @@ fn run_core_thread(
             let _ = std::fs::write(&sram_path, slice);
         }
 
+        clear_all_rumble();
+        crate::winmm_pad::stop_all_rumble();
         set_fast_forward_multiplier(1.0);
         retroachievements::unload_game();
         clear_ra_memory_fns();

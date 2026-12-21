@@ -70,6 +70,32 @@ typedef _EmuVoidDart = void Function();
 typedef _EmuSendInputNative = Void Function(Uint32 port, Uint16 bitmask);
 typedef _EmuSendInputDart = void Function(int port, int bitmask);
 
+typedef _EmuSendAnalogNative = Int32 Function(
+  Uint32 port,
+  Float lx,
+  Float ly,
+  Float rx,
+  Float ry,
+);
+typedef _EmuSendAnalogDart = int Function(
+  int port,
+  double lx,
+  double ly,
+  double rx,
+  double ry,
+);
+
+typedef _EmuPollRumbleNative = Int32 Function(
+  Uint32 port,
+  Pointer<Uint16> outStrong,
+  Pointer<Uint16> outWeak,
+);
+typedef _EmuPollRumbleDart = int Function(
+  int port,
+  Pointer<Uint16> outStrong,
+  Pointer<Uint16> outWeak,
+);
+
 typedef _EmuSetFloatNative = Void Function(Float value);
 typedef _EmuSetFloatDart = void Function(double value);
 

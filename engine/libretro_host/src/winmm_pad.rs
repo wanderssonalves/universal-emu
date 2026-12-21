@@ -194,10 +194,26 @@ pub fn poll_winmm_pad(joy_id: u32) -> PadSnapshot {
     ports.get(joy_id as usize).copied().unwrap_or_default()
 }
 
+/// Zera imediatamente a vibração física em todos os controles XInput no Windows.
+#[cfg(target_os = "windows")]
+pub fn stop_all_rumble() {
+    if let Some(set_state) = xinput::cached_xinput_set_state() {
+        for idx in 0..4u32 {
+            xinput::set_xinput_vibration(set_state, idx, 0, 0);
+        }
+    }
+}
+
+/// Zera imediatamente a vibração física (no-op fora do Windows).
+#[cfg(not(target_os = "windows"))]
+pub fn stop_all_rumble() {}
+
 #[cfg(target_os = "windows")]
 fn run_input_thread() {
     let xinput_fn = xinput::load_xinput_get_state();
+    let xinput_set_fn = xinput::cached_xinput_set_state();
     let mut gilrs = gilrs::Gilrs::new().ok();
+    let mut last_rumble = [(0u16, 0u16); 4];
 
     loop {
         let mut next = [PadSnapshot::default(); 4];
@@ -309,6 +325,17 @@ fn run_input_thread() {
             *nguard = routed_names;
         }
 
+        // Aplica rumble físico via XInputSetState sempre que a intensidade mudar.
+        if let Some(set_state) = xinput_set_fn {
+            for (port, prev) in last_rumble.iter_mut().enumerate() {
+                let current = crate::callbacks::poll_rumble(port);
+                if current != *prev {
+                    xinput::set_xinput_vibration(set_state, port as u32, current.0, current.1);
+                    *prev = current;
+                }
+            }
+        }
+
         std::thread::sleep(Duration::from_millis(8));
     }
 }
@@ -337,7 +364,17 @@ mod xinput {
         pub Gamepad: XInputGamepad,
     }
 
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct XInputVibration {
+        pub wLeftMotorSpeed: u16,
+        pub wRightMotorSpeed: u16,
+    }
+
     pub type XInputGetStateFn = unsafe extern "system" fn(u32, *mut XInputState) -> u32;
+    pub type XInputSetStateFn = unsafe extern "system" fn(u32, *mut XInputVibration) -> u32;
+
+    static XINPUT_SET_STATE: OnceLock<Option<XInputSetStateFn>> = OnceLock::new();
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -362,6 +399,38 @@ mod xinput {
             }
             None
         }
+    }
+
+    pub fn cached_xinput_set_state() -> Option<XInputSetStateFn> {
+        *XINPUT_SET_STATE.get_or_init(|| unsafe {
+            for dll in [
+                c"xinput1_4.dll".as_ptr(),
+                c"xinput9_1_0.dll".as_ptr(),
+                c"xinput1_3.dll".as_ptr(),
+            ] {
+                let mod_h = LoadLibraryA(dll);
+                if !mod_h.is_null() {
+                    let sym = GetProcAddress(mod_h, c"XInputSetState".as_ptr());
+                    if !sym.is_null() {
+                        return Some(std::mem::transmute::<*const c_void, XInputSetStateFn>(sym));
+                    }
+                }
+            }
+            None
+        })
+    }
+
+    pub fn set_xinput_vibration(
+        set_state: XInputSetStateFn,
+        user_index: u32,
+        strong: u16,
+        weak: u16,
+    ) {
+        let mut vib = XInputVibration {
+            wLeftMotorSpeed: strong,
+            wRightMotorSpeed: weak,
+        };
+        let _ = unsafe { set_state(user_index, &mut vib) };
     }
 
     #[inline]

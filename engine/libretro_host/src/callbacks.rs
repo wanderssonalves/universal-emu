@@ -205,6 +205,64 @@ pub fn clear_context() {
 static PROBE_PAD: AtomicU16 = AtomicU16::new(0);
 static PROBE_RATE: AtomicU64 = AtomicU64::new(0);
 
+// Intensidade de vibração (rumble) por porta (0..4) em atomics lock-free.
+static RUMBLE_STRONG: [AtomicU16; 4] = [
+    AtomicU16::new(0),
+    AtomicU16::new(0),
+    AtomicU16::new(0),
+    AtomicU16::new(0),
+];
+static RUMBLE_WEAK: [AtomicU16; 4] = [
+    AtomicU16::new(0),
+    AtomicU16::new(0),
+    AtomicU16::new(0),
+    AtomicU16::new(0),
+];
+
+/// Retorna a intensidade atual `(strong, weak)` de vibração da porta (`0..4`).
+pub fn poll_rumble(port: usize) -> (u16, u16) {
+    if port >= 4 {
+        return (0, 0);
+    }
+    (
+        RUMBLE_STRONG[port].load(Ordering::Relaxed),
+        RUMBLE_WEAK[port].load(Ordering::Relaxed),
+    )
+}
+
+/// Zera a intensidade de vibração (strong e weak) em todas as 4 portas.
+pub fn clear_all_rumble() {
+    for port in 0..4 {
+        RUMBLE_STRONG[port].store(0, Ordering::Relaxed);
+        RUMBLE_WEAK[port].store(0, Ordering::Relaxed);
+    }
+}
+
+/// Callback libretro de controle de vibração (`retro_set_rumble_state_t`).
+///
+/// # Safety
+/// Chamado pelo core libretro para ajustar os motores strong/weak da porta informada.
+pub unsafe extern "C" fn rumble_set_state(
+    port: c_uint,
+    effect: c_uint,
+    strength: u16,
+) -> bool {
+    if port >= 4 {
+        return false;
+    }
+    match effect {
+        RETRO_RUMBLE_STRONG => {
+            RUMBLE_STRONG[port as usize].store(strength, Ordering::Relaxed);
+            true
+        }
+        RETRO_RUMBLE_WEAK => {
+            RUMBLE_WEAK[port as usize].store(strength, Ordering::Relaxed);
+            true
+        }
+        _ => false,
+    }
+}
+
 pub fn update_input_bitmask(port: usize, bitmask: u16) {
     if port == 0 && crate::PROBE.get().is_some() {
         PROBE_PAD.store(bitmask, Ordering::Relaxed);
@@ -220,7 +278,13 @@ pub fn update_input_bitmask(port: usize, bitmask: u16) {
 
 pub fn update_analog_axes(port: usize, lx: f32, ly: f32, rx: f32, ry: f32) {
     if port < 4 {
-        let to_i16 = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;
+        let to_i16 = |v: f32| {
+            if v.is_nan() {
+                0
+            } else {
+                (v.clamp(-1.0, 1.0) * 32767.0).round() as i16
+            }
+        };
         ACTIVE_CTX.with(|cell| {
             if let Some(ctx) = cell.borrow_mut().as_mut() {
                 ctx.analog_axes[port] = [to_i16(lx), to_i16(ly), to_i16(rx), to_i16(ry)];
@@ -608,6 +672,13 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                     *(data as *mut bool) = ctx.vars_dirty || global_dirty;
                     ctx.vars_dirty = false;
                 }
+                true
+            }
+            RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE => {
+                if data.is_null() {
+                    return false;
+                }
+                (*(data as *mut retro_rumble_interface)).set_rumble_state = Some(rumble_set_state);
                 true
             }
             RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE | 25 => {
@@ -1049,5 +1120,39 @@ mod tests {
         assert!(resolve_hw_render_profile(&mk(RETRO_HW_CONTEXT_OPENGLES_VERSION, 3, 3)).is_none());
         assert!(resolve_hw_render_profile(&mk(RETRO_HW_CONTEXT_OPENGLES_VERSION, 4, 0)).is_none());
         assert!(resolve_hw_render_profile(&mk(99, 0, 0)).is_none());
+    }
+
+    #[test]
+    fn rumble_interface_updates_and_clears_lock_free_atomics() {
+        clear_all_rumble();
+        install_test_context(None);
+        let mut iface = retro_rumble_interface::default();
+
+        unsafe {
+            assert!(!environment_callback(
+                RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE,
+                std::ptr::null_mut(),
+            ));
+            assert!(environment_callback(
+                RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE,
+                (&mut iface as *mut retro_rumble_interface).cast(),
+            ));
+            let set_state = iface.set_rumble_state.expect("rumble callback registered");
+
+            assert!(set_state(0, RETRO_RUMBLE_STRONG, 42000));
+            assert!(set_state(0, RETRO_RUMBLE_WEAK, 15000));
+            assert!(set_state(3, RETRO_RUMBLE_STRONG, u16::MAX));
+            assert!(!set_state(4, RETRO_RUMBLE_STRONG, 1000));
+            assert!(!set_state(0, 99, 1000));
+        }
+
+        assert_eq!(poll_rumble(0), (42000, 15000));
+        assert_eq!(poll_rumble(3), (u16::MAX, 0));
+        assert_eq!(poll_rumble(4), (0, 0));
+
+        clear_all_rumble();
+        assert_eq!(poll_rumble(0), (0, 0));
+        assert_eq!(poll_rumble(3), (0, 0));
+        clear_context();
     }
 }

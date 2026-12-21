@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ui' show Offset;
 
 import '../../core/bridge/native_bridge.dart';
+export 'touch_layout_editor.dart' show GamepadInputMath, TouchLayoutConfig;
 
 /// Console-specific virtual gamepad profile so each system gets its authentic
 /// button geometry, labels, and triggers (Sony, Nintendo, GBA, NES, Sega, N64, Dreamcast).

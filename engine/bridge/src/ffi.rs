@@ -134,6 +134,55 @@ pub extern "C" fn emu_send_input(port: u32, bitmask: u16) {
     ffi_catch((), || crate::send_input(port as usize, bitmask));
 }
 
+fn clamp_analog_axis(v: f32) -> i16 {
+    if v.is_nan() {
+        return 0;
+    }
+    (v.clamp(-1.0, 1.0) * 32767.0).round() as i16
+}
+
+/// Atualiza os eixos analógicos (`lx, ly, rx, ry` em `-1.0..=1.0`) da porta especificada (`0..4`).
+/// Retorna `0` em sucesso ou `-1` se a porta for inválida.
+#[no_mangle]
+pub extern "C" fn emu_send_analog(port: u32, lx: f32, ly: f32, rx: f32, ry: f32) -> i32 {
+    ffi_catch(-1, || {
+        if port >= 4 {
+            return -1;
+        }
+        crate::send_analog(
+            port as usize,
+            clamp_analog_axis(lx),
+            clamp_analog_axis(ly),
+            clamp_analog_axis(rx),
+            clamp_analog_axis(ry),
+        );
+        0
+    })
+}
+
+/// Lê a intensidade atual de vibração (`strong` e `weak`, `0..=65535`) da porta (`0..4`).
+/// Retorna `0` em sucesso ou `-1` se a porta for inválida ou algum ponteiro for nulo.
+///
+/// # Safety
+/// `out_strong` e `out_weak` devem ser nulos (caso em que retorna `-1`) ou apontar para
+/// posições `u16` válidas e graváveis durante a chamada.
+#[no_mangle]
+pub unsafe extern "C" fn emu_poll_rumble(
+    port: u32,
+    out_strong: *mut u16,
+    out_weak: *mut u16,
+) -> i32 {
+    ffi_catch(-1, || {
+        if port >= 4 || out_strong.is_null() || out_weak.is_null() {
+            return -1;
+        }
+        let (strong, weak) = crate::poll_rumble(port as usize);
+        *out_strong = strong;
+        *out_weak = weak;
+        0
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn emu_set_volume(volume: f32) {
     ffi_catch((), || crate::set_volume(volume));
@@ -1396,6 +1445,60 @@ mod tests {
             assert_eq!(emu_unprotect_secret(std::ptr::null(), buf.as_mut_ptr(), 0), -1);
             assert_eq!(emu_set_rewind_enabled(1), 0);
             assert_eq!(emu_rewind_step(), -1);
+            let mut strong = 0u16;
+            let mut weak = 0u16;
+            assert_eq!(emu_poll_rumble(0, std::ptr::null_mut(), &mut weak), -1);
+            assert_eq!(emu_poll_rumble(0, &mut strong, std::ptr::null_mut()), -1);
+            assert_eq!(
+                emu_poll_rumble(0, std::ptr::null_mut(), std::ptr::null_mut()),
+                -1
+            );
+            assert_eq!(emu_poll_rumble(4, &mut strong, &mut weak), -1);
+        }
+    }
+
+    #[test]
+    fn ffi_send_analog_clamping_and_port_validation() {
+        assert_eq!(clamp_analog_axis(0.0), 0);
+        assert_eq!(clamp_analog_axis(1.0), 32767);
+        assert_eq!(clamp_analog_axis(-1.0), -32767);
+        assert_eq!(clamp_analog_axis(2.5), 32767);
+        assert_eq!(clamp_analog_axis(-99.0), -32767);
+        assert_eq!(clamp_analog_axis(f32::INFINITY), 32767);
+        assert_eq!(clamp_analog_axis(f32::NEG_INFINITY), -32767);
+        assert_eq!(clamp_analog_axis(f32::NAN), 0);
+        assert_eq!(clamp_analog_axis(0.5), 16384);
+        assert_eq!(clamp_analog_axis(-0.5), -16384);
+
+        assert_eq!(emu_send_analog(0, 1.5, -1.5, 0.25, -0.25), 0);
+        assert_eq!(emu_send_analog(3, 0.0, 0.0, 0.0, 0.0), 0);
+        assert_eq!(emu_send_analog(4, 0.0, 0.0, 0.0, 0.0), -1);
+    }
+
+    #[test]
+    fn ffi_poll_rumble_reads_and_clears_port_state() {
+        libretro_host::callbacks::clear_all_rumble();
+        unsafe {
+            assert!(libretro_host::callbacks::rumble_set_state(
+                1,
+                libretro_host::ffi_types::RETRO_RUMBLE_STRONG,
+                50000,
+            ));
+            assert!(libretro_host::callbacks::rumble_set_state(
+                1,
+                libretro_host::ffi_types::RETRO_RUMBLE_WEAK,
+                25000,
+            ));
+            let mut strong = 0u16;
+            let mut weak = 0u16;
+            assert_eq!(emu_poll_rumble(1, &mut strong, &mut weak), 0);
+            assert_eq!(strong, 50000);
+            assert_eq!(weak, 25000);
+
+            libretro_host::callbacks::clear_all_rumble();
+            assert_eq!(emu_poll_rumble(1, &mut strong, &mut weak), 0);
+            assert_eq!(strong, 0);
+            assert_eq!(weak, 0);
         }
     }
 

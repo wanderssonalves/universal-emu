@@ -5,8 +5,14 @@ part of '../touch_painters.dart';
 class CrossDpad extends StatefulWidget {
   final double size;
   final void Function(int bit, bool pressed) onButton;
+  final bool hapticsEnabled;
 
-  const CrossDpad({super.key, required this.size, required this.onButton});
+  const CrossDpad({
+    super.key,
+    required this.size,
+    required this.onButton,
+    this.hapticsEnabled = true,
+  });
 
   @override
   State<CrossDpad> createState() => _CrossDpadState();
@@ -40,10 +46,11 @@ class _CrossDpadState extends State<CrossDpad> {
     }
 
     if (up != _up || down != _down || left != _left || right != _right) {
-      if ((up && !_up) ||
-          (down && !_down) ||
-          (left && !_left) ||
-          (right && !_right)) {
+      if (widget.hapticsEnabled &&
+          ((up && !_up) ||
+              (down && !_down) ||
+              (left && !_left) ||
+              (right && !_right))) {
         HapticFeedback.lightImpact();
       }
       widget.onButton(JoypadBits.up, up);

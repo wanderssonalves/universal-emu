@@ -30,6 +30,7 @@ pub const RETRO_ENVIRONMENT_SET_VARIABLES: c_uint = 16;
 pub const RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: c_uint = 17;
 pub const RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME: c_uint = 18;
 pub const RETRO_ENVIRONMENT_GET_LIBRETRO_PATH: c_uint = 19;
+pub const RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE: c_uint = 23;
 pub const RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE: c_uint = 25 | 0x10000;
 pub const RETRO_ENVIRONMENT_GET_LOG_INTERFACE: c_uint = 27;
 pub const RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY: c_uint = 30;
@@ -99,6 +100,19 @@ pub const RETRO_DEVICE_ID_JOYPAD_L2: c_uint = 12;
 pub const RETRO_DEVICE_ID_JOYPAD_R2: c_uint = 13;
 pub const RETRO_DEVICE_ID_JOYPAD_L3: c_uint = 14;
 pub const RETRO_DEVICE_ID_JOYPAD_R3: c_uint = 15;
+
+// Rumble effects & interface (RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE = 23)
+pub const RETRO_RUMBLE_STRONG: c_uint = 0;
+pub const RETRO_RUMBLE_WEAK: c_uint = 1;
+
+pub type retro_set_rumble_state_t =
+    unsafe extern "C" fn(port: c_uint, effect: c_uint, strength: u16) -> bool;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct retro_rumble_interface {
+    pub set_rumble_state: Option<retro_set_rumble_state_t>,
+}
 
 // Log levels
 pub const RETRO_LOG_DEBUG: c_uint = 0;

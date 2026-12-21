@@ -177,7 +177,13 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD }}
-        run: flutter build apk --release --target-platform android-arm64
+          GOOGLE_DRIVE_CLIENT_ID_ANDROID: ${{ secrets.GOOGLE_DRIVE_CLIENT_ID_ANDROID }}
+        run: |
+          EXTRA_DEFINES=()
+          if [ -n "${GOOGLE_DRIVE_CLIENT_ID_ANDROID:-}" ]; then
+            EXTRA_DEFINES+=(--dart-define="GOOGLE_DRIVE_CLIENT_ID_ANDROID=${GOOGLE_DRIVE_CLIENT_ID_ANDROID}")
+          fi
+          flutter build apk --release --target-platform android-arm64 "${EXTRA_DEFINES[@]}"
 
       - name: Prepare APK artifact & SHA256SUMS
         run: |

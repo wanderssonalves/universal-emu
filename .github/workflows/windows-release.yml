@@ -64,8 +64,20 @@ jobs:
         working-directory: app
 
       - name: Build Windows app
-        run: flutter build windows --release
+        shell: pwsh
         working-directory: app
+        env:
+          GOOGLE_DRIVE_CLIENT_ID_DESKTOP: ${{ secrets.GOOGLE_DRIVE_CLIENT_ID_DESKTOP }}
+          GOOGLE_DRIVE_CLIENT_SECRET_DESKTOP: ${{ secrets.GOOGLE_DRIVE_CLIENT_SECRET_DESKTOP }}
+        run: |
+          $args = @('build', 'windows', '--release')
+          if ($env:GOOGLE_DRIVE_CLIENT_ID_DESKTOP) {
+            $args += "--dart-define=GOOGLE_DRIVE_CLIENT_ID_DESKTOP=$($env:GOOGLE_DRIVE_CLIENT_ID_DESKTOP)"
+          }
+          if ($env:GOOGLE_DRIVE_CLIENT_SECRET_DESKTOP) {
+            $args += "--dart-define=GOOGLE_DRIVE_CLIENT_SECRET_DESKTOP=$($env:GOOGLE_DRIVE_CLIENT_SECRET_DESKTOP)"
+          }
+          flutter @args
 
       - name: Package portable release
         shell: pwsh

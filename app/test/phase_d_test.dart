@@ -176,6 +176,85 @@ void main() {
         tempDir.deleteSync(recursive: true);
       }
     });
+
+    test('matches Windows installer & Android APK from unified latest release',
+        () async {
+      final unifiedPayload = jsonEncode([
+        {
+          'tag_name': 'latest',
+          'name': 'Universal Emu — Download Oficial (Windows & Android)',
+          'draft': false,
+          'prerelease': false,
+          'html_url':
+              'https://github.com/wanderssonalves/universal-emu/releases/tag/latest',
+          'body': '## Download Rápido — Universal Emu (v1.2.0)\n',
+          'assets': [
+            {
+              'name': 'SHA256SUMS-Android.txt',
+              'browser_download_url':
+                  'https://example.com/SHA256SUMS-Android.txt',
+              'size': 128,
+            },
+            {
+              'name': 'SHA256SUMS-Windows.txt',
+              'browser_download_url':
+                  'https://example.com/SHA256SUMS-Windows.txt',
+              'size': 256,
+            },
+            {
+              'name': 'UniversalEmu-Windows-x64-Portable.zip',
+              'browser_download_url':
+                  'https://example.com/UniversalEmu-Windows-x64-Portable.zip',
+              'size': 25000000,
+            },
+            {
+              'name': 'UniversalEmu-Windows-x64-Setup.exe',
+              'browser_download_url':
+                  'https://example.com/UniversalEmu-Windows-x64-Setup.exe',
+              'size': 24000000,
+            },
+            {
+              'name': 'UniversalEmu-Android-arm64.apk',
+              'browser_download_url':
+                  'https://example.com/UniversalEmu-Android-arm64.apk',
+              'size': 52000000,
+            },
+          ],
+        },
+      ]);
+
+      final winUpdater = AppUpdater(
+        httpGet: (_, __, ___) async =>
+            UpdaterHttpResponse(statusCode: 200, body: unifiedPayload),
+      );
+      final winRes = await winUpdater.checkForUpdates(
+        currentVersion: '1.0.0',
+        isWindows: true,
+        isAndroid: false,
+      );
+      expect(winRes.updateAvailable, isTrue);
+      expect(winRes.latestRelease?.tagName, 'latest');
+      expect(winRes.latestRelease?.version, '1.2.0');
+      expect(
+        winRes.latestRelease?.matchedAsset?.name,
+        'UniversalEmu-Windows-x64-Setup.exe',
+      );
+
+      final andUpdater = AppUpdater(
+        httpGet: (_, __, ___) async =>
+            UpdaterHttpResponse(statusCode: 200, body: unifiedPayload),
+      );
+      final andRes = await andUpdater.checkForUpdates(
+        currentVersion: '1.0.0',
+        isWindows: false,
+        isAndroid: true,
+      );
+      expect(andRes.updateAvailable, isTrue);
+      expect(
+        andRes.latestRelease?.matchedAsset?.name,
+        'UniversalEmu-Android-arm64.apk',
+      );
+    });
   });
 
   group('LocaleController instant switch & persistence', () {

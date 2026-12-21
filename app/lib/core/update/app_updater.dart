@@ -209,6 +209,8 @@ class AppUpdater {
           lower.endsWith('.sha256sum') ||
           lower.endsWith('.sig') ||
           lower.endsWith('.asc') ||
+          lower.endsWith('.txt') ||
+          lower.contains('sha256') ||
           lower.contains('checksum')) {
         return false;
       }
@@ -243,6 +245,19 @@ class AppUpdater {
             lower.endsWith('.zip');
       }).toList();
       if (winAssets.isEmpty) return null;
+      // Prefer Windows x64 installer (.exe/.msix/.msi) over portable .zip when both exist.
+      for (final a in winAssets) {
+        final lower = a.name.toLowerCase();
+        final isWin = lower.contains('win') || lower.contains('windows');
+        final isX64 = lower.contains('x64') ||
+            lower.contains('amd64') ||
+            lower.contains('x86_64') ||
+            lower.contains('win64');
+        final isInstaller = lower.endsWith('.exe') ||
+            lower.endsWith('.msix') ||
+            lower.endsWith('.msi');
+        if (isWin && isX64 && isInstaller) return a;
+      }
       for (final a in winAssets) {
         final lower = a.name.toLowerCase();
         final isWin = lower.contains('win') || lower.contains('windows');
@@ -451,14 +466,24 @@ class AppUpdater {
         );
         final body = item['body'] as String?;
         final publishedStr = item['published_at'] as String?;
+        final releaseName = (item['name'] as String?)?.trim().isNotEmpty == true
+            ? (item['name'] as String).trim()
+            : tag;
+        // For rolling `latest` releases, extract SemVer from release notes/title if present.
+        var resolvedVersion = tag.replaceFirst(RegExp(r'^[vV]'), '');
+        if (!RegExp(r'^\d+\.\d+').hasMatch(resolvedVersion)) {
+          final fromMeta = RegExp(r'\bv?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b')
+              .firstMatch('$releaseName\n${body ?? ''}');
+          if (fromMeta != null) {
+            resolvedVersion = fromMeta.group(1)!;
+          }
+        }
 
         releases.add(
           AppReleaseInfo(
             tagName: tag,
-            version: tag.replaceFirst(RegExp(r'^[vV]'), ''),
-            name: (item['name'] as String?)?.trim().isNotEmpty == true
-                ? (item['name'] as String).trim()
-                : tag,
+            version: resolvedVersion,
+            name: releaseName,
             changelog: extractChangelog(body),
             htmlUrl: (item['html_url'] as String?)?.trim().isNotEmpty == true
                 ? (item['html_url'] as String).trim()

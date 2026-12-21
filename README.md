@@ -18,12 +18,14 @@
 
 ## Download Direto
 
-Baixe a versão mais recente pronta para uso diretamente do GitHub Releases:
+Baixe a versão mais recente pronta para uso diretamente do [Release Oficial (`latest`)](https://github.com/wanderssonalves/universal-emu/releases/latest):
 
-| Plataforma | Arquivo | Download |
+| Plataforma | Arquivo | Download Direto |
 | :--- | :--- | :--- |
-| **Windows x64** (Portátil) | `UniversalEmu-Windows-x64-Portable.zip` | [Baixar Windows Latest](https://github.com/wanderssonalves/universal-emu/releases/tag/windows-latest) |
-| **Android arm64-v8a** (APK) | `UniversalEmu-Android-arm64.apk` | [Baixar Android Latest](https://github.com/wanderssonalves/universal-emu/releases/tag/mobile-latest) |
+| 🖥️ **Windows x64** *(Instalador recomendado)* | `UniversalEmu-Windows-x64-Setup.exe` | [Baixar Instalador (.exe)](https://github.com/wanderssonalves/universal-emu/releases/download/latest/UniversalEmu-Windows-x64-Setup.exe) |
+| 🖥️ **Windows x64** *(Portátil ZIP)* | `UniversalEmu-Windows-x64-Portable.zip` | [Baixar Portátil (.zip)](https://github.com/wanderssonalves/universal-emu/releases/download/latest/UniversalEmu-Windows-x64-Portable.zip) |
+| 📱 **Android arm64-v8a** *(Celular / Tablet)* | `UniversalEmu-Android-arm64.apk` | [Baixar APK Android](https://github.com/wanderssonalves/universal-emu/releases/download/latest/UniversalEmu-Android-arm64.apk) |
+| 🔐 **Integridade (SHA-256)** | `SHA256SUMS-Windows.txt` · `SHA256SUMS-Android.txt` | [Windows SHA-256](https://github.com/wanderssonalves/universal-emu/releases/download/latest/SHA256SUMS-Windows.txt) · [Android SHA-256](https://github.com/wanderssonalves/universal-emu/releases/download/latest/SHA256SUMS-Android.txt) |
 
 ---
 

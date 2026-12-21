@@ -193,19 +193,19 @@ jobs:
           fi
           flutter build apk --release --target-platform android-arm64 "${EXTRA_DEFINES[@]}"
 
-      - name: Prepare APK artifact & SHA256SUMS
+      - name: Prepare APK artifact & SHA256SUMS-Android
         run: |
           mkdir -p dist
           cp app/build/app/outputs/flutter-apk/app-release.apk "dist/UniversalEmu-Android-arm64.apk"
-          (cd dist && sha256sum UniversalEmu-Android-arm64.apk > SHA256SUMS.txt)
-          cat dist/SHA256SUMS.txt
+          (cd dist && sha256sum UniversalEmu-Android-arm64.apk > SHA256SUMS-Android.txt)
+          cat dist/SHA256SUMS-Android.txt
 
       - uses: actions/upload-artifact@v4
         with:
           name: android-arm64-apk
           path: |
             dist/UniversalEmu-Android-arm64.apk
-            dist/SHA256SUMS.txt
+            dist/SHA256SUMS-Android.txt
           if-no-files-found: error
 
   publish-android:
@@ -214,70 +214,57 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
       - uses: actions/download-artifact@v4
         with:
           name: android-arm64-apk
           path: package
-      - name: Verify SHA256SUMS
+      - name: Verify SHA256SUMS-Android
         run: |
           set -euo pipefail
-          (cd package && sha256sum -c SHA256SUMS.txt)
+          (cd package && sha256sum -c SHA256SUMS-Android.txt)
       - name: Publish Android APK release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           short_sha="${GITHUB_SHA:0:7}"
-          latest_notes="## 📱 Universal Emu Mobile (Android arm64-v8a)
-          - **Build:** \`${short_sha}\`
-          - **Inclui:** \`libbridge.so\`, \`libc++_shared.so\`, motores Libretro Android embutidos, interface mobile dedicada e \`SHA256SUMS.txt\`.
-          - Baixe o arquivo **UniversalEmu-Android-arm64.apk** abaixo para instalar no seu celular Android."
 
           publish_release() {
             local tag="$1"
             local title="$2"
-            local notes="$3"
-            local merge_sums="${4:-false}"
-            local sums_file="package/SHA256SUMS.txt"
-
-            if [ "$merge_sums" = "true" ] && gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              local tmp_dir
-              tmp_dir=$(mktemp -d)
-              if gh release download "$tag" -p "SHA256SUMS.txt" -D "$tmp_dir" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-                grep -Ev 'UniversalEmu-Android-arm64\.apk$' "$tmp_dir/SHA256SUMS.txt" > "$tmp_dir/merged.txt" || true
-                cat "package/SHA256SUMS.txt" >> "$tmp_dir/merged.txt"
-                LC_ALL=C sort -u "$tmp_dir/merged.txt" > "$tmp_dir/SHA256SUMS.txt"
-                sums_file="$tmp_dir/SHA256SUMS.txt"
-              fi
-            fi
+            local notes_file
+            notes_file="$(mktemp)"
+            bash .github/scripts/render_release_notes.sh "$tag" "$GITHUB_REPOSITORY" "$short_sha" > "$notes_file"
 
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               gh release upload "$tag" \
                 package/UniversalEmu-Android-arm64.apk \
-                "$sums_file" \
+                package/SHA256SUMS-Android.txt \
                 --repo "$GITHUB_REPOSITORY" --clobber
-              if [ "$tag" = "mobile-latest" ]; then
-                gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "$title" --notes "$notes"
-              fi
+              gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
+                --title "$title" --notes-file "$notes_file" --latest
             else
               if ! gh release create "$tag" \
                 package/UniversalEmu-Android-arm64.apk \
-                "$sums_file" \
-                --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$title" --notes "$notes"; then
+                package/SHA256SUMS-Android.txt \
+                --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+                --title "$title" --notes-file "$notes_file" --latest; then
                 gh release upload "$tag" \
                   package/UniversalEmu-Android-arm64.apk \
-                  "$sums_file" \
+                  package/SHA256SUMS-Android.txt \
                   --repo "$GITHUB_REPOSITORY" --clobber
+                gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
+                  --title "$title" --notes-file "$notes_file" --latest
               fi
             fi
+            rm -f "$notes_file"
           }
 
-          publish_release "mobile-latest" "📱 Universal Emu Mobile (Android APK)" "$latest_notes" "false"
+          publish_release "latest" "Universal Emu — Download Oficial (Windows & Android)"
 
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [[ "${GITHUB_REF_NAME:-}" == v* ]]; then
-            tag_notes="## Universal Emu ${GITHUB_REF_NAME}
-          - **Build:** \`${short_sha}\`
-          - **Android arm64-v8a:** \`UniversalEmu-Android-arm64.apk\`
-          - **Integridade:** \`SHA256SUMS.txt\`"
-            publish_release "${GITHUB_REF_NAME}" "Universal Emu ${GITHUB_REF_NAME}" "$tag_notes" "true"
+            publish_release "${GITHUB_REF_NAME}" "Universal Emu ${GITHUB_REF_NAME} (Windows & Android)"
           fi

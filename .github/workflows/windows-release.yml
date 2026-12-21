@@ -133,7 +133,7 @@ jobs:
             throw "Expected installer output not found: dist/UniversalEmu-Windows-x64-Setup.exe"
           }
 
-      - name: Generate SHA256SUMS.txt
+      - name: Generate SHA256SUMS-Windows.txt
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -149,7 +149,7 @@ jobs:
             $hash = (Get-FileHash -Path $path -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $asset"
           }
-          $sumsPath = Join-Path "$PWD/dist" "SHA256SUMS.txt"
+          $sumsPath = Join-Path "$PWD/dist" "SHA256SUMS-Windows.txt"
           [System.IO.File]::WriteAllText(
             $sumsPath,
             (($lines -join "`n") + "`n"),
@@ -163,7 +163,7 @@ jobs:
           path: |
             dist/UniversalEmu-Windows-x64-Portable.zip
             dist/UniversalEmu-Windows-x64-Setup.exe
-            dist/SHA256SUMS.txt
+            dist/SHA256SUMS-Windows.txt
           if-no-files-found: error
 
   publish:
@@ -172,73 +172,60 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
       - uses: actions/download-artifact@v4
         with:
           name: windows-x64
           path: package
-      - name: Verify SHA256SUMS
+      - name: Verify SHA256SUMS-Windows
         run: |
           set -euo pipefail
-          (cd package && sha256sum -c SHA256SUMS.txt)
+          (cd package && sha256sum -c SHA256SUMS-Windows.txt)
       - name: Publish Windows release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           short_sha="${GITHUB_SHA:0:7}"
-          latest_notes="## 🖥️ Universal Emu Desktop (Windows x64)
-          - **Build:** \`${short_sha}\`
-          - **Inclui:** Instalador Windows (\`UniversalEmu-Windows-x64-Setup.exe\`), versão portátil (\`UniversalEmu-Windows-x64-Portable.zip\`) e checksums (\`SHA256SUMS.txt\`).
-          - Verifique a integridade dos downloads usando \`SHA256SUMS.txt\`."
 
           publish_release() {
             local tag="$1"
             local title="$2"
-            local notes="$3"
-            local merge_sums="${4:-false}"
-            local sums_file="package/SHA256SUMS.txt"
-
-            if [ "$merge_sums" = "true" ] && gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              local tmp_dir
-              tmp_dir=$(mktemp -d)
-              if gh release download "$tag" -p "SHA256SUMS.txt" -D "$tmp_dir" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-                grep -Ev 'UniversalEmu-Windows-x64-(Portable\.zip|Setup\.exe)$' "$tmp_dir/SHA256SUMS.txt" > "$tmp_dir/merged.txt" || true
-                cat "package/SHA256SUMS.txt" >> "$tmp_dir/merged.txt"
-                LC_ALL=C sort -u "$tmp_dir/merged.txt" > "$tmp_dir/SHA256SUMS.txt"
-                sums_file="$tmp_dir/SHA256SUMS.txt"
-              fi
-            fi
+            local notes_file
+            notes_file="$(mktemp)"
+            bash .github/scripts/render_release_notes.sh "$tag" "$GITHUB_REPOSITORY" "$short_sha" > "$notes_file"
 
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               gh release upload "$tag" \
                 package/UniversalEmu-Windows-x64-Portable.zip \
                 package/UniversalEmu-Windows-x64-Setup.exe \
-                "$sums_file" \
+                package/SHA256SUMS-Windows.txt \
                 --repo "$GITHUB_REPOSITORY" --clobber
-              if [ "$tag" = "windows-latest" ]; then
-                gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "$title" --notes "$notes"
-              fi
+              gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
+                --title "$title" --notes-file "$notes_file" --latest
             else
               if ! gh release create "$tag" \
                 package/UniversalEmu-Windows-x64-Portable.zip \
                 package/UniversalEmu-Windows-x64-Setup.exe \
-                "$sums_file" \
-                --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$title" --notes "$notes"; then
+                package/SHA256SUMS-Windows.txt \
+                --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+                --title "$title" --notes-file "$notes_file" --latest; then
                 gh release upload "$tag" \
                   package/UniversalEmu-Windows-x64-Portable.zip \
                   package/UniversalEmu-Windows-x64-Setup.exe \
-                  "$sums_file" \
+                  package/SHA256SUMS-Windows.txt \
                   --repo "$GITHUB_REPOSITORY" --clobber
+                gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
+                  --title "$title" --notes-file "$notes_file" --latest
               fi
             fi
+            rm -f "$notes_file"
           }
 
-          publish_release "windows-latest" "🖥️ Universal Emu Desktop (Windows x64)" "$latest_notes" "false"
+          publish_release "latest" "Universal Emu — Download Oficial (Windows & Android)"
 
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [[ "${GITHUB_REF_NAME:-}" == v* ]]; then
-            tag_notes="## Universal Emu ${GITHUB_REF_NAME}
-          - **Build:** \`${short_sha}\`
-          - **Windows x64:** \`UniversalEmu-Windows-x64-Setup.exe\`, \`UniversalEmu-Windows-x64-Portable.zip\`
-          - **Integridade:** \`SHA256SUMS.txt\`"
-            publish_release "${GITHUB_REF_NAME}" "Universal Emu ${GITHUB_REF_NAME}" "$tag_notes" "true"
+            publish_release "${GITHUB_REF_NAME}" "Universal Emu ${GITHUB_REF_NAME} (Windows & Android)"
           fi

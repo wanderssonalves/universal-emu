@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Universal Emu — Cross-Platform Emulation Hub</title>
+  <style>
+    :root {
+      --bg: #0e1015;
+      --surface: #171a22;
+      --border: #2a3040;
+      --text: #f3f5f8;
+      --muted: #a6b0c3;
+      --accent: #e8a33d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 48px 20px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 24px; }
+    .brand { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand span { color: var(--accent); }
+    nav a { color: var(--muted); text-decoration: none; margin-left: 18px; font-size: 14px; }
+    nav a:hover { color: var(--text); }
+    .hero { padding: 40px 0 24px; }
+    h1 { font-size: 36px; line-height: 1.15; margin: 0 0 14px; }
+    p.lead { color: var(--muted); font-size: 17px; max-width: 680px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+    .btn {
+      display: inline-block;
+      padding: 12px 18px;
+      border-radius: 10px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 14px;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: var(--surface);
+    }
+    .btn.primary { background: var(--accent); color: #121212; border-color: var(--accent); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 32px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
+    .card h2 { font-size: 17px; margin: 0 0 8px; }
+    .card p { font-size: 14px; color: var(--muted); margin: 0; }
+    footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+    footer a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">Universal <span>Emu</span></div>
+      <nav>
+        <a href="./">Home</a>
+        <a href="./privacy.html">Privacy Policy</a>
+        <a href="./terms.html">Terms of Service</a>
+        <a href="https://github.com/wanderssonalves/universal-emu">GitHub</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <h1>Universal Emu</h1>
+      <p class="lead">
+        Open-source, cross-platform retro gaming hub for Windows x64 and Android arm64-v8a
+        built with a native Rust Libretro engine and Flutter Console Archive interface.
+      </p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/wanderssonalves/universal-emu/releases/latest">Download Latest Release</a>
+        <a class="btn" href="https://github.com/wanderssonalves/universal-emu">View Source on GitHub</a>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h2>Native Rust Engine</h2>
+        <p>Libretro host with software &amp; OpenGL/EGL 3D hardware rendering, low-latency audio, save states, rewind, and shader presets.</p>
+      </div>
+      <div class="card">
+        <h2>Optional Google Drive Cloud Sync</h2>
+        <p>Synchronize your game save files privately across your Windows PC and Android devices using your own Google Drive (<code>drive.file</code> scope only).</p>
+      </div>
+      <div class="card">
+        <h2>Privacy-First Architecture</h2>
+        <p>No Universal Emu backend servers, no telemetry, and no tracking. OAuth tokens stay encrypted locally via Windows DPAPI and Android Keystore.</p>
+      </div>
+    </section>
+
+    <footer>
+      <span>© 2026 Universal Emu · MIT License</span>
+      <span>
+        <a href="./privacy.html">Privacy Policy</a> ·
+        <a href="./terms.html">Terms of Service</a> ·
+        Contact: <a href="mailto:wanderssoncavalcante12@gmail.com">wanderssoncavalcante12@gmail.com</a>
+      </span>
+    </footer>
+  </div>
+</body>
+</html>

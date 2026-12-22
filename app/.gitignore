@@ -46,3 +46,12 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Credenciais, Keystores e segredos locais (NUNCA versionar)
+*.jks
+*.keystore
+*.p12
+key.properties
+ra_credentials.dat
+gdrive_credentials.dat
+cloud_sync_config.json

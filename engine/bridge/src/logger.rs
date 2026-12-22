@@ -24,6 +24,144 @@ fn level_label(level: i32) -> &'static str {
     }
 }
 
+const REDACTED: &str = "[REDACTED]";
+
+const SENSITIVE_KEYS: &[&str] = &[
+    "access_token",
+    "refresh_token",
+    "ratoken",
+    "ra_token",
+    "client_secret",
+    "authorization",
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "code",
+];
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
+}
+
+fn is_value_delimiter(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b'&' | b'"' | b'\'' | b',' | b'}' | b']' | b';' | b')')
+}
+
+/// Redacts OAuth tokens, RetroAchievements tokens, `client_secret`, `Authorization` / `Bearer`
+/// headers, and URL query parameters (`?code=`, `&token=`) before writing to logs.
+pub fn redact_secrets(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let lower = input.to_ascii_lowercase();
+    let lbytes = lower.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len);
+    let mut i = 0usize;
+
+    while i < len {
+        // 1. Redact "Bearer <token>" (case-insensitive)
+        if lbytes[i..].starts_with(b"bearer ")
+            && (i == 0 || !is_ident_byte(bytes[i - 1]))
+        {
+            out.push_str(&input[i..i + 7]);
+            i += 7;
+            while i < len && bytes[i] == b' ' {
+                out.push(' ');
+                i += 1;
+            }
+            let start = i;
+            while i < len && !is_value_delimiter(bytes[i]) {
+                i += 1;
+            }
+            if i > start {
+                out.push_str(REDACTED);
+            }
+            continue;
+        }
+
+        // 2. Redact sensitive key=value, "key":"value", or Header: value patterns
+        let mut matched_key: Option<usize> = None;
+        if i == 0 || !is_ident_byte(bytes[i - 1]) {
+            for &key in SENSITIVE_KEYS {
+                let klen = key.len();
+                if lbytes[i..].starts_with(key.as_bytes()) {
+                    let after = i + klen;
+                    if after < len && !is_ident_byte(bytes[after]) {
+                        matched_key = Some(klen);
+                        break;
+                    }
+                }
+            }
+        }
+
+        if let Some(klen) = matched_key {
+            let mut j = i + klen;
+            // Optional closing quote on JSON key
+            if j < len && (bytes[j] == b'"' || bytes[j] == b'\'') {
+                j += 1;
+            }
+            while j < len && (bytes[j] == b' ' || bytes[j] == b'\t') {
+                j += 1;
+            }
+            if j < len && (bytes[j] == b'=' || bytes[j] == b':') {
+                j += 1;
+                while j < len && (bytes[j] == b' ' || bytes[j] == b'\t') {
+                    j += 1;
+                }
+                let quoted = if j < len && (bytes[j] == b'"' || bytes[j] == b'\'') {
+                    let q = bytes[j];
+                    j += 1;
+                    Some(q)
+                } else {
+                    None
+                };
+                // Copy key + separator (+ opening quote)
+                out.push_str(&input[i..j]);
+                let val_start = j;
+                if let Some(q) = quoted {
+                    while j < len && bytes[j] != q {
+                        j += 1;
+                    }
+                } else if lbytes[i..i + klen] == *b"authorization" {
+                    // Authorization header may be "<scheme> <credential>" (e.g., "Bearer <token>")
+                    while j < len && !is_value_delimiter(bytes[j]) {
+                        j += 1;
+                    }
+                    if j < len && bytes[j] == b' ' {
+                        let after_space = j + 1;
+                        if after_space < len && !matches!(bytes[after_space], b'{' | b'[' | b'"') {
+                            j = after_space;
+                            while j < len && !is_value_delimiter(bytes[j]) {
+                                j += 1;
+                            }
+                        }
+                    }
+                } else {
+                    while j < len && !is_value_delimiter(bytes[j]) {
+                        j += 1;
+                    }
+                }
+                if j > val_start {
+                    out.push_str(REDACTED);
+                }
+                if quoted.is_some() && j < len {
+                    out.push(bytes[j] as char);
+                    j += 1;
+                }
+                i = j;
+                continue;
+            }
+        }
+
+        // Advance one UTF-8 char
+        let ch = input[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+
+    out
+}
+
 fn format_timestamp() -> String {
     let dur = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -73,7 +211,7 @@ impl LogStore {
     }
 
     pub fn push(&mut self, level: i32, msg: &str) {
-        let sanitized = msg.replace(['\r', '\n'], " ");
+        let sanitized = redact_secrets(&msg.replace(['\r', '\n'], " "));
         let trimmed = sanitized.trim();
         let entry = format!("[{}] [{}] {}", format_timestamp(), level_label(level), trimmed);
 
@@ -223,5 +361,30 @@ mod tests {
         assert!(cur_size > 0 && cur_size < MAX_LOG_FILE_BYTES);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn redacts_tokens_secrets_auth_headers_and_oauth_urls() {
+        let mut store = LogStore::new(MAX_RING_LINES, MAX_LOG_FILE_BYTES);
+        store.push(
+            LOG_LEVEL_WARN,
+            "OAuth callback http://127.0.0.1:4123/callback?code=4/0A-SECRET-CODE&state=ok \
+             Authorization: Bearer ya29.super-secret-access-token \
+             {\"access_token\":\"acc123\",\"refresh_token\":\"ref456\",\"raToken\":\"ra789\",\"client_secret\":\"GOCSPX-xyz\"}",
+        );
+
+        let logged = store.recent_text();
+        assert!(!logged.contains("4/0A-SECRET-CODE"));
+        assert!(!logged.contains("ya29.super-secret-access-token"));
+        assert!(!logged.contains("acc123"));
+        assert!(!logged.contains("ref456"));
+        assert!(!logged.contains("ra789"));
+        assert!(!logged.contains("GOCSPX-xyz"));
+        assert!(logged.contains("code=[REDACTED]"));
+        assert!(logged.contains("\"access_token\":\"[REDACTED]\""));
+        assert!(logged.contains("\"refresh_token\":\"[REDACTED]\""));
+        assert!(logged.contains("\"raToken\":\"[REDACTED]\""));
+        assert!(logged.contains("\"client_secret\":\"[REDACTED]\""));
+        assert!(logged.contains("state=ok"));
     }
 }

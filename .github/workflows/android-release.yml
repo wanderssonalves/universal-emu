@@ -173,8 +173,11 @@ jobs:
           if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
             KEYSTORE_FILE="${RUNNER_TEMP}/universal-emu-release.jks"
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$KEYSTORE_FILE"
+            chmod 600 "$KEYSTORE_FILE"
             echo "KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
+            echo "HAS_RELEASE_KEYSTORE=true" >> "$GITHUB_ENV"
           else
+            echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_ENV"
             echo "No ANDROID_KEYSTORE_BASE64 secret configured; using default signing."
           fi
 
@@ -199,6 +202,30 @@ jobs:
           cp app/build/app/outputs/flutter-apk/app-release.apk "dist/UniversalEmu-Android-arm64.apk"
           (cd dist && sha256sum UniversalEmu-Android-arm64.apk > SHA256SUMS-Android.txt)
           cat dist/SHA256SUMS-Android.txt
+
+      - name: Verify APK signature (apksigner)
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK_DIR/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "ERROR: apksigner not found under $SDK_DIR/build-tools" >&2
+            exit 1
+          fi
+          echo "Using apksigner: $APKSIGNER"
+          CERT_OUT="$("$APKSIGNER" verify --print-certs "dist/UniversalEmu-Android-arm64.apk")"
+          echo "$CERT_OUT"
+          if [ "${HAS_RELEASE_KEYSTORE:-false}" = "true" ]; then
+            if printf '%s\n' "$CERT_OUT" | grep -qi "CN=Android Debug"; then
+              echo "FATAL: APK is signed with Android Debug certificate despite ANDROID_KEYSTORE_BASE64 being configured!" >&2
+              exit 1
+            fi
+            echo "Verified: APK signed with production release certificate."
+          fi
+
+      - name: Clean up temporary Android keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/universal-emu-release.jks"
 
       - uses: actions/upload-artifact@v4
         with:

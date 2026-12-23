@@ -161,5 +161,22 @@
   "externalLauncherInstallSheetTitle": "Emulador Android necessário",
   "externalLauncherInstallSheetSubtitle": "Instale um dos emuladores oficiais abaixo para abrir este jogo diretamente pelo Universal_Emu.",
   "externalLauncherAppHomeFallback": "App aberto diretamente. Selecione o jogo dentro do emulador se necessário.",
-  "externalLauncherPs2OptionalNote": "Opcional · Alternativa externa ao Play! integrado"
+  "externalLauncherPs2OptionalNote": "Opcional · Alternativa externa ao Play! integrado",
+  "dualScreenSectionTitle": "Telas DS / 3DS",
+  "dualScreenLayoutHybrid": "Híbrido",
+  "dualScreenLayoutTopBottom": "Vertical",
+  "dualScreenLayoutSideBySide": "Lado a Lado",
+  "dualScreenLayoutSingle": "Tela Única",
+  "dualScreenLayoutCustom": "Livre",
+  "dualScreenSwapScreens": "Trocar Telas",
+  "dualScreenCycleLayout": "Alternar Layout",
+  "dualScreenFlipSide": "Inverter Lado",
+  "dualScreenPrimaryRatio": "Tela Principal",
+  "dualScreenMicBlow": "Microfone",
+  "dualScreenLidToggle": "Tampa",
+  "dualScreenLidClosed": "Tampa fechada",
+  "dualScreenLidOpened": "Tampa aberta",
+  "dualScreenEditCustom": "Editar Posição das Telas",
+  "dualScreenSaveForGame": "Salvar layout para este jogo",
+  "dualScreenSavedForGame": "Layout Dual-Screen salvo para este jogo"
 }

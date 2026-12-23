@@ -522,4 +522,56 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get externalLauncherPs2OptionalNote =>
       'Opcional · Alternativa externa ao Play! integrado';
+
+  @override
+  String get dualScreenSectionTitle => 'Telas DS / 3DS';
+
+  @override
+  String get dualScreenLayoutHybrid => 'Híbrido';
+
+  @override
+  String get dualScreenLayoutTopBottom => 'Vertical';
+
+  @override
+  String get dualScreenLayoutSideBySide => 'Lado a Lado';
+
+  @override
+  String get dualScreenLayoutSingle => 'Tela Única';
+
+  @override
+  String get dualScreenLayoutCustom => 'Livre';
+
+  @override
+  String get dualScreenSwapScreens => 'Trocar Telas';
+
+  @override
+  String get dualScreenCycleLayout => 'Alternar Layout';
+
+  @override
+  String get dualScreenFlipSide => 'Inverter Lado';
+
+  @override
+  String get dualScreenPrimaryRatio => 'Tela Principal';
+
+  @override
+  String get dualScreenMicBlow => 'Microfone';
+
+  @override
+  String get dualScreenLidToggle => 'Tampa';
+
+  @override
+  String get dualScreenLidClosed => 'Tampa fechada';
+
+  @override
+  String get dualScreenLidOpened => 'Tampa aberta';
+
+  @override
+  String get dualScreenEditCustom => 'Editar Posição das Telas';
+
+  @override
+  String get dualScreenSaveForGame => 'Salvar layout para este jogo';
+
+  @override
+  String get dualScreenSavedForGame =>
+      'Layout Dual-Screen salvo para este jogo';
 }

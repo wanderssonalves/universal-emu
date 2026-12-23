@@ -43,6 +43,7 @@ class NativeBridge {
   _EmuSwapDiscDart? _swapDisc;
   _EmuSetSwitchModeDart? _setSwitchMode;
   _EmuTriggerShakeDart? _triggerShakeOrTouch;
+  _EmuSetPointerDart? _setPointer;
   _EmuSetHwAccelDart? _setHwAccel;
   _EmuListInputDevicesDart? _listInputDevices;
   _EmuPollPortGamepadDart? _pollPortGamepad;
@@ -212,6 +213,12 @@ class NativeBridge {
       _triggerShakeOrTouch =
           lib.lookupFunction<_EmuTriggerShakeNative, _EmuTriggerShakeDart>(
               'emu_trigger_shake_or_touch');
+      try {
+        _setPointer = lib.lookupFunction<_EmuSetPointerNative, _EmuSetPointerDart>(
+            'emu_set_pointer');
+      } catch (_) {
+        _setPointer = null;
+      }
       _setHwAccel = lib.lookupFunction<_EmuSetHwAccelNative, _EmuSetHwAccelDart>(
           'emu_set_hw_accel');
       _listInputDevices = lib.lookupFunction<_EmuListInputDevicesNative,
@@ -771,6 +778,16 @@ class NativeBridge {
   void triggerShakeOrTouch({bool shake = true, bool touch = true}) {
     _ensureLoaded();
     _triggerShakeOrTouch?.call(shake ? 1 : 0, touch ? 1 : 0);
+  }
+
+  /// Atualiza o estado contínuo da Stylus / Touchscreen (`x, y` em `-32767..=32767`).
+  void setPointer({required bool pressed, required int x, required int y}) {
+    _ensureLoaded();
+    _setPointer?.call(
+      pressed ? 1 : 0,
+      x.clamp(-32767, 32767),
+      y.clamp(-32767, 32767),
+    );
   }
 
   /// Alterna entre Compatibilidade (Software) e Desempenho (Hardware/OpenGL) no N64 e PSP.

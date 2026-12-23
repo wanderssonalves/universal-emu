@@ -211,6 +211,151 @@ class _QuickActionIcon extends StatelessWidget {
   }
 }
 
+/// Compact translucent top quick bar for Dual-Screen systems (Nintendo DS / 3DS).
+///
+/// Provides instant 0ms controls for Screen Swap, Layout Cycling, Flip Side,
+/// Hold-to-Blow Microphone, and Lid (Hinge) toggle.
+class DualScreenQuickBar extends StatelessWidget {
+  final ConsoleBrand brand;
+  final bool isMobile;
+  final bool swapped;
+  final bool primaryOnRight;
+  final bool lidClosed;
+  final bool micActive;
+  final VoidCallback onSwapScreens;
+  final VoidCallback onCycleLayout;
+  final VoidCallback onTogglePrimarySide;
+  final ValueChanged<bool> onMicBlowChanged;
+  final VoidCallback onToggleLid;
+
+  const DualScreenQuickBar({
+    super.key,
+    required this.brand,
+    required this.isMobile,
+    required this.swapped,
+    required this.primaryOnRight,
+    required this.lidClosed,
+    required this.micActive,
+    required this.onSwapScreens,
+    required this.onCycleLayout,
+    required this.onTogglePrimarySide,
+    required this.onMicBlowChanged,
+    required this.onToggleLid,
+  });
+
+  Widget _pillButton({
+    required Key key,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+    bool active = false,
+  }) {
+    final color = active ? brand.primary : AppColors.text.withValues(alpha: 0.88);
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        key: key,
+        borderRadius: Radii.smAll,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+          child: Icon(icon, size: 15, color: color),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      top: 6,
+      left: isMobile ? 8 : 0,
+      right: isMobile ? null : 0,
+      child: SafeArea(
+        child: Align(
+          alignment: isMobile ? Alignment.topLeft : Alignment.topCenter,
+          child: Material(
+            key: const ValueKey('dual-screen-quick-bar'),
+            color: AppColors.scrim.withValues(alpha: 0.56),
+            borderRadius: Radii.lgAll,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              decoration: BoxDecoration(
+                borderRadius: Radii.lgAll,
+                border: Border.all(
+                  color: brand.primary.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _pillButton(
+                    key: const ValueKey('ds-quick-swap'),
+                    icon: Icons.swap_vert_rounded,
+                    tooltip: 'Trocar Telas (Tab / R3)',
+                    active: swapped,
+                    onTap: onSwapScreens,
+                  ),
+                  _pillButton(
+                    key: const ValueKey('ds-quick-layout'),
+                    icon: Icons.view_quilt_rounded,
+                    tooltip: 'Alternar Layout',
+                    onTap: onCycleLayout,
+                  ),
+                  _pillButton(
+                    key: const ValueKey('ds-quick-flip'),
+                    icon: Icons.swap_horiz_rounded,
+                    tooltip: 'Inverter Lado (Esq/Dir)',
+                    active: primaryOnRight,
+                    onTap: onTogglePrimarySide,
+                  ),
+                  Tooltip(
+                    message: 'Microfone (Segurar)',
+                    child: Listener(
+                      key: const ValueKey('ds-quick-mic'),
+                      onPointerDown: (_) {
+                        HapticFeedback.lightImpact();
+                        onMicBlowChanged(true);
+                      },
+                      onPointerUp: (_) => onMicBlowChanged(false),
+                      onPointerCancel: (_) => onMicBlowChanged(false),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 5,
+                        ),
+                        child: Icon(
+                          micActive ? Icons.mic_rounded : Icons.mic_none_rounded,
+                          size: 15,
+                          color: micActive
+                              ? brand.primary
+                              : AppColors.text.withValues(alpha: 0.88),
+                        ),
+                      ),
+                    ),
+                  ),
+                  _pillButton(
+                    key: const ValueKey('ds-quick-lid'),
+                    icon: lidClosed
+                        ? Icons.menu_book_rounded
+                        : Icons.auto_stories_outlined,
+                    tooltip: lidClosed ? 'Abrir Tampa' : 'Fechar Tampa',
+                    active: lidClosed,
+                    onTap: onToggleLid,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Animated RetroAchievements unlock banner displayed at top-right.
 class PlayerAchievementBanner extends StatelessWidget {
   final Map<String, dynamic> banner;

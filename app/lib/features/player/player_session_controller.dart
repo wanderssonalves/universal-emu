@@ -66,6 +66,8 @@ class JoypadBits {
   static const int r = 1 << 11;
   static const int l2 = 1 << 12;
   static const int r2 = 1 << 13;
+  static const int l3 = 1 << 14;
+  static const int r3 = 1 << 15;
 }
 
 enum AspectMode { original, widescreen, pixelPerfect }
@@ -902,6 +904,21 @@ class PlayerSessionController extends ChangeNotifier {
     showToast('Agitar Controle (Shake) / Toque enviado');
   }
 
+  /// Updates continuous Stylus / Touchscreen pointer state (`x, y` in `-32767..+32767`).
+  void setPointer(bool pressed, int x, int y) {
+    NativeBridge.instance.setPointer(pressed: pressed, x: x, y: y);
+  }
+
+  /// Toggles DS/3DS Lid (Hinge) via `RETRO_DEVICE_ID_JOYPAD_L2`.
+  void setLidClosed(bool closed) {
+    setButton(JoypadBits.l2, closed);
+  }
+
+  /// Holds/releases DS/3DS Microphone blow noise via `RETRO_DEVICE_ID_JOYPAD_L3`.
+  void setMicBlow(bool active) {
+    setButton(JoypadBits.l3, active);
+  }
+
   void setAspect(AspectMode mode) {
     _aspect = mode;
     _safeNotify();
@@ -945,6 +962,7 @@ class PlayerSessionController extends ChangeNotifier {
     required VoidCallback onToggleMenu,
     required VoidCallback onCloseMenu,
     required FocusScopeNode menuFocusScope,
+    VoidCallback? onSwapDualScreen,
   }) {
     if (_disposed) return;
     _controllerPollCounter++;
@@ -972,6 +990,11 @@ class PlayerSessionController extends ChangeNotifier {
       _comboHeld = false;
     }
     if (!showMenu) {
+      final r3Edge = ((state & JoypadBits.r3) != 0) &&
+          ((_prevPadState & JoypadBits.r3) == 0);
+      if (r3Edge && !comboNow && onSwapDualScreen != null) {
+        onSwapDualScreen();
+      }
       _prevPadState = state;
       return;
     }

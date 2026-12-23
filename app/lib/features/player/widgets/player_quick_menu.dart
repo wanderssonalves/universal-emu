@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
 import '../../../core/theme/tokens.dart';
 import '../player_screen.dart';
+import 'dual_screen_viewport.dart';
 
 /// Slide-over quick menu for in-game controls, save states, video/audio options, and disc swap.
 class PlayerQuickMenu extends StatelessWidget {
@@ -46,6 +47,17 @@ class PlayerQuickMenu extends StatelessWidget {
   final void Function(double value) onSpeedChanged;
   final void Function(int index) onSelectDisc;
   final VoidCallback onExitPlayer;
+  final bool isDualScreen;
+  final DualScreenLayoutMode dualScreenLayout;
+  final bool dualScreenSwapped;
+  final double dualScreenPrimaryRatio;
+  final bool dualScreenPrimaryOnRight;
+  final ValueChanged<DualScreenLayoutMode>? onDualScreenLayoutChanged;
+  final VoidCallback? onDualScreenSwap;
+  final ValueChanged<double>? onDualScreenRatioChanged;
+  final VoidCallback? onDualScreenToggleSide;
+  final VoidCallback? onDualScreenEditCustom;
+  final VoidCallback? onDualScreenSavePerGame;
 
   const PlayerQuickMenu({
     super.key,
@@ -85,6 +97,17 @@ class PlayerQuickMenu extends StatelessWidget {
     required this.onSpeedChanged,
     required this.onSelectDisc,
     required this.onExitPlayer,
+    this.isDualScreen = false,
+    this.dualScreenLayout = DualScreenLayoutMode.hybridLandscape,
+    this.dualScreenSwapped = false,
+    this.dualScreenPrimaryRatio = 0.68,
+    this.dualScreenPrimaryOnRight = false,
+    this.onDualScreenLayoutChanged,
+    this.onDualScreenSwap,
+    this.onDualScreenRatioChanged,
+    this.onDualScreenToggleSide,
+    this.onDualScreenEditCustom,
+    this.onDualScreenSavePerGame,
   });
 
   String _formatSlotTimestamp(DateTime dt) {
@@ -424,6 +447,102 @@ class PlayerQuickMenu extends StatelessWidget {
                   for (int slot = 1; slot <= 4; slot++) ...[
                     _buildSaveSlotCard(slot),
                     if (slot < 4) const SizedBox(height: Spacing.sm),
+                  ],
+                  if (isDualScreen) ...[
+                    const SizedBox(height: Spacing.lg),
+                    Text(
+                      'Telas DS / 3DS',
+                      style: AppTypography.title.copyWith(
+                        fontSize: 13.5,
+                        color: AppColors.text,
+                      ),
+                    ),
+                    const SizedBox(height: Spacing.sm),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final entry in const <(DualScreenLayoutMode, String)>[
+                          (DualScreenLayoutMode.hybridLandscape, 'Híbrido'),
+                          (DualScreenLayoutMode.topBottom, 'Vertical'),
+                          (DualScreenLayoutMode.sideBySide, 'Lado a Lado'),
+                          (DualScreenLayoutMode.singleScreen, 'Tela Única'),
+                          (DualScreenLayoutMode.custom, 'Livre'),
+                        ])
+                          ChoiceChip(
+                            label: Text(entry.$2),
+                            selected: dualScreenLayout == entry.$1,
+                            onSelected: (_) =>
+                                onDualScreenLayoutChanged?.call(entry.$1),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: Spacing.sm),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: onDualScreenSwap,
+                            icon: const Icon(Icons.swap_vert_rounded, size: 16),
+                            label: Text(
+                              dualScreenSwapped ? 'Invertido' : 'Trocar Telas',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: Spacing.sm),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: onDualScreenToggleSide,
+                            icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                            label: Text(
+                              dualScreenPrimaryOnRight ? 'Direita' : 'Esquerda',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (dualScreenLayout ==
+                        DualScreenLayoutMode.hybridLandscape) ...[
+                      const SizedBox(height: Spacing.sm),
+                      Text(
+                        'Tela Principal (${(dualScreenPrimaryRatio * 100).round()}%)',
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                      Slider(
+                        value: dualScreenPrimaryRatio.clamp(0.55, 0.80),
+                        min: 0.55,
+                        max: 0.80,
+                        divisions: 25,
+                        activeColor: AppColors.accent,
+                        inactiveColor: AppColors.border,
+                        onChanged: onDualScreenRatioChanged,
+                      ),
+                    ],
+                    if (dualScreenLayout == DualScreenLayoutMode.custom &&
+                        onDualScreenEditCustom != null) ...[
+                      const SizedBox(height: Spacing.xs),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: onDualScreenEditCustom,
+                          icon: const Icon(Icons.open_with_rounded, size: 16),
+                          label: const Text('Editar Posição das Telas'),
+                        ),
+                      ),
+                    ],
+                    if (onDualScreenSavePerGame != null) ...[
+                      const SizedBox(height: Spacing.xs),
+                      SizedBox(
+                        width: double.infinity,
+                        child: TextButton.icon(
+                          onPressed: onDualScreenSavePerGame,
+                          icon: const Icon(Icons.bookmark_add_outlined, size: 16),
+                          label: const Text('Salvar layout para este jogo'),
+                        ),
+                      ),
+                    ],
                   ],
                   const SizedBox(height: Spacing.lg),
                   Text(

@@ -19,6 +19,7 @@ import 'player_session_controller.dart';
 import 'shader_pipeline.dart';
 import 'widgets/cheats_sheet.dart';
 import 'widgets/core_options_sheet.dart';
+import 'widgets/dual_screen_viewport.dart';
 import 'widgets/per_game_settings_sheet.dart';
 import 'widgets/player_hud_overlay.dart';
 import 'widgets/player_quick_menu.dart';
@@ -82,8 +83,34 @@ class _PlayerScreenState extends State<PlayerScreen>
   Offset? _touchPointerPos;
   DateTime _lastTouchDispatch = DateTime.fromMillisecondsSinceEpoch(0);
   double _shaderTime = 0.0;
+  DualScreenProfile? _dualScreenProfile;
+  DualScreenLayoutMode _dualPortraitLayout = DualScreenLayoutMode.topBottom;
+  DualScreenLayoutMode _dualLandscapeLayout =
+      DualScreenLayoutMode.hybridLandscape;
+  DualScreenLayoutMode? _dualPerGameLayoutOverride;
+  bool _dualSwapped = false;
+  double _dualPrimaryRatio = 0.68;
+  bool _dualPrimaryOnRight = false;
+  DualScreenCustomRects _dualCustomRects = const DualScreenCustomRects();
+  bool _dualLidClosed = false;
+  bool _dualMicActive = false;
+  bool _editingDualCustomLayout = false;
 
   ConsoleBrand get _brand => _session.brand;
+
+  DualScreenLayoutMode _activeDualLayout(Size screenSize) {
+    if (_dualPerGameLayoutOverride != null) return _dualPerGameLayoutOverride!;
+    final isPortrait = screenSize.height > screenSize.width;
+    return isPortrait ? _dualPortraitLayout : _dualLandscapeLayout;
+  }
+
+  String _dualLayoutLabel(DualScreenLayoutMode mode) => switch (mode) {
+        DualScreenLayoutMode.hybridLandscape => 'Híbrido (Grande + Pequena)',
+        DualScreenLayoutMode.topBottom => 'Vertical (Cima / Baixo)',
+        DualScreenLayoutMode.sideBySide => 'Lado a Lado',
+        DualScreenLayoutMode.singleScreen => 'Tela Única',
+        DualScreenLayoutMode.custom => 'Personalizado',
+      };
 
   @override
   void initState() {
@@ -91,6 +118,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     WidgetsBinding.instance.addObserver(this);
     PlayerScreen.isActive = true;
     _showMenu = widget.initialShowMenu;
+    _dualScreenProfile = DualScreenProfile.resolve(
+      coreId: widget.coreId,
+      system: widget.system,
+    );
     _session = PlayerSessionController(
       gameTitle: widget.gameTitle,
       system: widget.system,
@@ -122,15 +153,127 @@ class _PlayerScreenState extends State<PlayerScreen>
       final autoHide = (map['autoHideTouchWithGamepad'] as bool?) ??
           (map['hideTouchWithGamepad'] as bool?) ??
           true;
-      if (mounted &&
-          (haptics != _touchHapticsEnabled ||
-              autoHide != _autoHideTouchWithGamepad)) {
+      final portraitLayout = DualScreenLayoutModeCodec.fromWireName(
+            map['dualScreenPortraitLayout'] as String?,
+          ) ??
+          DualScreenLayoutMode.topBottom;
+      final landscapeLayout = DualScreenLayoutModeCodec.fromWireName(
+            map['dualScreenLandscapeLayout'] as String?,
+          ) ??
+          DualScreenLayoutMode.hybridLandscape;
+      final swapped = (map['dualScreenSwapped'] as bool?) ?? false;
+      final ratio = ((map['dualScreenPrimaryRatio'] as num?)?.toDouble() ??
+              0.68)
+          .clamp(0.55, 0.80);
+      final onRight = (map['dualScreenPrimaryOnRight'] as bool?) ?? false;
+      final rawCustom = map['dualScreenCustomRects'];
+      final customRects = rawCustom is Map<String, dynamic>
+          ? DualScreenCustomRects.fromJson(rawCustom)
+          : const DualScreenCustomRects();
+      if (mounted) {
         setState(() {
           _touchHapticsEnabled = haptics;
           _autoHideTouchWithGamepad = autoHide;
+          _dualPortraitLayout = portraitLayout;
+          _dualLandscapeLayout = landscapeLayout;
+          _dualSwapped = swapped;
+          _dualPrimaryRatio = ratio;
+          _dualPrimaryOnRight = onRight;
+          _dualCustomRects = customRects;
         });
       }
     } catch (_) {}
+  }
+
+  Future<void> _saveDualScreenPreferences() async {
+    try {
+      final raw = await NativeBridge.instance.loadSettingsJson();
+      final map = (raw != null && raw.isNotEmpty)
+          ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+          : <String, dynamic>{};
+      map['dualScreenPortraitLayout'] = _dualPortraitLayout.wireName;
+      map['dualScreenLandscapeLayout'] = _dualLandscapeLayout.wireName;
+      map['dualScreenSwapped'] = _dualSwapped;
+      map['dualScreenPrimaryRatio'] = _dualPrimaryRatio;
+      map['dualScreenPrimaryOnRight'] = _dualPrimaryOnRight;
+      map['dualScreenCustomRects'] = _dualCustomRects.toJson();
+      await NativeBridge.instance.saveSettingsJson(jsonEncode(map));
+    } catch (_) {}
+  }
+
+  void _swapDualScreens() {
+    setState(() => _dualSwapped = !_dualSwapped);
+    _session.showToast(
+      _dualSwapped ? 'Telas invertidas (Touch principal)' : 'Telas padrão',
+    );
+    unawaited(_saveDualScreenPreferences());
+  }
+
+  void _setDualLayoutForOrientation(
+    DualScreenLayoutMode mode,
+    Size screenSize,
+  ) {
+    final isPortrait = screenSize.height > screenSize.width;
+    setState(() {
+      _dualPerGameLayoutOverride = null;
+      if (isPortrait) {
+        _dualPortraitLayout = mode;
+      } else {
+        _dualLandscapeLayout = mode;
+      }
+    });
+    _session.showToast('Layout: ${_dualLayoutLabel(mode)}');
+    unawaited(_saveDualScreenPreferences());
+  }
+
+  void _cycleDualLayout(Size screenSize) {
+    final current = _activeDualLayout(screenSize);
+    _setDualLayoutForOrientation(current.nextQuickMode, screenSize);
+  }
+
+  void _toggleDualPrimarySide() {
+    setState(() => _dualPrimaryOnRight = !_dualPrimaryOnRight);
+    _session.showToast(
+      _dualPrimaryOnRight
+          ? 'Tela principal à direita'
+          : 'Tela principal à esquerda',
+    );
+    unawaited(_saveDualScreenPreferences());
+  }
+
+  void _setDualPrimaryRatio(double ratio) {
+    setState(() => _dualPrimaryRatio = ratio.clamp(0.55, 0.80));
+    unawaited(_saveDualScreenPreferences());
+  }
+
+  void _toggleDualLid() {
+    final next = !_dualLidClosed;
+    setState(() => _dualLidClosed = next);
+    _session.setLidClosed(next);
+    _session.showToast(next ? 'Tampa fechada' : 'Tampa aberta');
+  }
+
+  void _setDualMicBlow(bool active) {
+    if (_dualMicActive != active) {
+      setState(() => _dualMicActive = active);
+    }
+    _session.setMicBlow(active);
+  }
+
+  Future<void> _saveDualScreenForGame(Size screenSize) async {
+    final current =
+        PerGameSettingsStore.instance.getOverride(_gameId) ??
+            const PerGameOverride();
+    final layout = _activeDualLayout(screenSize);
+    await PerGameSettingsStore.instance.setOverride(
+      _gameId,
+      current.copyWith(
+        dualScreenLayout: layout.wireName,
+        dualScreenSwapped: _dualSwapped,
+        dualScreenPrimaryRatio: _dualPrimaryRatio,
+      ),
+    );
+    _session.showToast('Layout Dual-Screen salvo para este jogo');
   }
 
   bool get _rewindBlockedByHardcore =>
@@ -171,6 +314,21 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     if (override.rewindEnabled != null) {
       NativeBridge.instance.setRewindEnabled(override.rewindEnabled!);
+    }
+    final dsLayout =
+        DualScreenLayoutModeCodec.fromWireName(override.dualScreenLayout);
+    if (dsLayout != null ||
+        override.dualScreenSwapped != null ||
+        override.dualScreenPrimaryRatio != null) {
+      setState(() {
+        if (dsLayout != null) _dualPerGameLayoutOverride = dsLayout;
+        if (override.dualScreenSwapped != null) {
+          _dualSwapped = override.dualScreenSwapped!;
+        }
+        if (override.dualScreenPrimaryRatio != null) {
+          _dualPrimaryRatio = override.dualScreenPrimaryRatio!.clamp(0.55, 0.80);
+        }
+      });
     }
   }
 
@@ -266,6 +424,13 @@ class _PlayerScreenState extends State<PlayerScreen>
       setState(() => _showMenu = !_showMenu);
       return true;
     }
+    if (_dualScreenProfile != null &&
+        !_showMenu &&
+        event.logicalKey == LogicalKeyboardKey.tab &&
+        event is KeyDownEvent) {
+      _swapDualScreens();
+      return true;
+    }
     return _session.handleGameplayKey(event, showMenu: _showMenu);
   }
 
@@ -274,6 +439,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _session.pollGamepadShortcuts(
       showMenu: _showMenu,
       menuFocusScope: _menuFocusScope,
+      onSwapDualScreen: _dualScreenProfile != null ? _swapDualScreens : null,
       onCloseMenu: () => setState(() => _showMenu = false),
       onToggleMenu: () {
         setState(() => _showMenu = !_showMenu);
@@ -463,6 +629,59 @@ class _PlayerScreenState extends State<PlayerScreen>
                 child: gameViewport,
               );
 
+        final dualProfile = _dualScreenProfile;
+        final activeDualLayout = dualProfile != null
+            ? _activeDualLayout(screenSize)
+            : DualScreenLayoutMode.hybridLandscape;
+        final filterQuality = (_session.aspect == AspectMode.pixelPerfect ||
+                _session.isLowResPixelArt)
+            ? FilterQuality.none
+            : FilterQuality.high;
+        final textureId = _session.videoTexture.textureId;
+        final hasLiveTexture = _session.hasTextureFrame && textureId != null;
+
+        final Widget primaryViewport = dualProfile != null
+            ? SizedBox.expand(
+                child: DualScreenViewport(
+                  profile: dualProfile,
+                  mode: activeDualLayout,
+                  swapScreens: _dualSwapped,
+                  primaryRatio: _dualPrimaryRatio,
+                  primaryOnRight: _dualPrimaryOnRight,
+                  customRects: _dualCustomRects,
+                  isEditingCustomLayout: _editingDualCustomLayout,
+                  onCustomRectsChanged: (next) {
+                    setState(() => _dualCustomRects = next);
+                  },
+                  brand: brand,
+                  textureId: hasLiveTexture ? textureId : null,
+                  useNativeTexture: _session.useNativeTexture && hasLiveTexture,
+                  bottomLeftOrigin: _session.bottomLeftOrigin,
+                  image: _session.currentFrame,
+                  shaderPreset: _session.shaderPreset,
+                  filterQuality: filterQuality,
+                  shaderTime: _shaderTime,
+                  placeholder: PlayerViewportPlaceholder(
+                    brand: brand,
+                    gameTitle: widget.gameTitle,
+                    emulationStarted: _session.emulationStarted,
+                    statusMessage: _session.statusMessage,
+                  ),
+                  onPointerChanged: _session.setPointer,
+                  onTopScreenTap: isMobile
+                      ? null
+                      : () => setState(() => _showMenu = !_showMenu),
+                ),
+              )
+            : (isWidescreenFill
+                ? SizedBox.expand(child: canvasWidget)
+                : Center(
+                    child: AspectRatio(
+                      aspectRatio: _session.aspectValue,
+                      child: canvasWidget,
+                    ),
+                  ));
+
         return Focus(
           focusNode: _focusNode,
           autofocus: true,
@@ -472,14 +691,47 @@ class _PlayerScreenState extends State<PlayerScreen>
               fit: StackFit.expand,
               children: [
                 Container(color: AppColors.bg),
-                isWidescreenFill
-                    ? SizedBox.expand(child: canvasWidget)
-                    : Center(
-                        child: AspectRatio(
-                          aspectRatio: _session.aspectValue,
-                          child: canvasWidget,
+                primaryViewport,
+                if (dualProfile != null &&
+                    !_showMenu &&
+                    !_editingTouchLayout &&
+                    !_editingDualCustomLayout)
+                  DualScreenQuickBar(
+                    brand: brand,
+                    isMobile: isMobile,
+                    swapped: _dualSwapped,
+                    primaryOnRight: _dualPrimaryOnRight,
+                    lidClosed: _dualLidClosed,
+                    micActive: _dualMicActive,
+                    onSwapScreens: _swapDualScreens,
+                    onCycleLayout: () => _cycleDualLayout(screenSize),
+                    onTogglePrimarySide: _toggleDualPrimarySide,
+                    onMicBlowChanged: _setDualMicBlow,
+                    onToggleLid: _toggleDualLid,
+                  ),
+                if (_editingDualCustomLayout)
+                  Positioned(
+                    bottom: 18,
+                    left: 0,
+                    right: 0,
+                    child: SafeArea(
+                      child: Center(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: brand.primary,
+                            foregroundColor: Colors.black,
+                          ),
+                          onPressed: () {
+                            setState(() => _editingDualCustomLayout = false);
+                            unawaited(_saveDualScreenPreferences());
+                            _session.showToast('Posição das telas salva');
+                          },
+                          icon: const Icon(Icons.check_rounded, size: 18),
+                          label: const Text('Concluir Edição das Telas'),
                         ),
                       ),
+                    ),
+                  ),
                 if (showVirtualControls && !_showMenu)
                   MobileTouchControls(
                     brand: brand,
@@ -637,6 +889,24 @@ class _PlayerScreenState extends State<PlayerScreen>
                     onSpeedChanged: _session.setSpeed,
                     onSelectDisc: _session.selectDisc,
                     onExitPlayer: _exitPlayer,
+                    isDualScreen: dualProfile != null,
+                    dualScreenLayout: activeDualLayout,
+                    dualScreenSwapped: _dualSwapped,
+                    dualScreenPrimaryRatio: _dualPrimaryRatio,
+                    dualScreenPrimaryOnRight: _dualPrimaryOnRight,
+                    onDualScreenLayoutChanged: (mode) =>
+                        _setDualLayoutForOrientation(mode, screenSize),
+                    onDualScreenSwap: _swapDualScreens,
+                    onDualScreenRatioChanged: _setDualPrimaryRatio,
+                    onDualScreenToggleSide: _toggleDualPrimarySide,
+                    onDualScreenEditCustom: () {
+                      setState(() {
+                        _showMenu = false;
+                        _editingDualCustomLayout = true;
+                      });
+                    },
+                    onDualScreenSavePerGame: () =>
+                        unawaited(_saveDualScreenForGame(screenSize)),
                   ),
               ],
             ),

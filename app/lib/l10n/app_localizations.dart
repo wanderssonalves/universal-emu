@@ -1066,6 +1066,108 @@ abstract class AppLocalizations {
   /// In pt, this message translates to:
   /// **'Opcional · Alternativa externa ao Play! integrado'**
   String get externalLauncherPs2OptionalNote;
+
+  /// No description provided for @dualScreenSectionTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Telas DS / 3DS'**
+  String get dualScreenSectionTitle;
+
+  /// No description provided for @dualScreenLayoutHybrid.
+  ///
+  /// In pt, this message translates to:
+  /// **'Híbrido'**
+  String get dualScreenLayoutHybrid;
+
+  /// No description provided for @dualScreenLayoutTopBottom.
+  ///
+  /// In pt, this message translates to:
+  /// **'Vertical'**
+  String get dualScreenLayoutTopBottom;
+
+  /// No description provided for @dualScreenLayoutSideBySide.
+  ///
+  /// In pt, this message translates to:
+  /// **'Lado a Lado'**
+  String get dualScreenLayoutSideBySide;
+
+  /// No description provided for @dualScreenLayoutSingle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Tela Única'**
+  String get dualScreenLayoutSingle;
+
+  /// No description provided for @dualScreenLayoutCustom.
+  ///
+  /// In pt, this message translates to:
+  /// **'Livre'**
+  String get dualScreenLayoutCustom;
+
+  /// No description provided for @dualScreenSwapScreens.
+  ///
+  /// In pt, this message translates to:
+  /// **'Trocar Telas'**
+  String get dualScreenSwapScreens;
+
+  /// No description provided for @dualScreenCycleLayout.
+  ///
+  /// In pt, this message translates to:
+  /// **'Alternar Layout'**
+  String get dualScreenCycleLayout;
+
+  /// No description provided for @dualScreenFlipSide.
+  ///
+  /// In pt, this message translates to:
+  /// **'Inverter Lado'**
+  String get dualScreenFlipSide;
+
+  /// No description provided for @dualScreenPrimaryRatio.
+  ///
+  /// In pt, this message translates to:
+  /// **'Tela Principal'**
+  String get dualScreenPrimaryRatio;
+
+  /// No description provided for @dualScreenMicBlow.
+  ///
+  /// In pt, this message translates to:
+  /// **'Microfone'**
+  String get dualScreenMicBlow;
+
+  /// No description provided for @dualScreenLidToggle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Tampa'**
+  String get dualScreenLidToggle;
+
+  /// No description provided for @dualScreenLidClosed.
+  ///
+  /// In pt, this message translates to:
+  /// **'Tampa fechada'**
+  String get dualScreenLidClosed;
+
+  /// No description provided for @dualScreenLidOpened.
+  ///
+  /// In pt, this message translates to:
+  /// **'Tampa aberta'**
+  String get dualScreenLidOpened;
+
+  /// No description provided for @dualScreenEditCustom.
+  ///
+  /// In pt, this message translates to:
+  /// **'Editar Posição das Telas'**
+  String get dualScreenEditCustom;
+
+  /// No description provided for @dualScreenSaveForGame.
+  ///
+  /// In pt, this message translates to:
+  /// **'Salvar layout para este jogo'**
+  String get dualScreenSaveForGame;
+
+  /// No description provided for @dualScreenSavedForGame.
+  ///
+  /// In pt, this message translates to:
+  /// **'Layout Dual-Screen salvo para este jogo'**
+  String get dualScreenSavedForGame;
 }
 
 class _AppLocalizationsDelegate

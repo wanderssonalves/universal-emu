@@ -518,4 +518,55 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get externalLauncherPs2OptionalNote =>
       'Optional · External alternative to bundled Play!';
+
+  @override
+  String get dualScreenSectionTitle => 'DS / 3DS Screens';
+
+  @override
+  String get dualScreenLayoutHybrid => 'Hybrid';
+
+  @override
+  String get dualScreenLayoutTopBottom => 'Vertical';
+
+  @override
+  String get dualScreenLayoutSideBySide => 'Side by Side';
+
+  @override
+  String get dualScreenLayoutSingle => 'Single';
+
+  @override
+  String get dualScreenLayoutCustom => 'Custom';
+
+  @override
+  String get dualScreenSwapScreens => 'Swap Screens';
+
+  @override
+  String get dualScreenCycleLayout => 'Cycle Layout';
+
+  @override
+  String get dualScreenFlipSide => 'Flip Side';
+
+  @override
+  String get dualScreenPrimaryRatio => 'Primary Screen';
+
+  @override
+  String get dualScreenMicBlow => 'Microphone';
+
+  @override
+  String get dualScreenLidToggle => 'Lid';
+
+  @override
+  String get dualScreenLidClosed => 'Lid closed';
+
+  @override
+  String get dualScreenLidOpened => 'Lid opened';
+
+  @override
+  String get dualScreenEditCustom => 'Edit Screen Positions';
+
+  @override
+  String get dualScreenSaveForGame => 'Save layout for this game';
+
+  @override
+  String get dualScreenSavedForGame => 'Dual-Screen layout saved for this game';
 }

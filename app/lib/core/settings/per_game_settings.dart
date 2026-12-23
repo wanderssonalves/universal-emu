@@ -14,6 +14,9 @@ class PerGameOverride {
   final String? aspectMode;
   final String? shaderPreset;
   final bool? rewindEnabled;
+  final String? dualScreenLayout;
+  final bool? dualScreenSwapped;
+  final double? dualScreenPrimaryRatio;
   final Map<String, String> coreOptionsOverrides;
 
   const PerGameOverride({
@@ -21,6 +24,9 @@ class PerGameOverride {
     this.aspectMode,
     this.shaderPreset,
     this.rewindEnabled,
+    this.dualScreenLayout,
+    this.dualScreenSwapped,
+    this.dualScreenPrimaryRatio,
     this.coreOptionsOverrides = const <String, String>{},
   });
 
@@ -29,6 +35,9 @@ class PerGameOverride {
       (aspectMode == null || aspectMode!.isEmpty) &&
       (shaderPreset == null || shaderPreset!.isEmpty) &&
       rewindEnabled == null &&
+      (dualScreenLayout == null || dualScreenLayout!.isEmpty) &&
+      dualScreenSwapped == null &&
+      dualScreenPrimaryRatio == null &&
       coreOptionsOverrides.isEmpty;
 
   bool get hasOverrides => !isEmpty;
@@ -42,6 +51,12 @@ class PerGameOverride {
     bool clearShaderPreset = false,
     bool? rewindEnabled,
     bool clearRewindEnabled = false,
+    String? dualScreenLayout,
+    bool clearDualScreenLayout = false,
+    bool? dualScreenSwapped,
+    bool clearDualScreenSwapped = false,
+    double? dualScreenPrimaryRatio,
+    bool clearDualScreenPrimaryRatio = false,
     Map<String, String>? coreOptionsOverrides,
   }) {
     return PerGameOverride(
@@ -52,6 +67,15 @@ class PerGameOverride {
           clearShaderPreset ? null : (shaderPreset ?? this.shaderPreset),
       rewindEnabled:
           clearRewindEnabled ? null : (rewindEnabled ?? this.rewindEnabled),
+      dualScreenLayout: clearDualScreenLayout
+          ? null
+          : (dualScreenLayout ?? this.dualScreenLayout),
+      dualScreenSwapped: clearDualScreenSwapped
+          ? null
+          : (dualScreenSwapped ?? this.dualScreenSwapped),
+      dualScreenPrimaryRatio: clearDualScreenPrimaryRatio
+          ? null
+          : (dualScreenPrimaryRatio ?? this.dualScreenPrimaryRatio),
       coreOptionsOverrides: coreOptionsOverrides != null
           ? Map<String, String>.unmodifiable(coreOptionsOverrides)
           : this.coreOptionsOverrides,
@@ -71,6 +95,15 @@ class PerGameOverride {
     }
     if (rewindEnabled != null) {
       map['rewindEnabled'] = rewindEnabled;
+    }
+    if (dualScreenLayout != null && dualScreenLayout!.isNotEmpty) {
+      map['dualScreenLayout'] = dualScreenLayout;
+    }
+    if (dualScreenSwapped != null) {
+      map['dualScreenSwapped'] = dualScreenSwapped;
+    }
+    if (dualScreenPrimaryRatio != null) {
+      map['dualScreenPrimaryRatio'] = dualScreenPrimaryRatio;
     }
     if (coreOptionsOverrides.isNotEmpty) {
       map['coreOptionsOverrides'] = Map<String, String>.from(
@@ -97,6 +130,10 @@ class PerGameOverride {
       return trimmed.isEmpty ? null : trimmed;
     }
 
+    final rawRatio = json['dualScreenPrimaryRatio'];
+    final parsedRatio =
+        rawRatio is num ? rawRatio.toDouble().clamp(0.55, 0.80) : null;
+
     return PerGameOverride(
       preferredCoreId: nonEmptyStr(json['preferredCoreId']),
       aspectMode: nonEmptyStr(json['aspectMode']),
@@ -104,6 +141,11 @@ class PerGameOverride {
       rewindEnabled: json['rewindEnabled'] is bool
           ? json['rewindEnabled'] as bool
           : null,
+      dualScreenLayout: nonEmptyStr(json['dualScreenLayout']),
+      dualScreenSwapped: json['dualScreenSwapped'] is bool
+          ? json['dualScreenSwapped'] as bool
+          : null,
+      dualScreenPrimaryRatio: parsedRatio,
       coreOptionsOverrides: Map<String, String>.unmodifiable(opts),
     );
   }
@@ -116,6 +158,9 @@ class PerGameOverride {
         other.aspectMode == aspectMode &&
         other.shaderPreset == shaderPreset &&
         other.rewindEnabled == rewindEnabled &&
+        other.dualScreenLayout == dualScreenLayout &&
+        other.dualScreenSwapped == dualScreenSwapped &&
+        other.dualScreenPrimaryRatio == dualScreenPrimaryRatio &&
         mapEquals(other.coreOptionsOverrides, coreOptionsOverrides);
   }
 
@@ -125,6 +170,9 @@ class PerGameOverride {
         aspectMode,
         shaderPreset,
         rewindEnabled,
+        dualScreenLayout,
+        dualScreenSwapped,
+        dualScreenPrimaryRatio,
         Object.hashAllUnordered(
           coreOptionsOverrides.entries
               .map((e) => Object.hash(e.key, e.value)),

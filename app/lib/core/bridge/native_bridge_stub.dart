@@ -112,6 +112,7 @@ class NativeBridge {
   Future<void> initPlatformStorage() async {}
   void setSwitchMode({required bool docked, required int controllerProfile}) {}
   void triggerShakeOrTouch({bool shake = true, bool touch = true}) {}
+  void setPointer({required bool pressed, required int x, required int y}) {}
   void setHwAccel(bool enabled) {}
   List<({int port, String name})> listInputDevices() => const [];
   int pollPortGamepad(int port) => 0;

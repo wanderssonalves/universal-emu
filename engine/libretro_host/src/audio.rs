@@ -7,14 +7,11 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::HeapRb;
 
-/// Limiar de fast-forward acima do qual o áudio é suavemente silenciado para evitar estalos.
-pub const FAST_FORWARD_MUTE_THRESHOLD: f32 = 1.25;
+/// Ganho levemente suavizado durante fast-forward para evitar saturação em decimação rápida.
+const FAST_FORWARD_ACTIVE_GAIN: f32 = 0.88;
 
-/// Passo de atenuação suave por sample (~5.3ms a 48 kHz) ao entrar em fast-forward.
-const FF_RAMP_DOWN_STEP: f32 = 1.0 / 256.0;
-
-/// Passo de restauração suave por sample (~2.6ms a 48 kHz) ao retornar para 1.0x.
-const FF_RAMP_UP_STEP: f32 = 1.0 / 128.0;
+/// Passo de transição suave de ganho por sample (~2.6ms a 48 kHz).
+const FF_GAIN_RAMP_STEP: f32 = 1.0 / 128.0;
 
 static FAST_FORWARD_MULT_BITS: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
 
@@ -40,10 +37,12 @@ pub struct AudioRing {
     pub output_sample_rate: f64,
     volume: f32,
     ff_gain: f32,
-    // Estado do resampler linear estéreo
+    // Estado do resampler linear estéreo + filtro anti-aliasing 1-polo em fast-forward
     frac_pos: f64,
     prev_l: f32,
     prev_r: f32,
+    lp_l: f32,
+    lp_r: f32,
 }
 
 impl AudioRing {
@@ -64,6 +63,8 @@ impl AudioRing {
             frac_pos: 0.0,
             prev_l: 0.0,
             prev_r: 0.0,
+            lp_l: 0.0,
+            lp_r: 0.0,
         }
     }
 
@@ -143,6 +144,8 @@ impl AudioRing {
             frac_pos: 0.0,
             prev_l: 0.0,
             prev_r: 0.0,
+            lp_l: 0.0,
+            lp_r: 0.0,
         }
     }
 
@@ -218,41 +221,59 @@ impl AudioRing {
     }
 
     #[inline]
-    fn step_fast_forward_gain(&mut self) -> f32 {
-        let target = if fast_forward_multiplier() > FAST_FORWARD_MUTE_THRESHOLD {
-            0.0
+    fn step_fast_forward_gain(&mut self, ff: f32) {
+        let target = if ff > 1.05 {
+            FAST_FORWARD_ACTIVE_GAIN
         } else {
             1.0
         };
         if target < self.ff_gain {
-            self.ff_gain = (self.ff_gain - FF_RAMP_DOWN_STEP).max(0.0);
+            self.ff_gain = (self.ff_gain - FF_GAIN_RAMP_STEP).max(target);
         } else if target > self.ff_gain {
-            self.ff_gain = (self.ff_gain + FF_RAMP_UP_STEP).min(1.0);
+            self.ff_gain = (self.ff_gain + FF_GAIN_RAMP_STEP).min(target);
         }
-        target
     }
 
     /// Recebe 1 frame estéreo na taxa do core e reamostra com controle dinâmico de taxa (DRC)
-    /// para evitar estalos, drift e áudio robótico.
+    /// e suporte contínuo a fast-forward (2x..8x) sem silenciar o áudio.
     #[inline]
     pub fn push_sample(&mut self, left: i16, right: i16) {
-        let target_ff_gain = self.step_fast_forward_gain();
-        if target_ff_gain == 0.0 && self.ff_gain == 0.0 {
-            self.prev_l = 0.0;
-            self.prev_r = 0.0;
-            self.frac_pos = 0.0;
-            return;
-        }
+        let ff = fast_forward_multiplier();
+        self.step_fast_forward_gain(ff);
 
-        let cur_l = left as f32;
-        let cur_r = right as f32;
+        let raw_l = left as f32;
+        let raw_r = right as f32;
 
-        // Controle dinâmico suave de taxa (~±0.5%) mantendo o buffer perto de 25% (~120ms)
+        // Filtro passa-baixa anti-aliasing leve quando decimando em fast-forward (> 1.05x)
+        let (cur_l, cur_r) = if ff > 1.05 {
+            let alpha = (1.0 / ff).clamp(0.15, 1.0);
+            self.lp_l += (raw_l - self.lp_l) * alpha;
+            self.lp_r += (raw_r - self.lp_r) * alpha;
+            (self.lp_l, self.lp_r)
+        } else {
+            self.lp_l = raw_l;
+            self.lp_r = raw_r;
+            (raw_l, raw_r)
+        };
+
         let cap = self.producer.capacity().get().max(1) as f64;
         let occ = self.producer.occupied_len() as f64;
         let fill = occ / cap;
-        let drc = 1.0 + ((fill - 0.22).clamp(-0.25, 0.25)) * 0.02;
-        let ratio = (self.input_sample_rate / self.output_sample_rate) * drc;
+
+        // Em 1.0x: DRC sutil (~±0.5%) mantendo pitch fiel.
+        // Em fast-forward (>1.05x): reamostra na razão `ff` com DRC adaptativo mais forte
+        // para absorver variações caso o core rode abaixo do multiplicador alvo (ex.: 3D pesado).
+        let (ff_scale, drc) = if ff > 1.05 {
+            let adaptive = 1.0 + ((fill - 0.25).clamp(-0.25, 0.50)) * 0.45;
+            ((ff as f64) * adaptive, 1.0)
+        } else {
+            (
+                (ff as f64).max(0.5),
+                1.0 + ((fill - 0.22).clamp(-0.25, 0.25)) * 0.02,
+            )
+        };
+
+        let ratio = ((self.input_sample_rate * ff_scale) / self.output_sample_rate * drc).max(0.05);
 
         while self.frac_pos < 1.0 {
             let t = self.frac_pos as f32;
@@ -285,9 +306,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fast_forward_smoothly_mutes_and_restores_gain() {
-        let rb = HeapRb::<i16>::new(4096);
-        let (producer, _consumer) = rb.split();
+    fn fast_forward_resamples_audio_without_muting() {
+        let rb = HeapRb::<i16>::new(16_384);
+        let (producer, mut consumer) = rb.split();
         let mut ring = AudioRing {
             producer,
             _stream: None,
@@ -298,25 +319,46 @@ mod tests {
             frac_pos: 0.0,
             prev_l: 0.0,
             prev_r: 0.0,
+            lp_l: 0.0,
+            lp_r: 0.0,
         };
 
-        // Em 1.0x mantém ganho cheio.
+        // Em 1.0x produz ~1000 frames estéreo (2000 samples) para 1000 frames de entrada.
         set_fast_forward_multiplier(1.0);
-        ring.push_sample(10_000, 10_000);
-        assert_eq!(ring.ff_gain, 1.0);
+        for _ in 0..1_000 {
+            ring.push_sample(12_000, -12_000);
+        }
+        let normal_samples = consumer.occupied_len();
+        assert!(
+            (1_950..=2_050).contains(&normal_samples),
+            "1.0x expected ~2000 samples, got {normal_samples}"
+        );
+        while consumer.try_pop().is_some() {}
 
-        // Acima de 1.25x (2.0x) atenua suavemente até silenciar (0.0).
+        // Em 2.0x NÃO silencia o áudio: continua emitindo samples audíveis decimados (~2x mais rápido).
         set_fast_forward_multiplier(2.0);
-        for _ in 0..300 {
-            ring.push_sample(10_000, 10_000);
+        for _ in 0..1_000 {
+            ring.push_sample(12_000, -12_000);
         }
-        assert_eq!(ring.ff_gain, 0.0);
+        let ff_samples = consumer.occupied_len();
+        assert!(
+            ff_samples >= 800 && ff_samples < normal_samples,
+            "2.0x should produce accelerated non-zero audio, got {ff_samples} samples"
+        );
+        assert!(ring.ff_gain >= FAST_FORWARD_ACTIVE_GAIN - 0.01);
+        let mut has_audible_sample = false;
+        while let Some(s) = consumer.try_pop() {
+            if s.abs() > 1_000 {
+                has_audible_sample = true;
+            }
+        }
+        assert!(has_audible_sample, "2.0x samples must remain audible");
 
-        // Ao voltar para 1.0x, restaura o ganho rapidamente para 1.0.
+        // Ao voltar para 1.0x, restaura ganho unitário suavemente.
         set_fast_forward_multiplier(1.0);
-        for _ in 0..150 {
-            ring.push_sample(10_000, 10_000);
+        for _ in 0..200 {
+            ring.push_sample(12_000, -12_000);
         }
-        assert_eq!(ring.ff_gain, 1.0);
+        assert!((ring.ff_gain - 1.0).abs() < 1e-4);
     }
 }

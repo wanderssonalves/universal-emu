@@ -129,7 +129,7 @@ class GameItem {
       system: (m['system'] as String?) ?? brand.deviceName,
       coreId: coreId,
       coreName: savedId == 'ryujinx'
-          ? 'Universal Switch'
+          ? 'Ryujinx (Launcher externo)'
           : (m['coreName'] as String? ?? coreId).replaceFirst(' (Launcher)', ''),
       romPath: m['romPath'] as String?,
       coverPath: m['coverPath'] as String?,

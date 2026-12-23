@@ -330,6 +330,57 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsChangelog => 'Release notes';
 
   @override
+  String get settingsCreditsLicensesButton => 'Credits & Open-Source Licenses';
+
+  @override
+  String get settingsCreditsLicensesSubtitle =>
+      'Attribution to Libretro cores, community emulators, libraries, and GPL source-code offers.';
+
+  @override
+  String get creditsTitle => 'Credits & Open-Source Licenses';
+
+  @override
+  String get creditsAboutSectionTitle => 'About Universal_Emu';
+
+  @override
+  String get creditsAboutBody =>
+      'Universal_Emu is an open-source emulation frontend and hub (MIT License) built on top of the Libretro API and community-developed emulators. This application does not include, distribute, or provide ROMs, games, or BIOS files.';
+
+  @override
+  String get creditsCoresSectionTitle =>
+      'Emulation Cores (Libretro & Third-Party Emulators)';
+
+  @override
+  String get creditsCoresSectionSubtitle =>
+      'All cores below belong to their respective authors. The .so binaries bundled in the Android APK retain their original licenses, with corresponding source code available at the official repositories below.';
+
+  @override
+  String get creditsSnes9xNotice =>
+      'Non-Commercial License Notice (Snes9x): Snes9x is licensed strictly for non-commercial use. Universal_Emu is distributed free of charge and strictly for non-commercial purposes.';
+
+  @override
+  String get creditsLibsSectionTitle => 'APIs, Libraries & Fonts';
+
+  @override
+  String get creditsFlutterLicensesSectionTitle => 'Complete Flutter Licenses';
+
+  @override
+  String get creditsFlutterLicensesSubtitle =>
+      'Inspect full legal notices for every Dart/Flutter package included in this build.';
+
+  @override
+  String get creditsViewPackageLicenses => 'View package licenses';
+
+  @override
+  String get creditsCopyUrl => 'Copy link';
+
+  @override
+  String get creditsOpenRepo => 'Open source repo';
+
+  @override
+  String get creditsUrlCopied => 'Link copied to clipboard.';
+
+  @override
   String get onboardingWelcomeTitle => 'Welcome to Universal_Emu';
 
   @override

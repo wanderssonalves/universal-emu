@@ -331,6 +331,58 @@ class AppLocalizationsPt extends AppLocalizations {
   String get settingsChangelog => 'Novidades da versão';
 
   @override
+  String get settingsCreditsLicensesButton => 'Créditos & Licenças Open-Source';
+
+  @override
+  String get settingsCreditsLicensesSubtitle =>
+      'Atribuição aos motores Libretro, emuladores da comunidade, bibliotecas e oferta de código-fonte GPL.';
+
+  @override
+  String get creditsTitle => 'Créditos & Licenças Open-Source';
+
+  @override
+  String get creditsAboutSectionTitle => 'Sobre o Universal_Emu';
+
+  @override
+  String get creditsAboutBody =>
+      'Universal_Emu é um frontend e hub de emulação open-source (licença MIT) construído sobre a API Libretro e emuladores mantidos pela comunidade. O aplicativo não inclui, distribui ou fornece ROMs, jogos nem arquivos de BIOS.';
+
+  @override
+  String get creditsCoresSectionTitle =>
+      'Motores de Emulação (Libretro & Emuladores de Terceiros)';
+
+  @override
+  String get creditsCoresSectionSubtitle =>
+      'Todos os motores abaixo pertencem aos seus respectivos autores. Os binários .so embutidos no APK Android mantêm integralmente suas licenças originais, com oferta de código-fonte nos repositórios oficiais abaixo.';
+
+  @override
+  String get creditsSnes9xNotice =>
+      'Aviso de licença não-comercial (Snes9x): O motor Snes9x é licenciado estritamente para uso não-comercial. O Universal_Emu é distribuído gratuitamente e sem fins comerciais.';
+
+  @override
+  String get creditsLibsSectionTitle => 'APIs, Bibliotecas & Fontes';
+
+  @override
+  String get creditsFlutterLicensesSectionTitle =>
+      'Licenças Completas do Flutter';
+
+  @override
+  String get creditsFlutterLicensesSubtitle =>
+      'Consulte os avisos legais completos de todos os pacotes Dart/Flutter incluídos nesta build.';
+
+  @override
+  String get creditsViewPackageLicenses => 'Ver licenças de pacotes';
+
+  @override
+  String get creditsCopyUrl => 'Copiar link';
+
+  @override
+  String get creditsOpenRepo => 'Abrir código-fonte';
+
+  @override
+  String get creditsUrlCopied => 'Link copiado para a área de transferência.';
+
+  @override
   String get onboardingWelcomeTitle => 'Bem-vindo ao Universal_Emu';
 
   @override

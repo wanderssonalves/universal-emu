@@ -597,21 +597,43 @@ extension _SettingsSystemTab on _SettingsScreenState {
                 ),
                 const SizedBox(height: Spacing.sm),
               ],
-              OutlinedButton.icon(
-                onPressed: _checkingUpdates ? null : _checkForUpdates,
-                icon: _checkingUpdates
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.update_rounded, size: 16),
-                label: Text(
-                  _checkingUpdates
-                      ? (l10n?.settingsCheckingUpdates ?? 'Verificando...')
-                      : (l10n?.settingsCheckUpdates ??
-                          'Verificar Atualizações'),
-                ),
+              Wrap(
+                spacing: Spacing.sm,
+                runSpacing: Spacing.sm,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _checkingUpdates ? null : _checkForUpdates,
+                    icon: _checkingUpdates
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.update_rounded, size: 16),
+                    label: Text(
+                      _checkingUpdates
+                          ? (l10n?.settingsCheckingUpdates ?? 'Verificando...')
+                          : (l10n?.settingsCheckUpdates ??
+                              'Verificar Atualizações'),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const CreditsLicensesScreen(
+                            appVersion: _SettingsScreenState._currentAppVersion,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.balance_rounded, size: 16),
+                    label: Text(
+                      l10n?.settingsCreditsLicensesButton ??
+                          'Créditos & Licenças Open-Source',
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

@@ -17,6 +17,7 @@ import '../../../core/widgets/status_badge.dart';
 import '../../../l10n/app_localizations.dart';
 import 'diagnostic_exporter.dart';
 import 'tabs/cloud_sync_card.dart';
+import 'widgets/credits_licenses_screen.dart';
 import 'widgets/diagnostic_export_dialog.dart';
 import 'widgets/log_viewer_dialog.dart';
 import 'widgets/ryujinx_controller_config.dart';

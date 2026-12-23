@@ -719,6 +719,96 @@ abstract class AppLocalizations {
   /// **'Novidades da versão'**
   String get settingsChangelog;
 
+  /// No description provided for @settingsCreditsLicensesButton.
+  ///
+  /// In pt, this message translates to:
+  /// **'Créditos & Licenças Open-Source'**
+  String get settingsCreditsLicensesButton;
+
+  /// No description provided for @settingsCreditsLicensesSubtitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atribuição aos motores Libretro, emuladores da comunidade, bibliotecas e oferta de código-fonte GPL.'**
+  String get settingsCreditsLicensesSubtitle;
+
+  /// No description provided for @creditsTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Créditos & Licenças Open-Source'**
+  String get creditsTitle;
+
+  /// No description provided for @creditsAboutSectionTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Sobre o Universal_Emu'**
+  String get creditsAboutSectionTitle;
+
+  /// No description provided for @creditsAboutBody.
+  ///
+  /// In pt, this message translates to:
+  /// **'Universal_Emu é um frontend e hub de emulação open-source (licença MIT) construído sobre a API Libretro e emuladores mantidos pela comunidade. O aplicativo não inclui, distribui ou fornece ROMs, jogos nem arquivos de BIOS.'**
+  String get creditsAboutBody;
+
+  /// No description provided for @creditsCoresSectionTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Motores de Emulação (Libretro & Emuladores de Terceiros)'**
+  String get creditsCoresSectionTitle;
+
+  /// No description provided for @creditsCoresSectionSubtitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Todos os motores abaixo pertencem aos seus respectivos autores. Os binários .so embutidos no APK Android mantêm integralmente suas licenças originais, com oferta de código-fonte nos repositórios oficiais abaixo.'**
+  String get creditsCoresSectionSubtitle;
+
+  /// No description provided for @creditsSnes9xNotice.
+  ///
+  /// In pt, this message translates to:
+  /// **'Aviso de licença não-comercial (Snes9x): O motor Snes9x é licenciado estritamente para uso não-comercial. O Universal_Emu é distribuído gratuitamente e sem fins comerciais.'**
+  String get creditsSnes9xNotice;
+
+  /// No description provided for @creditsLibsSectionTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'APIs, Bibliotecas & Fontes'**
+  String get creditsLibsSectionTitle;
+
+  /// No description provided for @creditsFlutterLicensesSectionTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Licenças Completas do Flutter'**
+  String get creditsFlutterLicensesSectionTitle;
+
+  /// No description provided for @creditsFlutterLicensesSubtitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Consulte os avisos legais completos de todos os pacotes Dart/Flutter incluídos nesta build.'**
+  String get creditsFlutterLicensesSubtitle;
+
+  /// No description provided for @creditsViewPackageLicenses.
+  ///
+  /// In pt, this message translates to:
+  /// **'Ver licenças de pacotes'**
+  String get creditsViewPackageLicenses;
+
+  /// No description provided for @creditsCopyUrl.
+  ///
+  /// In pt, this message translates to:
+  /// **'Copiar link'**
+  String get creditsCopyUrl;
+
+  /// No description provided for @creditsOpenRepo.
+  ///
+  /// In pt, this message translates to:
+  /// **'Abrir código-fonte'**
+  String get creditsOpenRepo;
+
+  /// No description provided for @creditsUrlCopied.
+  ///
+  /// In pt, this message translates to:
+  /// **'Link copiado para a área de transferência.'**
+  String get creditsUrlCopied;
+
   /// No description provided for @onboardingWelcomeTitle.
   ///
   /// In pt, this message translates to:

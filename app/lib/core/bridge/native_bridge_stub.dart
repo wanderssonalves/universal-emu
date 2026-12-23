@@ -147,6 +147,8 @@ class NativeBridge {
 
   Future<List<String>> pickRomFiles({Set<String>? allowedExtensions}) async =>
       const <String>[];
+  Future<List<String>> pickBiosFiles({String title = 'Selecionar BIOS'}) async =>
+      const <String>[];
   Future<List<String>> pickRomFolder({Set<String>? allowedExtensions}) async =>
       const <String>[];
   Stream<Map<String, dynamic>> get androidImportProgressStream =>

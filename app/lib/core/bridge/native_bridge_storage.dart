@@ -80,10 +80,15 @@ extension NativeBridgeStorage on NativeBridge {
     return '$exeDir${Platform.pathSeparator}cores';
   }
 
-  String biosFilePath(String fileName) =>
-      '$biosDir${Platform.pathSeparator}$fileName';
+  String biosFilePath(String relativePath) {
+    final normalized = relativePath
+        .replaceAll('/', Platform.pathSeparator)
+        .replaceAll('\\', Platform.pathSeparator);
+    return '$biosDir${Platform.pathSeparator}$normalized';
+  }
 
-  bool biosExists(String fileName) => File(biosFilePath(fileName)).existsSync();
+  bool biosExists(String relativePath) =>
+      File(biosFilePath(relativePath)).existsSync();
 
   int validateBios(String path, String expectedMd5) {
     _ensureLoaded();
@@ -101,12 +106,19 @@ extension NativeBridgeStorage on NativeBridge {
 
   Future<int> importBiosFile(
     String sourcePath,
-    String targetFileName,
+    String targetRelativePath,
     String expectedMd5,
   ) async {
     try {
-      final dest = biosFilePath(targetFileName);
+      final dest = biosFilePath(targetRelativePath);
+      final destFile = File(dest);
+      if (!destFile.parent.existsSync()) {
+        destFile.parent.createSync(recursive: true);
+      }
       await File(sourcePath).copy(dest);
+      if (expectedMd5.trim().isEmpty) {
+        return destFile.existsSync() && destFile.lengthSync() > 0 ? 1 : 0;
+      }
       return validateBios(dest, expectedMd5);
     } catch (_) {
       return -1;
@@ -268,6 +280,47 @@ if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       return path.isEmpty ? null : path;
     } catch (_) {
       return null;
+    }
+  }
+
+  Future<List<String>> pickBiosFiles({
+    String title = 'Selecionar arquivos de BIOS - Universal Emu',
+  }) async {
+    if (Platform.isAndroid) {
+      try {
+        final list =
+            await _kAndroidChannel.invokeListMethod<String>('pickBiosFiles');
+        return list ?? const <String>[];
+      } catch (_) {
+        return const <String>[];
+      }
+    }
+    if (!Platform.isWindows) return const <String>[];
+    final safeTitle = title.replaceAll('"', '');
+    final script = '''
+Add-Type -AssemblyName System.Windows.Forms
+\$dlg = New-Object System.Windows.Forms.OpenFileDialog
+\$dlg.Title = "$safeTitle"
+\$dlg.Multiselect = \$true
+\$dlg.Filter = "BIOS e Firmware (*.bin;*.rom;*.pup;*.keys;*.txt)|*.bin;*.rom;*.pup;*.keys;*.txt|Todos os Arquivos (*.*)|*.*"
+if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+  \$dlg.FileNames | ForEach-Object { Write-Output \$_ }
+}
+''';
+    try {
+      final result = await Process.run(
+        'powershell',
+        ['-NoProfile', '-STA', '-Command', script],
+      );
+      if (result.exitCode != 0) return const <String>[];
+      return result.stdout
+          .toString()
+          .split(RegExp(r'\r?\n'))
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const <String>[];
     }
   }
 

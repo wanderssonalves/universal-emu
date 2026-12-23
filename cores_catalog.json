@@ -76,7 +76,7 @@
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/mupen64plus_next_libretro.dll.zip",
         "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/mupen64plus_next_libretro.so.zip",
-        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mupen64plus_next_libretro_android.so.zip"
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/mupen64plus_next_gles3_libretro_android.so.zip"
       }
     },
     {
@@ -192,7 +192,8 @@
       "requires_bios": true,
       "downloads": {
         "windows-x86_64": "https://buildbot.libretro.com/nightly/windows/x86_64/latest/pcsx2_libretro.dll.zip",
-        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/pcsx2_libretro.so.zip"
+        "linux-x86_64": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/pcsx2_libretro.so.zip",
+        "android-arm64": "https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/play_libretro_android.so.zip"
       }
     },
     {

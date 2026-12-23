@@ -14,25 +14,34 @@ extension NativeBridgeCores on NativeBridge {
     }
   }
 
+  static List<String> _resolveAndroidBinaryStems(String coreId) {
+    switch (coreId) {
+      case 'mupen64plus_next':
+        return const ['mupen64plus_next_gles3', 'mupen64plus_next'];
+      case 'pcsx2':
+        return const ['play', 'pcsx2', 'lrps2'];
+      default:
+        final alias = _resolveBinaryStem(coreId);
+        return alias == coreId ? [coreId] : [coreId, alias];
+    }
+  }
+
   String coreBinaryPath(String coreId) {
     final aliasStem = _resolveBinaryStem(coreId);
     if (Platform.isAndroid) {
+      final androidStems = _resolveAndroidBinaryStems(coreId);
       if (_androidNativeLibDir != null && _androidNativeLibDir!.isNotEmpty) {
-        final primaryAndroid =
-            '$_androidNativeLibDir/lib${coreId}_libretro_android.so';
-        if (File(primaryAndroid).existsSync()) return primaryAndroid;
-        final aliasAndroid =
-            '$_androidNativeLibDir/lib${aliasStem}_libretro_android.so';
-        if (File(aliasAndroid).existsSync()) return aliasAndroid;
+        for (final stem in androidStems) {
+          final candidate =
+              '$_androidNativeLibDir/lib${stem}_libretro_android.so';
+          if (File(candidate).existsSync()) return candidate;
+        }
       }
-      final userPrimaryAndroid = '$coresDir/${coreId}_libretro_android.so';
-      if (File(userPrimaryAndroid).existsSync()) return userPrimaryAndroid;
-      final userAliasAndroid = '$coresDir/${aliasStem}_libretro_android.so';
-      if (File(userAliasAndroid).existsSync()) return userAliasAndroid;
-      final userLibPrimaryAndroid =
-          '$coresDir/lib${coreId}_libretro_android.so';
-      if (File(userLibPrimaryAndroid).existsSync()) {
-        return userLibPrimaryAndroid;
+      for (final stem in androidStems) {
+        final userCandidate = '$coresDir/${stem}_libretro_android.so';
+        if (File(userCandidate).existsSync()) return userCandidate;
+        final userLibCandidate = '$coresDir/lib${stem}_libretro_android.so';
+        if (File(userLibCandidate).existsSync()) return userLibCandidate;
       }
     }
     final ext = Platform.isWindows

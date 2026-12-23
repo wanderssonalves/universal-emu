@@ -97,7 +97,7 @@ jobs:
 
           ELF_MAGIC = b"\x7fELF"
           MIN_SO_BYTES = 32768
-          ESSENTIAL_CORES = {"mgba", "snes9x", "fceumm", "pcsx_rearmed"}
+          ESSENTIAL_CORES = {"mgba", "snes9x", "fceumm", "pcsx_rearmed", "mupen64plus_next"}
           bundle_all = os.environ.get("BUNDLE_ALL_CORES", "true").strip().lower() != "false"
 
           out_dir = "app/android/app/src/main/jniLibs/arm64-v8a"

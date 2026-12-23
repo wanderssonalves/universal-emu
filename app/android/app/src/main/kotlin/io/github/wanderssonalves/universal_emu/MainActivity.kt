@@ -55,6 +55,7 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(null)
                 }
                 "pickRomFiles" -> safRomImporter.pickRomFiles(result)
+                "pickBiosFiles" -> safRomImporter.pickBiosFiles(result)
                 "pickRomFolder" -> safRomImporter.pickRomFolder(
                     call.argument<List<String>>("extensions"),
                     result,

@@ -304,6 +304,10 @@ class _HomeShellState extends State<HomeShell> {
                 searchQuery: _searchQuery,
                 onInstallOrUpdate: _library.installOrUpdateCore,
                 onRemove: _library.removeCore,
+                onOpenBiosSettings: () => setState(() {
+                  _section = AppSection.settings;
+                  _settingsTab = 1;
+                }),
               ),
             AppSection.profile => ProfileScreen(
                 totalGames:

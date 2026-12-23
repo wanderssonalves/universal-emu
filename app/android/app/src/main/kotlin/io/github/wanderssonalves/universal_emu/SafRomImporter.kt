@@ -22,7 +22,10 @@ class SafRomImporter(
     private val copyBufferSize = 256 * 1024
     private val minFreeStorageMarginBytes = 200L * 1024L * 1024L
 
+    private enum class PickMode { ROMS, BIOS }
+
     private var pendingPickResult: MethodChannel.Result? = null
+    private var pendingPickMode: PickMode = PickMode.ROMS
     private var pendingFolderResult: MethodChannel.Result? = null
     private var pendingFolderExtensions: Set<String> = defaultRomExtensions
 
@@ -66,12 +69,28 @@ class SafRomImporter(
             result.success(emptyList<String>())
             return
         }
+        pendingPickMode = PickMode.ROMS
         pendingPickResult = result
         try {
             openMultipleDocumentsLauncher.launch(arrayOf("*/*"))
         } catch (e: Exception) {
             pendingPickResult = null
             result.error("PICK_ERROR", e.message ?: "Failed to open file picker", null)
+        }
+    }
+
+    fun pickBiosFiles(result: MethodChannel.Result) {
+        if (pendingPickResult != null) {
+            result.success(emptyList<String>())
+            return
+        }
+        pendingPickMode = PickMode.BIOS
+        pendingPickResult = result
+        try {
+            openMultipleDocumentsLauncher.launch(arrayOf("*/*"))
+        } catch (e: Exception) {
+            pendingPickResult = null
+            result.error("PICK_ERROR", e.message ?: "Failed to open BIOS picker", null)
         }
     }
 
@@ -98,10 +117,17 @@ class SafRomImporter(
 
     fun handlePickRomFilesResult(uris: List<Uri>) {
         val callback = pendingPickResult ?: return
+        val mode = pendingPickMode
         pendingPickResult = null
+        pendingPickMode = PickMode.ROMS
 
         if (uris.isEmpty()) {
             callback.success(emptyList<String>())
+            return
+        }
+
+        if (mode == PickMode.BIOS) {
+            handlePickBiosFilesResult(uris, callback)
             return
         }
 
@@ -544,6 +570,45 @@ class SafRomImporter(
             (1024L * 1024L)
         return "Insufficient storage space to import '$displayName': " +
             "${availableMb}MB available, at least ${requiredMb}MB required."
+    }
+
+    private fun handlePickBiosFilesResult(
+        uris: List<Uri>,
+        callback: MethodChannel.Result,
+    ) {
+        Thread {
+            val outPaths = mutableListOf<String>()
+            val stagingDir = File(activity.applicationContext.filesDir, "UniversalEmu/bios_staging")
+            if (!stagingDir.exists()) stagingDir.mkdirs()
+
+            try {
+                for (uri in uris) {
+                    val meta = queryFileMeta(uri)
+                    val rawName = meta.first ?: "bios_${System.currentTimeMillis()}.bin"
+                    val safeName = sanitizePathSegment(rawName)
+                    val destFile = File(stagingDir, safeName)
+                    activity.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(destFile).use { output ->
+                            val buffer = ByteArray(copyBufferSize)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                output.write(buffer, 0, read)
+                            }
+                            output.flush()
+                        }
+                    }
+                    if (destFile.exists() && destFile.length() > 0L) {
+                        outPaths.add(destFile.absolutePath)
+                    }
+                }
+                activity.runOnUiThread { callback.success(outPaths) }
+            } catch (e: Exception) {
+                activity.runOnUiThread {
+                    callback.error("BIOS_PICK_ERROR", e.message ?: "Failed to import BIOS files", null)
+                }
+            }
+        }.start()
     }
 
     private fun sanitizePathSegment(segment: String): String {

@@ -3,26 +3,25 @@ part of '../settings_screen.dart';
 enum BiosValidationStatus { valid, missing, invalid }
 
 class BiosEntry {
-  final String fileName;
-  final String system;
-  final String expectedMd5;
-  final bool requiredFile;
+  final BiosFileSpec spec;
   final BiosValidationStatus status;
 
   const BiosEntry({
-    required this.fileName,
-    required this.system,
-    required this.expectedMd5,
-    required this.requiredFile,
+    required this.spec,
     required this.status,
   });
 
+  String get fileName => spec.fileName;
+  String get relativeTargetPath => spec.relativeTargetPath;
+  String get system => spec.system;
+  String get expectedMd5 => spec.expectedMd5;
+  bool get requiredFile => spec.tier == BiosRequirementTier.required;
+  BiosRequirementTier get tier => spec.tier;
+  String get note => spec.note;
+
   BiosEntry copyWith({BiosValidationStatus? status}) {
     return BiosEntry(
-      fileName: fileName,
-      system: system,
-      expectedMd5: expectedMd5,
-      requiredFile: requiredFile,
+      spec: spec,
       status: status ?? this.status,
     );
   }
@@ -342,66 +341,75 @@ class BiosCard extends StatelessWidget {
         switch (entry.status) {
       BiosValidationStatus.valid => (
           BadgeVariant.success,
-          'Válido',
+          'Válida (OK)',
           Icons.check_circle_rounded,
         ),
       BiosValidationStatus.invalid => (
           BadgeVariant.danger,
-          'Inválido',
+          'MD5 divergente',
           Icons.error_rounded,
         ),
       BiosValidationStatus.missing => (
-          BadgeVariant.warning,
-          'Ausente',
-          Icons.warning_amber_rounded,
+          entry.requiredFile ? BadgeVariant.danger : BadgeVariant.neutral,
+          entry.requiredFile ? 'Ausente' : 'Não instalada',
+          entry.requiredFile
+              ? Icons.warning_amber_rounded
+              : Icons.info_outline_rounded,
         ),
+    };
+
+    final (BadgeVariant tierVariant, String tierLabel) = switch (entry.tier) {
+      BiosRequirementTier.required => (BadgeVariant.danger, 'Obrigatória'),
+      BiosRequirementTier.optional => (BadgeVariant.warning, 'Opcional'),
+      BiosRequirementTier.none => (BadgeVariant.success, 'Sem BIOS'),
     };
 
     final isNarrow = MediaQuery.sizeOf(context).width < 520;
     final badge = StatusBadge(label: label, variant: variant, icon: icon);
-    final actionButton = entry.status == BiosValidationStatus.missing
-        ? FocusableButton(
-            onPressed: onImport,
-            backgroundColor: AppColors.success,
-            borderColor: AppColors.success,
-            foregroundColor: AppColors.onAccent,
-            borderRadius: Radii.sm,
-            padding: EdgeInsets.symmetric(
-              horizontal: Spacing.md,
-              vertical: isNarrow ? 6 : 7,
+    final tierBadge = StatusBadge(label: tierLabel, variant: tierVariant);
+    final actionButton = FocusableButton(
+      onPressed: onImport,
+      backgroundColor: entry.status == BiosValidationStatus.valid
+          ? AppColors.surface
+          : AppColors.accent,
+      borderColor: entry.status == BiosValidationStatus.valid
+          ? AppColors.border
+          : AppColors.accent,
+      foregroundColor: entry.status == BiosValidationStatus.valid
+          ? AppColors.text
+          : AppColors.onAccent,
+      borderRadius: Radii.sm,
+      padding: EdgeInsets.symmetric(
+        horizontal: Spacing.md,
+        vertical: isNarrow ? 6 : 7,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            entry.status == BiosValidationStatus.valid
+                ? Icons.swap_horiz_rounded
+                : Icons.upload_file_rounded,
+            size: 15,
+            color: entry.status == BiosValidationStatus.valid
+                ? AppColors.text
+                : AppColors.onAccent,
+          ),
+          const SizedBox(width: 5),
+          Text(
+            entry.status == BiosValidationStatus.valid
+                ? 'Substituir'
+                : 'Importar BIOS',
+            style: TextStyle(
+              fontSize: 12,
+              color: entry.status == BiosValidationStatus.valid
+                  ? AppColors.text
+                  : AppColors.onAccent,
             ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.download_rounded,
-                    size: 15, color: AppColors.onAccent),
-                SizedBox(width: 5),
-                Text(
-                  'Importar',
-                  style: TextStyle(fontSize: 12, color: AppColors.onAccent),
-                ),
-              ],
-            ),
-          )
-        : FocusableButton(
-            onPressed: onRevalidate,
-            backgroundColor: AppColors.surface,
-            borderColor: AppColors.border,
-            foregroundColor: AppColors.text,
-            borderRadius: Radii.sm,
-            padding: EdgeInsets.symmetric(
-              horizontal: Spacing.md,
-              vertical: isNarrow ? 6 : 7,
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.refresh_rounded, size: 15, color: AppColors.text),
-                SizedBox(width: 5),
-                Text('Revalidar', style: TextStyle(fontSize: 12)),
-              ],
-            ),
-          );
+          ),
+        ],
+      ),
+    );
 
     return Container(
       padding: const EdgeInsets.symmetric(
@@ -411,32 +419,49 @@ class BiosCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surfaceAlt,
         borderRadius: Radii.smAll,
-        border: Border.all(color: AppColors.borderSubtle),
+        border: Border.all(
+          color: entry.requiredFile &&
+                  entry.status == BiosValidationStatus.missing
+              ? AppColors.danger.withValues(alpha: 0.45)
+              : AppColors.borderSubtle,
+        ),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.description_outlined,
-            size: 22,
-            color: AppColors.textMuted,
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(
+              Icons.memory_rounded,
+              size: 20,
+              color: entry.requiredFile ? AppColors.danger : AppColors.warning,
+            ),
           ),
           const SizedBox(width: Spacing.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '${entry.fileName} - ${entry.system} (${entry.requiredFile ? "Obrigatório" : "Opcional"})',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.title.copyWith(
-                    fontSize: 12.5,
-                    color: AppColors.text,
-                  ),
+                Wrap(
+                  spacing: Spacing.xs,
+                  runSpacing: Spacing.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      entry.system,
+                      style: AppTypography.title.copyWith(
+                        fontSize: 13,
+                        color: AppColors.text,
+                      ),
+                    ),
+                    tierBadge,
+                    if (!isNarrow) badge,
+                  ],
                 ),
-                const SizedBox(height: Spacing.xxs),
+                const SizedBox(height: 3),
                 Text(
-                  'MD5: ${entry.expectedMd5.toUpperCase()}',
+                  'bios/${entry.relativeTargetPath}'
+                  '${entry.spec.hasFixedMd5 ? ' • MD5: ${entry.expectedMd5.substring(0, 8).toUpperCase()}…' : ''}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.mono.copyWith(
@@ -444,6 +469,16 @@ class BiosCard extends StatelessWidget {
                     color: AppColors.textMuted,
                   ),
                 ),
+                if (entry.note.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    entry.note,
+                    style: AppTypography.caption.copyWith(
+                      fontSize: 11.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
                 if (isNarrow) ...[
                   const SizedBox(height: Spacing.sm),
                   Wrap(
@@ -457,8 +492,6 @@ class BiosCard extends StatelessWidget {
             ),
           ),
           if (!isNarrow) ...[
-            const SizedBox(width: Spacing.sm),
-            badge,
             const SizedBox(width: Spacing.sm),
             actionButton,
           ],

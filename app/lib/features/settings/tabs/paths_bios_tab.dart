@@ -2,17 +2,47 @@ part of '../settings_screen.dart';
 
 extension _SettingsPathsBiosTab on _SettingsScreenState {
   void _refreshBiosStatuses() {
+    final biosDir = NativeBridge.instance.biosDir;
+    final specs = BiosCatalog.specsForPlatform(isAndroid: _isAndroid);
     final updated = <BiosEntry>[];
-    for (final entry in _biosEntries) {
-      if (!NativeBridge.instance.biosExists(entry.fileName)) {
-        updated.add(entry.copyWith(status: BiosValidationStatus.missing));
-      } else {
-        final code = NativeBridge.instance.validateBios(
-          NativeBridge.instance.biosFilePath(entry.fileName),
-          entry.expectedMd5,
+    for (final spec in specs) {
+      final targetPath =
+          BiosCatalog.resolveTargetPath(biosDir, spec.relativeTargetPath);
+      final targetFile = File(targetPath);
+      bool exists = targetFile.existsSync() && targetFile.lengthSync() > 0;
+      if (!exists && spec.coreId == 'pcsx2') {
+        final ps2Dir = Directory(
+          BiosCatalog.resolveTargetPath(biosDir, 'pcsx2/bios'),
         );
+        if (ps2Dir.existsSync()) {
+          exists = ps2Dir
+              .listSync()
+              .whereType<File>()
+              .any((f) => f.path.toLowerCase().endsWith('.bin') && f.lengthSync() > 0);
+        }
+      }
+      if (!exists) {
+        updated.add(BiosEntry(spec: spec, status: BiosValidationStatus.missing));
+      } else if (!spec.hasFixedMd5) {
+        updated.add(BiosEntry(spec: spec, status: BiosValidationStatus.valid));
+      } else {
+        int code = NativeBridge.instance.validateBios(
+          targetPath,
+          spec.expectedMd5,
+        );
+        if (code == -1) {
+          try {
+            final actual = BiosAutoRouter.computeMd5Hex(
+              targetFile.readAsBytesSync(),
+            );
+            code = actual.toLowerCase() == spec.expectedMd5.toLowerCase() ? 1 : 0;
+          } catch (_) {
+            code = 0;
+          }
+        }
         updated.add(
-          entry.copyWith(
+          BiosEntry(
+            spec: spec,
             status: code == 1
                 ? BiosValidationStatus.valid
                 : BiosValidationStatus.invalid,
@@ -79,32 +109,92 @@ extension _SettingsPathsBiosTab on _SettingsScreenState {
     await _saveSettings();
   }
 
-  Future<void> _importRealBios(int index) async {
-    final entry = _biosEntries[index];
-    final source = await NativeBridge.instance.pickSingleFile(
-      title: 'Selecionar ${entry.fileName} (${entry.system})',
-    );
+  void _cleanupBiosStagingFile(String sourcePath) {
+    if (_isAndroid && sourcePath.contains('bios_staging')) {
+      try {
+        final f = File(sourcePath);
+        if (f.existsSync()) f.deleteSync();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _importRealBios(BiosEntry entry) async {
+    String? source;
+    if (_isAndroid) {
+      final picked = await NativeBridge.instance.pickBiosFiles(
+        title: 'Selecionar ${entry.fileName} (${entry.system})',
+      );
+      if (picked.isNotEmpty) source = picked.first;
+    } else {
+      source = await NativeBridge.instance.pickSingleFile(
+        title: 'Selecionar ${entry.fileName} (${entry.system})',
+      );
+    }
     if (source == null || source.isEmpty) return;
 
-    final code = await NativeBridge.instance.importBiosFile(
-      source,
-      entry.fileName,
-      entry.expectedMd5,
+    final result = await BiosAutoRouter.importAndRoute(
+      sourcePath: source,
+      biosDir: NativeBridge.instance.biosDir,
+      forcedSpec: entry.spec,
+      isAndroid: _isAndroid,
     );
+    _cleanupBiosStagingFile(source);
     _refreshBiosStatuses();
+    _refreshNextGenFirmwareStatus();
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
-          content: Text(
-            code == 1
-                ? '${entry.fileName} importada e validada (MD5 Válido)!'
-                : '${entry.fileName} copiada, mas o hash MD5 não confere.',
-          ),
+          content: Text(result.message),
         ),
       );
     }
+  }
+
+  Future<void> _importBiosAutoDetect() async {
+    final sources = await NativeBridge.instance.pickBiosFiles(
+      title: 'Selecionar arquivos de BIOS (Auto-detectar)',
+    );
+    if (sources.isEmpty) return;
+
+    final results = <BiosImportResult>[];
+    for (final src in sources) {
+      final res = await BiosAutoRouter.importAndRoute(
+        sourcePath: src,
+        biosDir: NativeBridge.instance.biosDir,
+        isAndroid: _isAndroid,
+      );
+      results.add(res);
+      _cleanupBiosStagingFile(src);
+    }
+    _refreshBiosStatuses();
+    _refreshNextGenFirmwareStatus();
+
+    if (!mounted) return;
+    final String summary;
+    if (results.length == 1) {
+      summary = results.first.message;
+    } else {
+      final ok = results
+          .where((r) => r.outcome == BiosImportOutcome.installedValid)
+          .length;
+      final warn = results
+          .where((r) => r.outcome == BiosImportOutcome.installedMd5Mismatch)
+          .length;
+      final unk = results
+          .where((r) => r.outcome == BiosImportOutcome.unrecognized)
+          .length;
+      summary = 'Auto-importação concluída: $ok validada(s)'
+          '${warn > 0 ? ' • $warn MD5 divergente' : ''}'
+          '${unk > 0 ? ' • $unk não reconhecida(s)' : ''}.';
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(summary),
+      ),
+    );
   }
 
   void _refreshNextGenFirmwareStatus() {
@@ -304,13 +394,31 @@ extension _SettingsPathsBiosTab on _SettingsScreenState {
       ],
     );
 
+    final requiredEntries = _biosEntries
+        .where((e) => e.tier == BiosRequirementTier.required)
+        .toList();
+    final optionalEntries = _biosEntries
+        .where((e) => e.tier == BiosRequirementTier.optional)
+        .toList();
+    final missingRequiredCount = requiredEntries
+        .where((e) => e.status != BiosValidationStatus.valid)
+        .length;
     final validBiosCount = _biosEntries
         .where((e) => e.status == BiosValidationStatus.valid)
         .length;
-    final missingBiosCount = _biosEntries.length - validBiosCount;
-    final biosSummaryVariant = missingBiosCount == 0
+    final biosSummaryVariant = missingRequiredCount == 0
         ? BadgeVariant.success
         : (validBiosCount > 0 ? BadgeVariant.warning : BadgeVariant.danger);
+    final biosSummaryLabel = missingRequiredCount == 0
+        ? 'Obrigatórias OK ($validBiosCount/${_biosEntries.length})'
+        : '$missingRequiredCount obrigatória(s) ausente(s)';
+
+    final showRequired = _biosTierFilter == null ||
+        _biosTierFilter == BiosRequirementTier.required;
+    final showOptional = _biosTierFilter == null ||
+        _biosTierFilter == BiosRequirementTier.optional;
+    final showNone =
+        _biosTierFilter == null || _biosTierFilter == BiosRequirementTier.none;
 
     final rightCol = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -332,41 +440,186 @@ extension _SettingsPathsBiosTab on _SettingsScreenState {
                     color: AppColors.accent,
                   ),
                   Text(
-                    'Arquivos de BIOS',
+                    'Gerenciador de BIOS',
                     style: AppTypography.title.copyWith(color: AppColors.text),
                   ),
                   StatusBadge(
-                    label: '$validBiosCount/${_biosEntries.length} OK'
-                        '${missingBiosCount > 0 ? ' • $missingBiosCount aus.' : ''}',
+                    label: biosSummaryLabel,
                     variant: biosSummaryVariant,
                   ),
-                  IconButton(
-                    tooltip: 'Abrir pasta de BIOS',
-                    icon: const Icon(
-                      Icons.folder_open_rounded,
-                      size: 18,
-                      color: AppColors.textMuted,
+                  if (!_isAndroid)
+                    IconButton(
+                      tooltip: 'Abrir pasta de BIOS',
+                      icon: const Icon(
+                        Icons.folder_open_rounded,
+                        size: 18,
+                        color: AppColors.textMuted,
+                      ),
+                      onPressed: () => NativeBridge.instance
+                          .openFolderInExplorer(NativeBridge.instance.biosDir),
                     ),
-                    onPressed: () => NativeBridge.instance
-                        .openFolderInExplorer(NativeBridge.instance.biosDir),
-                  ),
                 ],
               ),
               const SizedBox(height: Spacing.xs),
               Text(
-                'Gerencie e valide os arquivos de BIOS necessários.',
+                'A maioria dos consoles já roda sem BIOS. Importe arquivos e o app identifica e organiza tudo na pasta certa automaticamente.',
                 style: AppTypography.caption
                     .copyWith(color: AppColors.textMuted),
               ),
               const SizedBox(height: Spacing.md),
-              for (int i = 0; i < _biosEntries.length; i++) ...[
-                BiosCard(
-                  entry: _biosEntries[i],
-                  onImport: () => _importRealBios(i),
-                  onRevalidate: _refreshBiosStatuses,
+              SizedBox(
+                width: double.infinity,
+                child: FocusableButton(
+                  onPressed: _importBiosAutoDetect,
+                  backgroundColor: AppColors.accent,
+                  borderColor: AppColors.accent,
+                  foregroundColor: AppColors.onAccent,
+                  borderRadius: Radii.sm,
+                  padding: const EdgeInsets.symmetric(vertical: Spacing.md),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.auto_fix_high_rounded,
+                        size: 18,
+                        color: AppColors.onAccent,
+                      ),
+                      SizedBox(width: Spacing.sm),
+                      Flexible(
+                        child: Text(
+                          'Importar BIOS (Auto-detectar)',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: AppColors.onAccent),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                if (i < _biosEntries.length - 1)
-                  const SizedBox(height: Spacing.sm),
+              ),
+              const SizedBox(height: Spacing.md),
+              Wrap(
+                spacing: Spacing.xs,
+                runSpacing: Spacing.xs,
+                children: [
+                  ChoiceChip(
+                    label: const Text('Todas'),
+                    selected: _biosTierFilter == null,
+                    onSelected: (_) =>
+                        _updateState(() => _biosTierFilter = null),
+                  ),
+                  ChoiceChip(
+                    label: Text('Obrigatória (${requiredEntries.length})'),
+                    selected: _biosTierFilter == BiosRequirementTier.required,
+                    onSelected: (_) => _updateState(
+                      () => _biosTierFilter = BiosRequirementTier.required,
+                    ),
+                  ),
+                  ChoiceChip(
+                    label: Text('Opcional (${optionalEntries.length})'),
+                    selected: _biosTierFilter == BiosRequirementTier.optional,
+                    onSelected: (_) => _updateState(
+                      () => _biosTierFilter = BiosRequirementTier.optional,
+                    ),
+                  ),
+                  ChoiceChip(
+                    label: Text(
+                      'Sem BIOS (${BiosCatalog.noBiosSystems.length})',
+                    ),
+                    selected: _biosTierFilter == BiosRequirementTier.none,
+                    onSelected: (_) => _updateState(
+                      () => _biosTierFilter = BiosRequirementTier.none,
+                    ),
+                  ),
+                ],
+              ),
+              if (showRequired && requiredEntries.isNotEmpty) ...[
+                const SizedBox(height: Spacing.md),
+                Text(
+                  'BIOS Obrigatória',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.danger,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: Spacing.xs),
+                for (int i = 0; i < requiredEntries.length; i++) ...[
+                  BiosCard(
+                    entry: requiredEntries[i],
+                    onImport: () => _importRealBios(requiredEntries[i]),
+                    onRevalidate: _refreshBiosStatuses,
+                  ),
+                  if (i < requiredEntries.length - 1)
+                    const SizedBox(height: Spacing.sm),
+                ],
+              ],
+              if (showOptional && optionalEntries.isNotEmpty) ...[
+                const SizedBox(height: Spacing.md),
+                Text(
+                  'BIOS Opcional (Já funciona sem BIOS)',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.warning,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: Spacing.xs),
+                for (int i = 0; i < optionalEntries.length; i++) ...[
+                  BiosCard(
+                    entry: optionalEntries[i],
+                    onImport: () => _importRealBios(optionalEntries[i]),
+                    onRevalidate: _refreshBiosStatuses,
+                  ),
+                  if (i < optionalEntries.length - 1)
+                    const SizedBox(height: Spacing.sm),
+                ],
+              ],
+              if (showNone) ...[
+                const SizedBox(height: Spacing.md),
+                Text(
+                  'Não precisa de BIOS',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.success,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: Spacing.xs),
+                Wrap(
+                  spacing: Spacing.xs,
+                  runSpacing: Spacing.xs,
+                  children: [
+                    for (final sys in BiosCatalog.noBiosSystems)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Spacing.sm,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceAlt,
+                          borderRadius: Radii.smAll,
+                          border: Border.all(color: AppColors.borderSubtle),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                sys.system,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.caption.copyWith(
+                                  color: AppColors.text,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            const StatusBadge(
+                              label: 'Sem BIOS',
+                              variant: BadgeVariant.success,
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ],
           ),

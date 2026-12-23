@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/bios/bios_catalog.dart';
 import '../../../core/bridge/native_bridge.dart';
 import '../../../core/input/console_bindings.dart';
 import '../../../core/l10n/locale_controller.dart';
@@ -103,36 +104,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _selectedBindingProfile = ConsoleBindingsResolver.globalProfileId;
   int _bindingProfileVersion = 0;
 
-  List<BiosEntry> _biosEntries = <BiosEntry>[
-    const BiosEntry(
-      fileName: 'gba_bios.bin',
-      system: 'Game Boy Advance',
-      expectedMd5: 'a860e8c0b6d573d191e4ec7db1b1e4f6',
-      requiredFile: false,
-      status: BiosValidationStatus.missing,
-    ),
-    const BiosEntry(
-      fileName: 'scph5501.bin',
-      system: 'PlayStation 1 (NTSC-U)',
-      expectedMd5: '490f666e1afb15b7362b406ed1cea246',
-      requiredFile: true,
-      status: BiosValidationStatus.missing,
-    ),
-    const BiosEntry(
-      fileName: 'scph5500.bin',
-      system: 'PlayStation 1 (NTSC-J)',
-      expectedMd5: '8dd7d5296a650fac7319bce665a6a53c',
-      requiredFile: true,
-      status: BiosValidationStatus.missing,
-    ),
-    const BiosEntry(
-      fileName: 'scph5502.bin',
-      system: 'PlayStation 1 (PAL)',
-      expectedMd5: '32736f17079d0b2b7024407c39bd3050',
-      requiredFile: true,
-      status: BiosValidationStatus.missing,
-    ),
-  ];
+  BiosRequirementTier? _biosTierFilter;
+  List<BiosEntry> _biosEntries = <BiosEntry>[];
 
   String? _switchFwVersion;
   bool _installingSwitchFw = false;

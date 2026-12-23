@@ -12,6 +12,12 @@
     <img src="https://img.shields.io/badge/RetroAchievements-rcheevos-E8A33D?style=flat-square" alt="RetroAchievements" />
     <img src="https://img.shields.io/badge/License-MIT-4CAF50?style=flat-square" alt="MIT License" />
   </p>
+  <p>
+    <a href="https://wanderssonalves.github.io/universal-emu/"><strong>Site Oficial</strong></a> ·
+    <a href="https://github.com/wanderssonalves/universal-emu/releases/latest"><strong>Download (v1.0.0)</strong></a> ·
+    <a href="https://wanderssonalves.github.io/universal-emu/privacy.html">Política de Privacidade</a> ·
+    <a href="https://wanderssonalves.github.io/universal-emu/terms.html">Termos de Serviço</a>
+  </p>
 </div>
 
 ---
@@ -26,6 +32,16 @@ Baixe a versão mais recente pronta para uso diretamente do [Release Oficial (`l
 | 🖥️ **Windows x64** *(Portátil ZIP)* | `UniversalEmu-Windows-x64-Portable.zip` | [Baixar Portátil (.zip)](https://github.com/wanderssonalves/universal-emu/releases/download/latest/UniversalEmu-Windows-x64-Portable.zip) |
 | 📱 **Android arm64-v8a** *(Celular / Tablet)* | `UniversalEmu-Android-arm64.apk` | [Baixar APK Android](https://github.com/wanderssonalves/universal-emu/releases/download/latest/UniversalEmu-Android-arm64.apk) |
 | 🔐 **Integridade (SHA-256)** | `SHA256SUMS-Windows.txt` · `SHA256SUMS-Android.txt` | [Windows SHA-256](https://github.com/wanderssonalves/universal-emu/releases/download/latest/SHA256SUMS-Windows.txt) · [Android SHA-256](https://github.com/wanderssonalves/universal-emu/releases/download/latest/SHA256SUMS-Android.txt) |
+
+---
+
+## Capturas de Tela
+
+| Biblioteca Console Archive | Detalhes do Jogo |
+| :---: | :---: |
+| ![Biblioteca](docs/design/figma/07-library.png) | ![Detalhes do Jogo](docs/design/figma/07-game-detail.png) |
+| **Player & HUD In-Game** | **Identidade Visual Console Archive** |
+| ![Player e HUD](docs/design/figma/07-player-hud.png) | ![Identidade Visual](docs/design/figma/00-cover.png) |
 
 ---
 

@@ -45,9 +45,19 @@ pub struct AudioRing {
     lp_r: f32,
 }
 
+fn format_audio_panic(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "panic desconhecido no driver de áudio".to_string()
+    }
+}
+
 impl AudioRing {
-    /// Cria um ring buffer silencioso sem abrir dispositivo de áudio (ideal para testes headless/CI).
-    #[cfg(test)]
+    /// Cria um ring buffer silencioso sem abrir dispositivo de áudio (usado em testes headless/CI
+    /// e como fallback seguro caso o driver de áudio falhe ou entre em panic).
     pub fn new_silent(initial_input_rate: f64) -> Self {
         let output_rate = 48_000.0;
         let capacity = (output_rate as usize) * 2;
@@ -69,7 +79,30 @@ impl AudioRing {
     }
 
     /// Abre o dispositivo de áudio padrão e prepara o ring buffer com ~250ms de folga.
+    /// Protegido contra `panic!` do backend nativo (`cpal` / `oboe` / `ndk-context` / `WASAPI`),
+    /// caindo automaticamente para `Self::new_silent` caso o driver falhe.
     pub fn new(initial_input_rate: f64) -> Self {
+        Self::new_with_initializer(initial_input_rate, Self::init_hardware)
+    }
+
+    fn new_with_initializer<F>(initial_input_rate: f64, init_fn: F) -> Self
+    where
+        F: FnOnce(f64) -> Self,
+    {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| init_fn(initial_input_rate)))
+        {
+            Ok(ring) => ring,
+            Err(payload) => {
+                let msg = format_audio_panic(payload.as_ref());
+                log::error!(
+                    "[audio] falha/panic ao inicializar saída de áudio, usando modo silencioso: {msg}"
+                );
+                Self::new_silent(initial_input_rate)
+            }
+        }
+    }
+
+    fn init_hardware(initial_input_rate: f64) -> Self {
         let host = cpal::default_host();
         let (output_rate, channels, device_opt, config_opt) =
             if let Some(device) = crate::PROBE
@@ -360,5 +393,17 @@ mod tests {
             ring.push_sample(12_000, -12_000);
         }
         assert!((ring.ff_gain - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn audio_ring_catches_driver_panic_and_falls_back_to_silent() {
+        let mut ring = AudioRing::new_with_initializer(48_000.0, |_rate| {
+            panic!("ndk-context not initialized");
+        });
+        assert!(ring._stream.is_none());
+        assert_eq!(ring.input_sample_rate, 48_000.0);
+        // Garante que o fallback silencioso aceita samples normalmente sem travar ou falhar
+        set_fast_forward_multiplier(1.0);
+        assert_eq!(ring.push_batch(&[4_000, -4_000, 8_000, -8_000]), 4);
     }
 }

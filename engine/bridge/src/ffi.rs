@@ -8,6 +8,60 @@ fn ffi_catch<T, F: FnOnce() -> T>(fallback: T, f: F) -> T {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or(fallback)
 }
 
+/// Inicializa o contexto global Android (`JavaVM*` + `GlobalRef` de `applicationContext`)
+/// exigido por `ndk-context` (`cpal` / `oboe` / AAudio) antes de iniciar qualquer core Libretro.
+///
+/// # Safety
+/// Deve ser invocada pela JVM/ART via JNI a partir de `MainActivity.nativeInitAndroidContext(applicationContext)`.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub unsafe extern "C" fn Java_io_github_wanderssonalves_universal_1emu_MainActivity_nativeInitAndroidContext(
+    env: *mut jni_sys::JNIEnv,
+    _thiz: jni_sys::jobject,
+    context: jni_sys::jobject,
+) {
+    ffi_catch((), || {
+        use std::ffi::c_void;
+        use std::sync::Once;
+
+        static INIT_ANDROID_CTX: Once = Once::new();
+        if env.is_null() || (*env).is_null() || context.is_null() {
+            log::error!("[android] nativeInitAndroidContext recebeu JNIEnv ou Context nulo");
+            return;
+        }
+
+        INIT_ANDROID_CTX.call_once(|| {
+            crate::logger::ensure_initialized(None);
+            let vtable = **env;
+            let (Some(get_java_vm), Some(new_global_ref)) =
+                (vtable.GetJavaVM, vtable.NewGlobalRef)
+            else {
+                log::error!("[android] Tabela JNIEnv sem GetJavaVM ou NewGlobalRef");
+                return;
+            };
+
+            let mut java_vm: *mut jni_sys::JavaVM = std::ptr::null_mut();
+            let status = get_java_vm(env, &mut java_vm);
+            if status != jni_sys::JNI_OK || java_vm.is_null() {
+                log::error!("[android] GetJavaVM falhou com status={status}");
+                return;
+            }
+
+            let global_context = new_global_ref(env, context);
+            if global_context.is_null() {
+                log::error!("[android] NewGlobalRef falhou para applicationContext");
+                return;
+            }
+
+            ndk_context::initialize_android_context(
+                java_vm as *mut c_void,
+                global_context as *mut c_void,
+            );
+            log::info!("Android ndk_context initialized successfully via JNI");
+        });
+    });
+}
+
 unsafe fn write_c_message(out_msg: *mut u8, out_cap: usize, msg: &str) {
     if out_msg.is_null() || out_cap == 0 {
         return;

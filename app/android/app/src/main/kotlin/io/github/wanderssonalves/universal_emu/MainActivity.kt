@@ -1,7 +1,10 @@
 package io.github.wanderssonalves.universal_emu
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
+import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.result.ActivityResultLauncher
@@ -56,7 +59,24 @@ class MainActivity : FlutterFragmentActivity() {
         AndroidGamepadHandler(applicationContext)
     }
 
+    private external fun nativeInitAndroidContext(context: Context)
+
+    private fun ensureNativeAndroidContext() {
+        if (!nativeLibraryLoaded) return
+        try {
+            nativeInitAndroidContext(applicationContext)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to initialize native Android ndk_context", e)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        ensureNativeAndroidContext()
+        super.onCreate(savedInstanceState)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        ensureNativeAndroidContext()
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
 
@@ -164,5 +184,17 @@ class MainActivity : FlutterFragmentActivity() {
         safRomImporter.dispose()
         videoTextureHandler.disposeAll()
         super.onDestroy()
+    }
+
+    companion object {
+        private const val TAG = "UniversalEmu"
+
+        private val nativeLibraryLoaded: Boolean = try {
+            System.loadLibrary("bridge")
+            true
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to load native libbridge.so", e)
+            false
+        }
     }
 }

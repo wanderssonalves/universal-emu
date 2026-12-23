@@ -283,6 +283,46 @@ pub fn prepare_rom_for_core(
     Ok(out_path)
 }
 
+fn extract_thread_panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "panic desconhecido".to_string()
+    }
+}
+
+fn run_core_with_panic_guard<F>(
+    core_name: &str,
+    rom_name: &str,
+    init_tx: &Sender<Result<(), HostError>>,
+    f: F,
+) where
+    F: FnOnce() -> Result<(), HostError>,
+{
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    match outcome {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => {
+            let _ = init_tx.send(Err(err));
+        }
+        Err(panic_payload) => {
+            let panic_msg = extract_thread_panic_message(panic_payload.as_ref());
+            log::error!(
+                "[session] Panic interno na thread de emulação (core='{core_name}', rom='{rom_name}'): {panic_msg}"
+            );
+            let req_bios = core_requires_mandatory_bios(core_name);
+            let _ = init_tx.send(Err(HostError::GameLoadFailed {
+                core: core_name.to_string(),
+                rom: rom_name.to_string(),
+                requires_bios: req_bios,
+                reason: Some(format!("Panic interno na thread de emulação: {panic_msg}")),
+            }));
+        }
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum HostError {
     #[error("Core não encontrado em: {0}")]
@@ -405,21 +445,28 @@ impl CoreSession {
             .unwrap_or("rom")
             .to_string();
 
+        let core_name_for_thread = core_name_for_err.clone();
+        let rom_name_for_thread = rom_name_for_err.clone();
+
         let worker = thread::Builder::new()
             .name("universal-emu-core".to_string())
             .spawn(move || {
-                let res = run_core_thread(
-                    session_id,
-                    config,
-                    fb_clone,
-                    can_save_clone,
-                    pending_clone,
-                    cmd_rx,
-                    init_tx.clone(),
+                run_core_with_panic_guard(
+                    &core_name_for_thread,
+                    &rom_name_for_thread,
+                    &init_tx,
+                    || {
+                        run_core_thread(
+                            session_id,
+                            config,
+                            fb_clone,
+                            can_save_clone,
+                            pending_clone,
+                            cmd_rx,
+                            init_tx.clone(),
+                        )
+                    },
                 );
-                if let Err(err) = res {
-                    let _ = init_tx.send(Err(err));
-                }
                 clear_all_rumble();
                 crate::winmm_pad::stop_all_rumble();
                 clear_context();
@@ -1443,5 +1490,27 @@ mod tests {
         );
         assert_eq!(fs::read(&extracted).unwrap(), b"GBA_ROM_DATA_1234");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn session_startup_panic_reports_readable_error_without_hanging() {
+        let (init_tx, init_rx) = bounded::<Result<(), HostError>>(1);
+        let handle = thread::spawn(move || {
+            run_core_with_panic_guard("mgba", "emerald.gba", &init_tx, || {
+                panic!("ndk-context not initialized");
+            });
+        });
+
+        let result = init_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("init_rx must receive panic error without hanging");
+        handle.join().expect("worker thread must not unwind past guard");
+
+        let err_msg = result.expect_err("expected HostError on panic").to_string();
+        assert!(
+            err_msg.contains("Panic interno na thread de emulação: ndk-context not initialized"),
+            "unexpected error message: {err_msg}"
+        );
+        assert!(!err_msg.to_ascii_lowercase().contains("bios"));
     }
 }

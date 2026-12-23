@@ -117,8 +117,11 @@ version = "1.0.0"
 dependencies = [
  "core_manager",
  "gilrs",
+ "jni-sys 0.3.1",
  "library",
  "libretro_host",
+ "log",
+ "ndk-context",
  "retroachievements",
  "serde_json",
  "zip",

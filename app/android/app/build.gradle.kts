@@ -41,6 +41,35 @@ val hasReleaseSigning = releaseStoreFile != null &&
     !releaseKeyAlias.isNullOrEmpty() &&
     !releaseKeyPassword.isNullOrEmpty()
 
+val localProperties = Properties()
+val localPropertiesFile = rootProject.file("local.properties")
+if (localPropertiesFile.exists()) {
+    FileInputStream(localPropertiesFile).use { localProperties.load(it) }
+}
+
+fun resolveAndroidGoogleOAuthScheme(): String {
+    val rawClientId = listOf(
+        System.getenv("GOOGLE_DRIVE_CLIENT_ID_ANDROID"),
+        project.findProperty("GOOGLE_DRIVE_CLIENT_ID_ANDROID")?.toString(),
+        localProperties.getProperty("GOOGLE_DRIVE_CLIENT_ID_ANDROID"),
+    ).firstOrNull { !it.isNullOrBlank() }?.trim()
+
+    val suffix = ".apps.googleusercontent.com"
+    if (rawClientId != null &&
+        rawClientId.lowercase().endsWith(suffix) &&
+        rawClientId.length > suffix.length
+    ) {
+        val prefix = rawClientId.substring(0, rawClientId.length - suffix.length)
+        val candidate = "com.googleusercontent.apps.$prefix"
+        if (!candidate.contains('_') && Regex("^[a-zA-Z][a-zA-Z0-9+.-]*$").matches(candidate)) {
+            return candidate
+        }
+    }
+    return "universal-emu-oauth"
+}
+
+val googleOAuthRedirectScheme = resolveAndroidGoogleOAuthScheme()
+
 android {
     namespace = "io.github.wanderssonalves.universal_emu"
     compileSdk = flutter.compileSdkVersion
@@ -63,6 +92,7 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["googleOAuthRedirectScheme"] = googleOAuthRedirectScheme
     }
 
     packaging {

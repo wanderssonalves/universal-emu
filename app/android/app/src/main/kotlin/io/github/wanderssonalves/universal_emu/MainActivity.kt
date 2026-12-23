@@ -13,7 +13,6 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
     private val channelName = "universal_emu/android"
-    private val oauthRedirectScheme = "io.github.wanderssonalves.universal_emu"
     private var pendingOAuthResult: MethodChannel.Result? = null
 
     private val openMultipleDocumentsLauncher: ActivityResultLauncher<Array<String>> =
@@ -100,11 +99,21 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private fun isOAuthRedirectUri(data: Uri?): Boolean {
+        val scheme = data?.scheme ?: return false
+        val validScheme = scheme.startsWith("com.googleusercontent.apps.") ||
+            scheme == "universal-emu-oauth"
+        if (!validScheme) return false
+        return data.path == "/oauth2redirect" ||
+            data.getQueryParameter("code") != null ||
+            data.getQueryParameter("error") != null
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         val data = intent.data
-        if (data?.scheme == oauthRedirectScheme) {
+        if (isOAuthRedirectUri(data)) {
             pendingOAuthResult?.success(data.toString())
             pendingOAuthResult = null
         }

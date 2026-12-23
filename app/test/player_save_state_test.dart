@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:universal_emu/core/bridge/native_bridge.dart';
 import 'package:universal_emu/core/theme/app_theme.dart';
 import 'package:universal_emu/features/player/player_screen.dart';
+import 'package:universal_emu/features/player/player_session_controller.dart';
 
 void main() {
   testWidgets('desabilita save/load state e explica save interno quando core não suporta serialização', (tester) async {
@@ -106,5 +107,33 @@ void main() {
     expect(find.text('Save state salvo no Slot 1'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 3));
+  });
+
+  test('fallbackBootErrorMessage nunca culpa BIOS para mgba ou citra', () {
+    expect(coreRequiresMandatoryBios('mgba'), isFalse);
+    expect(coreRequiresMandatoryBios('citra'), isFalse);
+    expect(coreRequiresMandatoryBios('pcsx2'), isTrue);
+
+    final gbaMsg = fallbackBootErrorMessage(
+      coreId: 'mgba',
+      code: -1,
+      biosDir: '/data/bios',
+    );
+    expect(gbaMsg.toLowerCase().contains('bios'), isFalse);
+
+    final citraMsg = fallbackBootErrorMessage(
+      coreId: 'citra',
+      code: -1,
+      biosDir: '/data/bios',
+    );
+    expect(citraMsg.toLowerCase().contains('bios'), isFalse);
+    expect(citraMsg, contains('OpenGL ES 3.0'));
+
+    final ps2Msg = fallbackBootErrorMessage(
+      coreId: 'pcsx2',
+      code: -1,
+      biosDir: '/data/bios',
+    );
+    expect(ps2Msg.toLowerCase().contains('bios'), isTrue);
   });
 }

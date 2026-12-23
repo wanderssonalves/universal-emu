@@ -177,7 +177,8 @@ pub fn run(
         console_id: 0,
     })
     .map_err(|e| match e {
-        libretro_host::HostError::GameLoadFailed => "retro_load_game ou contexto gráfico recusado",
+        libretro_host::HostError::GameLoadFailed { .. } => "retro_load_game recusou a ROM",
+        libretro_host::HostError::HwContextResetFailed { .. } => "contexto gráfico OpenGL/EGL recusado",
         libretro_host::HostError::Io(_) => "erro de leitura ou inicialização",
         _ => "erro ao iniciar a sessão",
     })?;

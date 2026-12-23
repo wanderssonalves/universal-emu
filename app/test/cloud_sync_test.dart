@@ -641,5 +641,28 @@ void main() {
       expect(loaded.desktopClientSecret, 'GOCSPX-test-secret');
       expect(loaded.androidClientId, '987654-android.apps.googleusercontent.com');
     });
+
+    test('androidOAuthRedirectUriForClientId builds RFC 3986 reversed scheme without underscores',
+        () {
+      const clientId =
+          '474980861289-5cda376cuqpf1hplc0dbh6sknom5gboe.apps.googleusercontent.com';
+      final uri = androidOAuthRedirectUriForClientId(clientId);
+      expect(
+        uri,
+        'com.googleusercontent.apps.474980861289-5cda376cuqpf1hplc0dbh6sknom5gboe:/oauth2redirect',
+      );
+      expect(uri.contains('_'), isFalse);
+
+      expect(
+        () => androidOAuthRedirectUriForClientId('invalid_client_id'),
+        throwsA(isA<GoogleDriveAuthException>()),
+      );
+      expect(
+        () => androidOAuthRedirectUriForClientId(
+          'bad_prefix.apps.googleusercontent.com',
+        ),
+        throwsA(isA<GoogleDriveAuthException>()),
+      );
+    });
   });
 }

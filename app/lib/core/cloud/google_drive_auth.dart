@@ -14,8 +14,33 @@ const String kGoogleTokenEndpoint = 'https://oauth2.googleapis.com/token';
 const String kGoogleRevokeEndpoint = 'https://oauth2.googleapis.com/revoke';
 const String kGoogleDriveAboutEndpoint =
     'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)';
-const String kAndroidOAuthRedirectUri =
-    'io.github.wanderssonalves.universal_emu:/oauth2redirect';
+const String kAndroidOAuthRedirectPath = '/oauth2redirect';
+
+final RegExp _kRfc3986SchemePattern = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*$');
+
+/// Computes the official Google OAuth 2.0 reversed Android Client ID redirect URI:
+/// `<PREFIX>.apps.googleusercontent.com` -> `com.googleusercontent.apps.<PREFIX>:/oauth2redirect`.
+///
+/// Validates that the scheme strictly conforms to RFC 3986 (no underscores `_`).
+String androidOAuthRedirectUriForClientId(String clientId) {
+  final trimmed = clientId.trim();
+  const suffix = '.apps.googleusercontent.com';
+  if (trimmed.isEmpty ||
+      !trimmed.toLowerCase().endsWith(suffix) ||
+      trimmed.length <= suffix.length) {
+    throw const GoogleDriveAuthException(
+      'Client ID Android inválido: esperado formato "<prefixo>.apps.googleusercontent.com".',
+    );
+  }
+  final prefix = trimmed.substring(0, trimmed.length - suffix.length);
+  final scheme = 'com.googleusercontent.apps.$prefix';
+  if (scheme.contains('_') || !_kRfc3986SchemePattern.hasMatch(scheme)) {
+    throw GoogleDriveAuthException(
+      'Scheme OAuth Android inválido pela RFC 3986: "$scheme".',
+    );
+  }
+  return '$scheme:$kAndroidOAuthRedirectPath';
+}
 
 const String _kEnvDesktopClientId =
     String.fromEnvironment('GOOGLE_DRIVE_CLIENT_ID_DESKTOP');
@@ -398,9 +423,10 @@ class GoogleDriveAuthStore {
     final state = generateState();
 
     if (Platform.isAndroid) {
+      final androidRedirectUri = androidOAuthRedirectUriForClientId(clientId);
       final authUrl = _buildAuthUri(
         clientId: clientId,
-        redirectUri: kAndroidOAuthRedirectUri,
+        redirectUri: androidRedirectUri,
         codeChallenge: challenge,
         state: state,
       ).toString();
@@ -419,7 +445,7 @@ class GoogleDriveAuthStore {
         clientId: clientId,
         code: code,
         codeVerifier: verifier,
-        redirectUri: kAndroidOAuthRedirectUri,
+        redirectUri: androidRedirectUri,
       );
       await save(tokens);
       return tokens;

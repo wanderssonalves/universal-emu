@@ -97,6 +97,192 @@ pub fn is_ra_hardcore_active() -> bool {
     retroachievements::get_user_info().is_some_and(|u| u.hardcore)
 }
 
+/// Retorna `true` apenas para cores que realmente exigem BIOS/firmware obrigatória.
+pub fn core_requires_mandatory_bios(core_id: &str) -> bool {
+    let norm = core_id.trim().to_ascii_lowercase();
+    let stem = norm
+        .strip_prefix("lib")
+        .unwrap_or(&norm)
+        .strip_suffix("_libretro_android")
+        .or_else(|| norm.strip_prefix("lib").unwrap_or(&norm).strip_suffix("_libretro"))
+        .unwrap_or(norm.strip_prefix("lib").unwrap_or(&norm));
+    matches!(
+        stem,
+        "mednafen_saturn"
+            | "pcsx2"
+            | "lrps2"
+            | "ue_ps3"
+            | "rpcs3"
+            | "ue_vita"
+            | "vita3k"
+            | "ue_switch"
+            | "ryujinx"
+            | "ue_wiiu"
+            | "cemu"
+    )
+}
+
+fn format_game_load_error(
+    core: &str,
+    rom: &str,
+    requires_bios: bool,
+    reason: &Option<String>,
+) -> String {
+    if let Some(detail) = reason {
+        if !detail.trim().is_empty() {
+            return format!("O core '{core}' não conseguiu carregar '{rom}': {detail}");
+        }
+    }
+    if requires_bios {
+        format!(
+            "O core '{core}' recusou carregar '{rom}'. Verifique se a BIOS/firmware obrigatória está instalada e se o arquivo da ROM está íntegro."
+        )
+    } else if core.to_ascii_lowercase().contains("citra")
+        || core.to_ascii_lowercase().contains("azahar")
+    {
+        format!(
+            "O core '{core}' recusou carregar '{rom}'. Verifique se a ROM de 3DS está descriptografada (.3ds/.cci) e não corrompida (não requer BIOS)."
+        )
+    } else {
+        format!(
+            "O core '{core}' recusou carregar '{rom}'. Verifique se o arquivo da ROM está íntegro e no formato suportado (se estiver em .zip, confirme que contém uma ROM válida)."
+        )
+    }
+}
+
+/// Se a ROM apontar para um arquivo `.zip`, extrai a primeira ROM válida para
+/// `<save_dir>/.rom_cache/<hash>/<nome_interno>` (protegido contra Zip-Slip)
+/// para que cores libretro no Android e Desktop recebam a ROM descompactada.
+pub fn prepare_rom_for_core(
+    core_id: &str,
+    rom_path: &Path,
+    save_dir: &Path,
+) -> Result<PathBuf, HostError> {
+    let is_zip = rom_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+    if !is_zip {
+        return Ok(rom_path.to_path_buf());
+    }
+
+    let rom_name = rom_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("rom.zip")
+        .to_string();
+
+    let file = std::fs::File::open(rom_path)?;
+    let meta = file.metadata()?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| HostError::GameLoadFailed {
+        core: core_id.to_string(),
+        rom: rom_name.clone(),
+        requires_bios: false,
+        reason: Some(format!("Arquivo .zip inválido ou corrompido ({e}).")),
+    })?;
+
+    const IGNORED_EXTS: &[&str] = &[
+        "txt", "nfo", "md", "diz", "png", "jpg", "jpeg", "gif", "bmp", "pdf", "xml", "json",
+        "html", "htm", "url", "srm", "sav", "state",
+    ];
+    const PREFERRED_ROM_EXTS: &[&str] = &[
+        "gba", "gb", "gbc", "sfc", "smc", "swc", "fig", "nes", "fds", "nds", "dsi", "3ds", "cci",
+        "cxi", "cia", "3dsx", "n64", "z64", "v64", "iso", "cso", "chd", "bin", "cue", "md", "gen",
+        "smd", "sms", "gg", "a26", "a78", "ngp", "ngc", "vb", "vboy", "pce", "pbp",
+    ];
+
+    let mut preferred_idx: Option<(usize, String, u64)> = None;
+    let mut fallback_idx: Option<(usize, String, u64)> = None;
+
+    for idx in 0..archive.len() {
+        let Ok(entry) = archive.by_index(idx) else {
+            continue;
+        };
+        if entry.is_dir() {
+            continue;
+        }
+        let Some(enclosed) = entry.enclosed_name() else {
+            continue;
+        };
+        if enclosed
+            .components()
+            .any(|c| c.as_os_str().to_string_lossy().eq_ignore_ascii_case("__MACOSX"))
+        {
+            continue;
+        }
+        let Some(fname) = enclosed.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if fname.starts_with('.') {
+            continue;
+        }
+        let ext = enclosed
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if IGNORED_EXTS.contains(&ext.as_str()) {
+            continue;
+        }
+        let size = entry.size();
+        if PREFERRED_ROM_EXTS.contains(&ext.as_str()) {
+            if preferred_idx.is_none() {
+                preferred_idx = Some((idx, fname.to_string(), size));
+                break;
+            }
+        } else if fallback_idx.is_none() {
+            fallback_idx = Some((idx, fname.to_string(), size));
+        }
+    }
+
+    let Some((chosen_idx, inner_name, expected_size)) = preferred_idx.or(fallback_idx) else {
+        return Err(HostError::GameLoadFailed {
+            core: core_id.to_string(),
+            rom: rom_name,
+            requires_bios: false,
+            reason: Some("O arquivo .zip não contém nenhuma ROM válida.".to_string()),
+        });
+    };
+
+    // Chave de cache estável baseada no caminho + tamanho do .zip
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in rom_path
+        .to_string_lossy()
+        .as_bytes()
+        .iter()
+        .chain(meta.len().to_le_bytes().iter())
+    {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+
+    let cache_dir = save_dir.join(".rom_cache").join(format!("{hash:016x}"));
+    std::fs::create_dir_all(&cache_dir)?;
+    let out_path = cache_dir.join(&inner_name);
+
+    if let Ok(existing) = std::fs::metadata(&out_path) {
+        if existing.is_file() && existing.len() == expected_size && expected_size > 0 {
+            return Ok(out_path);
+        }
+    }
+
+    let mut entry = archive.by_index(chosen_idx).map_err(|e| HostError::GameLoadFailed {
+        core: core_id.to_string(),
+        rom: rom_name.clone(),
+        requires_bios: false,
+        reason: Some(format!("Falha ao ler ROM dentro do .zip ({e}).")),
+    })?;
+
+    let tmp_path = cache_dir.join(format!(".{inner_name}.tmp"));
+    {
+        let mut out_file = std::fs::File::create(&tmp_path)?;
+        std::io::copy(&mut entry, &mut out_file)?;
+    }
+    let _ = std::fs::remove_file(&out_path);
+    std::fs::rename(&tmp_path, &out_path)?;
+    Ok(out_path)
+}
+
 #[derive(Debug, Error)]
 pub enum HostError {
     #[error("Core não encontrado em: {0}")]
@@ -109,8 +295,15 @@ pub enum HostError {
     MissingSymbol(String),
     #[error("Versão da API libretro incompatível: esperada {expected}, obtida {actual}")]
     IncompatibleApi { expected: u32, actual: u32 },
-    #[error("O core recusou carregar a ROM (verifique se a BIOS está presente)")]
-    GameLoadFailed,
+    #[error("{}", format_game_load_error(core, rom, *requires_bios, reason))]
+    GameLoadFailed {
+        core: String,
+        rom: String,
+        requires_bios: bool,
+        reason: Option<String>,
+    },
+    #[error("Falha ao inicializar contexto gráfico OpenGL/EGL para '{core}': {details}")]
+    HwContextResetFailed { core: String, details: String },
     #[error("Erro de I/O: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -199,6 +392,19 @@ impl CoreSession {
         let pending_save_ops = Arc::new(AtomicUsize::new(0));
         let pending_clone = Arc::clone(&pending_save_ops);
 
+        let core_name_for_err = config
+            .core_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(crate::callbacks::sanitize_core_id)
+            .unwrap_or_else(|| "core".to_string());
+        let rom_name_for_err = config
+            .rom_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("rom")
+            .to_string();
+
         let worker = thread::Builder::new()
             .name("universal-emu-core".to_string())
             .spawn(move || {
@@ -235,7 +441,12 @@ impl CoreSession {
             }
             Err(_) => {
                 let _ = worker.join();
-                Err(HostError::GameLoadFailed)
+                Err(HostError::GameLoadFailed {
+                    core: core_name_for_err.clone(),
+                    rom: rom_name_for_err,
+                    requires_bios: core_requires_mandatory_bios(&core_name_for_err),
+                    reason: Some("A thread do emulador encerrou inesperadamente durante o boot.".to_string()),
+                })
             }
         }
     }
@@ -536,12 +747,24 @@ fn run_core_thread(
             .and_then(|_| core_manager::bios::diagnose_core_firmware("pcsx2", &config.system_dir)
                 .found_files.into_iter().next())
             .and_then(|name| CString::new(name).ok());
+        // Garante que system_dir e save_dir existam e sejam graváveis antes do boot do core
+        let _ = std::fs::create_dir_all(&config.system_dir);
+        let _ = std::fs::create_dir_all(&config.save_dir);
+
         let core_id = config
             .core_path
             .file_stem()
             .and_then(|s| s.to_str())
             .map(crate::callbacks::sanitize_core_id)
             .unwrap_or_default();
+        let rom_display_name = config
+            .rom_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("rom")
+            .to_string();
+        let effective_rom_path = prepare_rom_for_core(&core_id, &config.rom_path, &config.save_dir)?;
+
         install_context(CallbackContext {
             ps2_bios,
             pixel_format: PixelFormat::ZeroRgb1555,
@@ -563,7 +786,7 @@ fn run_core_thread(
             touch_frames_remaining: 0,
             touch_x: 0,
             touch_y: 0,
-            core_id,
+            core_id: core_id.clone(),
             var_value_cache: HashMap::new(),
         });
 
@@ -581,12 +804,12 @@ fn run_core_thread(
         let mut sys_info = retro_system_info::default();
         retro_get_system_info(&mut sys_info);
 
-        let rom_path_c = CString::new(config.rom_path.to_string_lossy().as_ref())
+        let rom_path_c = CString::new(effective_rom_path.to_string_lossy().as_ref())
             .unwrap_or_default();
         let rom_bytes = if sys_info.need_fullpath {
             None
         } else {
-            let mut bytes = std::fs::read(&config.rom_path)?;
+            let mut bytes = std::fs::read(&effective_rom_path)?;
             normalize_prosystem_header(&config.core_path, &mut bytes);
             Some(bytes)
         };
@@ -603,7 +826,12 @@ fn run_core_thread(
 
         if !retro_load_game(&game_info) {
             retro_deinit();
-            return Err(HostError::GameLoadFailed);
+            return Err(HostError::GameLoadFailed {
+                core: core_id.clone(),
+                rom: rom_display_name,
+                requires_bios: core_requires_mandatory_bios(&core_id),
+                reason: None,
+            });
         }
 
         // Conecta explicitamente o controle padrão (RETRO_DEVICE_JOYPAD) nas 4 portas.
@@ -612,7 +840,7 @@ fn run_core_thread(
             // Dolphin maps a plain joypad to a Wii Remote without attachments.
             // Super Mario Galaxy needs the Nunchuk for movement.
             let player_one = if is_dolphin_core(&config.core_path)
-                && dolphin_needs_nunchuk(&config.rom_path)
+                && dolphin_needs_nunchuk(&effective_rom_path)
             {
                 (3 << 8) | RETRO_DEVICE_JOYPAD
             } else {
@@ -627,10 +855,13 @@ fn run_core_thread(
         let mut av_info = retro_system_av_info::default();
         retro_get_system_av_info(&mut av_info);
         set_system_av_info(av_info);
-        if !notify_hw_context_reset() {
+        if let Err(details) = notify_hw_context_reset() {
             retro_unload_game();
             retro_deinit();
-            return Err(HostError::GameLoadFailed);
+            return Err(HostError::HwContextResetFailed {
+                core: core_id,
+                details,
+            });
         }
 
         // Carregar SRAM existente (.srm)
@@ -1149,6 +1380,68 @@ mod tests {
         let load_reject = execute_load_state(5, 102, &path, |_| false);
         assert_eq!(load_reject.status, StateOpStatus::IncompatibleState);
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn non_bios_cores_never_blame_bios_and_hw_reset_reports_egl() {
+        assert!(!core_requires_mandatory_bios("mgba"));
+        assert!(!core_requires_mandatory_bios("libmgba_libretro_android"));
+        assert!(!core_requires_mandatory_bios("citra"));
+        assert!(!core_requires_mandatory_bios("snes9x"));
+        assert!(core_requires_mandatory_bios("pcsx2"));
+        assert!(core_requires_mandatory_bios("mednafen_saturn"));
+
+        let gba_err = HostError::GameLoadFailed {
+            core: "mgba".to_string(),
+            rom: "emerald.gba".to_string(),
+            requires_bios: core_requires_mandatory_bios("mgba"),
+            reason: None,
+        }
+        .to_string();
+        assert!(!gba_err.to_ascii_lowercase().contains("bios"));
+
+        let citra_err = HostError::GameLoadFailed {
+            core: "citra".to_string(),
+            rom: "game.3ds".to_string(),
+            requires_bios: core_requires_mandatory_bios("citra"),
+            reason: None,
+        }
+        .to_string();
+        assert!(citra_err.contains("descriptografada"));
+
+        let hw_err = HostError::HwContextResetFailed {
+            core: "citra".to_string(),
+            details: "EGL_BAD_MATCH".to_string(),
+        }
+        .to_string();
+        assert!(hw_err.contains("OpenGL/EGL"));
+        assert!(!hw_err.to_ascii_lowercase().contains("bios"));
+    }
+
+    #[test]
+    fn prepare_rom_for_core_extracts_gba_from_zip() {
+        use std::io::Write;
+        let dir = test_temp_dir("zip_rom");
+        fs::create_dir_all(&dir).unwrap();
+        let zip_path = dir.join("pokemon_emerald.zip");
+        {
+            let f = fs::File::create(&zip_path).unwrap();
+            let mut z = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            z.start_file("readme.txt", opts).unwrap();
+            z.write_all(b"info").unwrap();
+            z.start_file("folder/emerald.gba", opts).unwrap();
+            z.write_all(b"GBA_ROM_DATA_1234").unwrap();
+            z.finish().unwrap();
+        }
+
+        let extracted = prepare_rom_for_core("mgba", &zip_path, &dir).unwrap();
+        assert_eq!(
+            extracted.file_name().and_then(|n| n.to_str()),
+            Some("emerald.gba")
+        );
+        assert_eq!(fs::read(&extracted).unwrap(), b"GBA_ROM_DATA_1234");
         let _ = fs::remove_dir_all(&dir);
     }
 }

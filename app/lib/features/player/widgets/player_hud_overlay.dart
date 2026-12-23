@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
 import '../../../core/theme/tokens.dart';
+import '../../settings/widgets/log_viewer_dialog.dart';
 
 /// Top floating mobile quick-action pill and expandable toolbar.
 class PlayerMobileQuickBar extends StatelessWidget {
@@ -445,6 +446,20 @@ class PlayerViewportPlaceholder extends StatelessWidget {
                     AppTypography.caption.copyWith(color: AppColors.textMuted),
               ),
             ),
+            if (!emulationStarted &&
+                statusMessage != null &&
+                !statusMessage!.startsWith('Iniciando') &&
+                !statusMessage!.startsWith('Modo Preview')) ...[
+              const SizedBox(height: Spacing.md),
+              OutlinedButton.icon(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const LogViewerDialog(),
+                ),
+                icon: const Icon(Icons.article_outlined, size: 16),
+                label: const Text('Ver Logs'),
+              ),
+            ],
           ],
         ),
       ),

@@ -828,24 +828,28 @@ pub unsafe extern "C" fn hw_get_current_framebuffer() -> usize {
     })
 }
 
-pub fn notify_hw_context_reset() -> bool {
+pub fn notify_hw_context_reset() -> Result<(), String> {
     let reset_fn = ACTIVE_CTX.with(|cell| {
         let mut borrow = cell.borrow_mut();
-        let ctx = borrow.as_mut()?;
+        let Some(ctx) = borrow.as_mut() else {
+            return Err("Contexto interno de callbacks ausente durante context_reset.".to_string());
+        };
         if let Some(gl) = ctx.gl_ctx.as_mut() {
             let g = ctx.av_info.geometry;
-            if !gl.ensure_size(g.max_width.max(g.base_width).max(640),
-                               g.max_height.max(g.base_height).max(480)) {
-                return None;
+            let w = g.max_width.max(g.base_width).max(640);
+            let h = g.max_height.max(g.base_height).max(480);
+            if !gl.ensure_size(w, h) {
+                return Err(format!(
+                    "Falha ao alocar FBO OpenGL/EGL offscreen ({w}x{h}). Verifique suporte a OpenGL ES 3.0/EGL do dispositivo."
+                ));
             }
         }
-        Some(ctx.hw_render.and_then(|hw| hw.context_reset))
-    });
-    let Some(reset_fn) = reset_fn else { return false };
+        Ok(ctx.hw_render.and_then(|hw| hw.context_reset))
+    })?;
     if let Some(f) = reset_fn {
         unsafe { f() };
     }
-    true
+    Ok(())
 }
 
 pub fn notify_hw_context_destroy() {
@@ -1034,14 +1038,23 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                             b"mupen64plus-ThreadedRenderer" => c"True".as_ptr(),
                             b"pcsx_rearmed_neon_enhancement_enable" => c"enabled".as_ptr(),
                             b"pcsx2_upscale_multiplier" => c"2".as_ptr(),
-                            b"citra_resolution_factor" => match get_core_resolution("citra", 3) {
-                                1 => c"1x (Native)".as_ptr(),
-                                2 => c"2x (800x480)".as_ptr(),
-                                _ => c"3x (1200x720)".as_ptr(),
-                            },
+                            b"citra_resolution_factor" => {
+                                let default_res = if cfg!(target_os = "android") { 1 } else { 3 };
+                                match get_core_resolution("citra", default_res) {
+                                    1 => c"1x (Native)".as_ptr(),
+                                    2 => c"2x (800x480)".as_ptr(),
+                                    _ => c"3x (1200x720)".as_ptr(),
+                                }
+                            }
                             b"citra_use_shader_jit" => c"enabled".as_ptr(),
                             b"citra_use_hw_shader" => c"enabled".as_ptr(),
-                            b"citra_use_acc_geo_shaders" => c"enabled".as_ptr(),
+                            b"citra_use_acc_geo_shaders" => {
+                                if cfg!(target_os = "android") {
+                                    c"disabled".as_ptr()
+                                } else {
+                                    c"enabled".as_ptr()
+                                }
+                            }
                             b"dolphin_efb_scale" => match get_core_resolution("dolphin", 2) {
                                 1 => c"x1 (640 x 528)".as_ptr(),
                                 3 => c"x3 (1920 x 1584)".as_ptr(),

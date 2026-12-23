@@ -14,6 +14,42 @@ import '../../core/theme/console_branding.dart';
 import 'shader_pipeline.dart';
 import 'video_texture_controller.dart';
 
+/// Retorna `true` apenas para cores que realmente exigem BIOS/firmware obrigatória.
+bool coreRequiresMandatoryBios(String coreId) {
+  final norm = coreId.trim().toLowerCase();
+  return const <String>{
+    'mednafen_saturn',
+    'pcsx2',
+    'lrps2',
+    'ue_ps3',
+    'rpcs3',
+    'ue_vita',
+    'vita3k',
+    'ue_switch',
+    'ryujinx',
+    'ue_wiiu',
+    'cemu',
+  }.contains(norm);
+}
+
+/// Mensagem de fallback precisa quando o motor nativo não retorna detalhe textual.
+String fallbackBootErrorMessage({
+  required String coreId,
+  required int code,
+  required String biosDir,
+}) {
+  if (coreId == 'ue_wiiu' || coreId == 'cemu') {
+    return 'Falha ao iniciar o Cemu. Verifique o jogo e o suporte a OpenGL 4.5.';
+  }
+  if (coreRequiresMandatoryBios(coreId)) {
+    return 'Não foi possível iniciar o jogo (código $code).\nVerifique se o core está instalado e se a BIOS/firmware obrigatória está em:\n$biosDir';
+  }
+  if (coreId == 'citra' || coreId == 'azahar') {
+    return 'Não foi possível iniciar o jogo de 3DS (código $code).\nVerifique se a ROM está descriptografada (.3ds/.cci) e se o dispositivo suporta OpenGL ES 3.0.';
+  }
+  return 'Não foi possível iniciar o jogo (código $code).\nVerifique se o arquivo da ROM está íntegro e no formato suportado pelo emulador.';
+}
+
 /// Bitmasks oficiais do libretro Joypad (`RETRO_DEVICE_ID_JOYPAD_*`).
 class JoypadBits {
   static const int b = 1 << 0;
@@ -639,9 +675,11 @@ class PlayerSessionController extends ChangeNotifier {
     if (_disposed) return;
     if (code != 0) {
       _statusMessage = message ??
-          (coreId == 'ue_wiiu' || coreId == 'cemu'
-              ? 'Falha ao iniciar o Cemu. Verifique o jogo e o suporte a OpenGL 4.5.'
-              : 'Não foi possível iniciar o jogo (código $code).\nVerifique se o core está baixado e se a BIOS/firmware necessária está em:\n${NativeBridge.instance.biosDir}');
+          fallbackBootErrorMessage(
+            coreId: coreId,
+            code: code,
+            biosDir: NativeBridge.instance.biosDir,
+          );
       _safeNotify();
       return;
     }

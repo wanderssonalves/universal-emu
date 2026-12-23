@@ -23,10 +23,10 @@ jobs:
         with:
           workspaces: engine
 
-      - name: Install Linux host build dependencies (ALSA)
+      - name: Install Linux host build dependencies (udev & ALSA)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev
+          sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libasound2-dev
 
       - name: Rust tests
         working-directory: engine

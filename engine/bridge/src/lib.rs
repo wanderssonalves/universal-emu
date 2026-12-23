@@ -465,6 +465,10 @@ pub fn trigger_shake_or_touch(shake: bool, touch: bool) {
     send_command(EmuCommand::TriggerShakeOrTouch { shake, touch });
 }
 
+pub fn set_pointer(pressed: bool, x: i16, y: i16) {
+    libretro_host::callbacks::set_pointer(pressed, x, y);
+}
+
 pub fn can_save_state() -> bool {
     active_session()
         .map(|s| s.can_save_state())

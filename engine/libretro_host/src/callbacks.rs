@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_uint, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI16, AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
 static HW_ACCEL_N64_PSP: AtomicBool = AtomicBool::new(false);
@@ -550,6 +550,7 @@ thread_local! {
 }
 
 pub fn install_context(ctx: CallbackContext) {
+    clear_pointer();
     ensure_shader_cache_dirs(&ctx.system_dir, &ctx.save_dir);
     init_core_options_session(&ctx.core_id, &ctx.system_dir);
     ACTIVE_CTX.with(|cell| {
@@ -558,10 +559,31 @@ pub fn install_context(ctx: CallbackContext) {
 }
 
 pub fn clear_context() {
+    clear_pointer();
     clear_core_options_session();
     ACTIVE_CTX.with(|cell| {
         *cell.borrow_mut() = None;
     });
+}
+
+// Estado contínuo de Stylus / Pointer (`RETRO_DEVICE_POINTER`) em atômicos lock-free
+// para atualização imediata a partir da UI sem latência de fila.
+static POINTER_PRESSED: AtomicBool = AtomicBool::new(false);
+static POINTER_X: AtomicI16 = AtomicI16::new(0);
+static POINTER_Y: AtomicI16 = AtomicI16::new(0);
+
+/// Atualiza o estado contínuo da Stylus / Pointer (`x, y` em `-32767..=32767`).
+pub fn set_pointer(pressed: bool, x: i16, y: i16) {
+    POINTER_X.store(x, Ordering::Relaxed);
+    POINTER_Y.store(y, Ordering::Relaxed);
+    POINTER_PRESSED.store(pressed, Ordering::Release);
+}
+
+/// Reseta o estado contínuo da Stylus / Pointer.
+pub fn clear_pointer() {
+    POINTER_PRESSED.store(false, Ordering::Release);
+    POINTER_X.store(0, Ordering::Relaxed);
+    POINTER_Y.store(0, Ordering::Relaxed);
 }
 
 // QA owns a single core per process. Some cores use audio/input threads
@@ -1048,6 +1070,8 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                             }
                             b"citra_use_shader_jit" => c"enabled".as_ptr(),
                             b"citra_use_hw_shader" => c"enabled".as_ptr(),
+                            b"citra_layout_option" => c"Default Top-Bottom Screen".as_ptr(),
+                            b"citra_swap_screen" => c"Top".as_ptr(),
                             b"citra_use_acc_geo_shaders" => {
                                 if cfg!(target_os = "android") {
                                     c"disabled".as_ptr()
@@ -1069,6 +1093,10 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                             },
                             b"reicast_threaded_rendering" => c"enabled".as_ptr(),
                             b"melonds_opengl_resolution" => c"3x native (768x576)".as_ptr(),
+                            b"melonds_screen_layout" => c"Top/Bottom".as_ptr(),
+                            b"melonds_screen_gap" => c"0".as_ptr(),
+                            b"melonds_touch_mode" => c"Touch".as_ptr(),
+                            b"melonds_mic_input" => c"Blow Noise".as_ptr(),
                             b"cemu_gpu_api" | b"vita3k_backend_renderer" | b"rpcs3_renderer" => c"OpenGL".as_ptr(),
                             b"cemu_next_screen_layout_button" => c"Select + R3".as_ptr(),
                             b"melonds_boot_directly" => c"enabled".as_ptr(),
@@ -1429,16 +1457,30 @@ pub unsafe extern "C" fn input_state_callback(
                     0
                 }
             }
-            6 /* RETRO_DEVICE_POINTER */ => match id {
-                0 /* RETRO_DEVICE_ID_POINTER_X */ => ctx.touch_x,
-                1 /* RETRO_DEVICE_ID_POINTER_Y */ => ctx.touch_y,
-                2 /* RETRO_DEVICE_ID_POINTER_PRESSED */
-                    if ctx.touch_frames_remaining > 0 =>
-                {
-                    1
+            6 /* RETRO_DEVICE_POINTER */ => {
+                let live_pressed = POINTER_PRESSED.load(Ordering::Acquire);
+                let pulse_pressed = ctx.touch_frames_remaining > 0;
+                match id {
+                    0 /* RETRO_DEVICE_ID_POINTER_X */ => {
+                        if live_pressed {
+                            POINTER_X.load(Ordering::Relaxed)
+                        } else {
+                            ctx.touch_x
+                        }
+                    }
+                    1 /* RETRO_DEVICE_ID_POINTER_Y */ => {
+                        if live_pressed {
+                            POINTER_Y.load(Ordering::Relaxed)
+                        } else {
+                            ctx.touch_y
+                        }
+                    }
+                    2 /* RETRO_DEVICE_ID_POINTER_PRESSED */ => {
+                        i16::from(live_pressed || pulse_pressed)
+                    }
+                    _ => 0,
                 }
-                _ => 0,
-            },
+            }
             _ => 0,
         }
     })
@@ -1818,5 +1860,58 @@ mod tests {
 
         clear_context();
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn continuous_pointer_updates_lock_free_and_resets_on_clear() {
+        let _guard = lock_callback_tests();
+        install_test_context(None);
+        unsafe {
+            assert_eq!(input_state_callback(0, 6, 0, 2), 0);
+            set_pointer(true, 12345, -24576);
+            assert_eq!(input_state_callback(0, 6, 0, 0), 12345);
+            assert_eq!(input_state_callback(0, 6, 0, 1), -24576);
+            assert_eq!(input_state_callback(0, 6, 0, 2), 1);
+
+            set_pointer(false, 12345, -24576);
+            assert_eq!(input_state_callback(0, 6, 0, 2), 0);
+
+            // Pulse touch fallback continua funcionando.
+            trigger_shake_or_touch(false, true);
+            assert_eq!(input_state_callback(0, 6, 0, 2), 1);
+            assert_eq!(input_state_callback(0, 6, 0, 0), 0);
+            assert_eq!(input_state_callback(0, 6, 0, 1), 0);
+        }
+        clear_context();
+        assert!(!POINTER_PRESSED.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn dual_screen_cores_expose_deterministic_top_bottom_defaults() {
+        let _guard = lock_callback_tests();
+        install_test_context(None);
+        let expected = [
+            (c"melonds_screen_layout", "Top/Bottom"),
+            (c"melonds_screen_gap", "0"),
+            (c"melonds_touch_mode", "Touch"),
+            (c"melonds_mic_input", "Blow Noise"),
+            (c"citra_layout_option", "Default Top-Bottom Screen"),
+            (c"citra_swap_screen", "Top"),
+        ];
+        unsafe {
+            for (key, want) in expected {
+                let mut var = retro_variable {
+                    key: key.as_ptr(),
+                    value: std::ptr::null(),
+                };
+                assert!(environment_callback(
+                    RETRO_ENVIRONMENT_GET_VARIABLE,
+                    (&mut var as *mut retro_variable).cast(),
+                ));
+                assert!(!var.value.is_null());
+                assert_eq!(CStr::from_ptr(var.value).to_str().unwrap(), want);
+            }
+        }
+        clear_context();
     }
 }

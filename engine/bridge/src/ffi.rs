@@ -31,7 +31,6 @@ pub unsafe extern "C" fn Java_io_github_wanderssonalves_universal_1emu_MainActiv
         }
 
         INIT_ANDROID_CTX.call_once(|| {
-            crate::logger::ensure_initialized(None);
             let vtable = **env;
             let (Some(get_java_vm), Some(new_global_ref)) =
                 (vtable.GetJavaVM, vtable.NewGlobalRef)
@@ -56,6 +55,10 @@ pub unsafe extern "C" fn Java_io_github_wanderssonalves_universal_1emu_MainActiv
             ndk_context::initialize_android_context(
                 java_vm as *mut c_void,
                 global_context as *mut c_void,
+            );
+            crate::logger::log_message(
+                crate::logger::LOG_LEVEL_INFO,
+                "Android ndk_context initialized successfully via JNI",
             );
             log::info!("Android ndk_context initialized successfully via JNI");
         });
@@ -279,6 +282,14 @@ pub extern "C" fn emu_set_switch_mode(docked: i32, controller_profile: u32) {
 pub extern "C" fn emu_trigger_shake_or_touch(shake: i32, touch: i32) {
     ffi_catch((), || {
         crate::trigger_shake_or_touch(shake != 0, touch != 0);
+    });
+}
+
+/// Atualiza o estado contínuo da Stylus / Touchscreen (`x, y` em `-32767..=32767`).
+#[no_mangle]
+pub extern "C" fn emu_set_pointer(pressed: i32, x: i16, y: i16) {
+    ffi_catch((), || {
+        crate::set_pointer(pressed != 0, x, y);
     });
 }
 

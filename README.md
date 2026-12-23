@@ -37,11 +37,11 @@ Baixe a versão mais recente pronta para uso diretamente do [Release Oficial (`l
 
 ## Capturas de Tela
 
-| Biblioteca Console Archive | Detalhes do Jogo |
+| Início — Carrossel Console Archive | Biblioteca — Capas 2:3 & Filtros |
 | :---: | :---: |
-| ![Biblioteca](docs/design/figma/07-library.png) | ![Detalhes do Jogo](docs/design/figma/07-game-detail.png) |
-| **Player & HUD In-Game** | **Identidade Visual Console Archive** |
-| ![Player e HUD](docs/design/figma/07-player-hud.png) | ![Identidade Visual](docs/design/figma/00-cover.png) |
+| ![Início](docs/screenshots/01-home.png) | ![Biblioteca](docs/screenshots/03-library.png) |
+| **Detalhes do Jogo** | **Central de Emulação e Motores** |
+| ![Detalhes do Jogo](docs/screenshots/02-game-detail.png) | ![Central de Motores](docs/screenshots/04-cores.png) |
 
 ---
 

@@ -4,10 +4,11 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
 
-/// Marca oficial do Universal Emu (Monograma UE).
+/// Marca oficial do Universal Emu ("Gamepad Orbital").
 ///
-/// O SVG já traz o tile arredondado, então não precisa de ClipRRect.
-/// Use [mono] para a versão de uma cor (sobre fundos claros/escuros).
+/// Usa `assets/brand/ue_mark.svg` (02B — Dark UI) por padrão e
+/// `assets/brand/ue_mark_mono.svg` quando [mono] é true.
+/// O SVG já traz o tile squircle arredondado, sem necessidade de ClipRRect.
 class BrandMark extends StatelessWidget {
   final double size;
   final bool mono;

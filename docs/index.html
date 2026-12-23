@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Universal Emu — Cross-Platform Emulation Hub</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <style>
     :root {
       --bg: #0e1015;
@@ -23,7 +24,8 @@
     }
     .wrap { max-width: 860px; margin: 0 auto; padding: 48px 20px; }
     header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 24px; }
-    .brand { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand { display: flex; align-items: center; gap: 12px; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand img { width: 38px; height: 38px; display: block; }
     .brand span { color: var(--accent); }
     nav a { color: var(--muted); text-decoration: none; margin-left: 18px; font-size: 14px; }
     nav a:hover { color: var(--text); }
@@ -54,7 +56,10 @@
 <body>
   <div class="wrap">
     <header>
-      <div class="brand">Universal <span>Emu</span></div>
+      <div class="brand">
+        <img src="./brand-mark.svg" alt="Universal Emu — Gamepad Orbital" />
+        <div>Universal <span>Emu</span></div>
+      </div>
       <nav>
         <a href="./">Home</a>
         <a href="./privacy.html">Privacy Policy</a>

@@ -473,4 +473,49 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get errorInsufficientStorage =>
       'Insufficient storage space on device.';
+
+  @override
+  String get externalLauncherSectionTitle =>
+      'Android External Emulators (App Launcher)';
+
+  @override
+  String get externalLauncherSectionSubtitle =>
+      'Launch modern console games directly in installed Android emulators. Universal_Emu tracks your playtime and XP when you return.';
+
+  @override
+  String get externalLauncherConnectedPrefix => 'Connected';
+
+  @override
+  String get externalLauncherExternalBadge => 'External App';
+
+  @override
+  String get externalLauncherOpenApp => 'Open App';
+
+  @override
+  String get externalLauncherDownloadOfficial =>
+      'Download from GitHub/Official Site';
+
+  @override
+  String get externalLauncherCustomPackage => 'Set custom package';
+
+  @override
+  String get externalLauncherCustomPackageHint => 'e.g. dev.eden.eden_emulator';
+
+  @override
+  String get externalLauncherPreferredApp => 'Preferred app';
+
+  @override
+  String get externalLauncherInstallSheetTitle => 'Android Emulator Required';
+
+  @override
+  String get externalLauncherInstallSheetSubtitle =>
+      'Install one of the official emulators below to launch this game directly from Universal_Emu.';
+
+  @override
+  String get externalLauncherAppHomeFallback =>
+      'App opened directly. Select the game inside the emulator if needed.';
+
+  @override
+  String get externalLauncherPs2OptionalNote =>
+      'Optional · External alternative to bundled Play!';
 }

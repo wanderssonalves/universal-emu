@@ -4,7 +4,7 @@ import 'package:universal_emu/features/cores/cores_screen.dart';
 
 void main() {
   testWidgets(
-      'CoresScreen on Android shows bundled badges, BIOS tiers, and PC-only section',
+      'CoresScreen on Android shows bundled badges, BIOS tiers, and External App Launcher section',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(420, 1200);
     tester.view.devicePixelRatio = 1.0;
@@ -89,17 +89,17 @@ void main() {
     expect(find.text('BIOS Opcional'), findsOneWidget); // GBA
     expect(find.text('Requer BIOS'), findsOneWidget); // Saturn
 
-    // Scroll down to verify Desktop-only section
+    // Scroll down to verify Android External App Launcher section
     await tester.drag(find.byType(ListView), const Offset(0, -600));
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Exclusivos de Desktop (Windows / Linux)'),
+      find.text('Emuladores Externos Android (App Launcher)'),
       findsOneWidget,
     );
-    expect(find.text('Somente PC'), findsNWidgets(2));
-    expect(find.textContaining('RPCS3'), findsOneWidget);
-    expect(find.textContaining('Ryujinx'), findsOneWidget);
+    expect(find.text('App Externo'), findsWidgets);
+    expect(find.textContaining('Eden'), findsWidgets);
+    expect(find.textContaining('RPCSX'), findsWidgets);
     // No broken 'Instalar' buttons anywhere
     expect(find.text('Instalar'), findsNothing);
     expect(openedBios, isFalse);

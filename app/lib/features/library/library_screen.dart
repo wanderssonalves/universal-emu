@@ -5,10 +5,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/bridge/android_external_launcher.dart';
 import '../../core/bridge/native_bridge.dart';
+import '../../core/controllers/external_session_tracker.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
 import '../../core/theme/tokens.dart';
+import '../../l10n/app_localizations.dart';
 import '../player/player_screen.dart';
 import 'game_detail_screen.dart';
 import 'widgets/game_card.dart';
@@ -190,6 +193,96 @@ class LibraryScreen extends StatefulWidget {
   }) async {
     final brand = ConsoleBranding.of(game.coreId);
 
+    if (!kIsWeb && Platform.isAndroid) {
+      final isExternalCore =
+          AndroidExternalLauncher.externalCoreIds.contains(game.coreId);
+      final isOptionalPs2 =
+          AndroidExternalLauncher.optionalExternalCoreIds.contains(game.coreId);
+
+      if (isExternalCore || isOptionalPs2) {
+        final preferredPackages =
+            await AndroidExternalLauncher.loadPreferredPackages();
+        final customPackages =
+            await AndroidExternalLauncher.loadCustomPackages();
+        final detected = await AndroidExternalLauncher.detect(
+          customPackages: customPackages,
+        );
+        final forCore = detected
+            .where((e) => e.coreId == game.coreId)
+            .toList(growable: false);
+        final installed =
+            forCore.where((e) => e.installed).toList(growable: false);
+        final preferredPkg = preferredPackages[game.coreId];
+
+        ExternalEmulatorInfo? chosen;
+        if (preferredPkg != null && preferredPkg.isNotEmpty) {
+          for (final app in installed) {
+            if (app.packageName == preferredPkg) {
+              chosen = app;
+              break;
+            }
+          }
+        }
+        if (chosen == null && isExternalCore && installed.isNotEmpty) {
+          chosen = installed.first;
+        }
+
+        if (chosen != null) {
+          ExternalSessionTracker.instance.beginSession(
+            game.id,
+            onFinished: onSessionFinished,
+          );
+          final result = await AndroidExternalLauncher.launch(
+            packageName: chosen.packageName,
+            coreId: game.coreId,
+            romPath: game.romPath,
+          );
+          if (!result.launched) {
+            ExternalSessionTracker.instance.cancelSession();
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  behavior: SnackBarBehavior.floating,
+                  content: Text(
+                    result.error ??
+                        'Não foi possível abrir ${chosen.displayName}.',
+                  ),
+                ),
+              );
+            }
+          } else if (result.mode == 'app_home' && context.mounted) {
+            final l10n = AppLocalizations.of(context);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                behavior: SnackBarBehavior.floating,
+                content: Text(
+                  l10n?.externalLauncherAppHomeFallback ??
+                      '${chosen.displayName} aberto diretamente. Selecione o jogo dentro do emulador se necessário.',
+                ),
+              ),
+            );
+          }
+          return;
+        }
+
+        if (isExternalCore) {
+          if (context.mounted) {
+            final candidates = forCore.isNotEmpty
+                ? forCore
+                : AndroidExternalLauncher.catalogDefaults()
+                    .where((e) => e.coreId == game.coreId)
+                    .toList(growable: false);
+            await _showInstallExternalEmulatorSheet(
+              context,
+              brand: brand,
+              emulators: candidates,
+            );
+          }
+          return;
+        }
+      }
+    }
+
     final standaloneExe = standaloneExes[game.coreId];
     if (standaloneExe != null &&
         standaloneExe.isNotEmpty &&
@@ -262,6 +355,113 @@ class LibraryScreen extends StatefulWidget {
     if (elapsedSeconds != null && elapsedSeconds > 0) {
       onSessionFinished?.call(game.id, elapsedSeconds);
     }
+  }
+
+  static Future<void> _showInstallExternalEmulatorSheet(
+    BuildContext context, {
+    required ConsoleBrand brand,
+    required List<ExternalEmulatorInfo> emulators,
+  }) async {
+    final l10n = AppLocalizations.of(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.lg)),
+        side: BorderSide(color: AppColors.border),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            Spacing.lg,
+            Spacing.md,
+            Spacing.lg,
+            Spacing.lg,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  ConsoleLogo(brand: brand, size: 36),
+                  const SizedBox(width: Spacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n?.externalLauncherInstallSheetTitle ??
+                              'Emulador Android necessário',
+                          style: AppTypography.title.copyWith(
+                            fontSize: 15,
+                            color: AppColors.text,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          brand.deviceName,
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.accent,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Spacing.sm),
+              Text(
+                l10n?.externalLauncherInstallSheetSubtitle ??
+                    'Instale um dos emuladores oficiais abaixo para abrir este jogo diretamente pelo Universal_Emu.',
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: Spacing.md),
+              const Divider(height: 1, color: AppColors.borderSubtle),
+              const SizedBox(height: Spacing.xs),
+              for (final emu in emulators)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.open_in_new_rounded,
+                    color: AppColors.accent,
+                  ),
+                  title: Text(
+                    emu.displayName,
+                    style: AppTypography.title.copyWith(
+                      fontSize: 14,
+                      color: AppColors.text,
+                    ),
+                  ),
+                  subtitle: Text(
+                    emu.packageName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.mono.copyWith(
+                      fontSize: 11.5,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                  trailing: FilledButton.tonal(
+                    onPressed: () {
+                      Navigator.of(sheetCtx).pop();
+                      AndroidExternalLauncher.openOfficialUrl(emu.officialUrl);
+                    },
+                    child: Text(
+                      l10n?.externalLauncherDownloadOfficial ??
+                          'Baixar no GitHub/Site Oficial',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   static void openDetails(

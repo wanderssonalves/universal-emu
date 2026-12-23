@@ -4,11 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/bios/bios_catalog.dart';
+import '../../core/bridge/android_external_launcher.dart';
 import '../../core/bridge/native_bridge.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/status_badge.dart';
+import '../../l10n/app_localizations.dart';
 
 class CoreItem {
   final String id;
@@ -39,6 +41,12 @@ class CoresScreen extends StatefulWidget {
   /// Permite forçar o modo Android em testes de widget.
   final bool? isAndroidOverride;
 
+  /// Permite injetar lista simulada de emuladores externos em testes de widget.
+  final List<ExternalEmulatorInfo>? externalEmulatorsOverride;
+
+  /// Permite injetar mapa de pacotes preferidos por console em testes de widget.
+  final Map<String, String>? preferredExternalPackagesOverride;
+
   const CoresScreen({
     super.key,
     required this.catalog,
@@ -48,13 +56,15 @@ class CoresScreen extends StatefulWidget {
     required this.onRemove,
     this.onOpenBiosSettings,
     this.isAndroidOverride,
+    this.externalEmulatorsOverride,
+    this.preferredExternalPackagesOverride,
   });
 
   @override
   State<CoresScreen> createState() => _CoresScreenState();
 }
 
-class _CoresScreenState extends State<CoresScreen> {
+class _CoresScreenState extends State<CoresScreen> with WidgetsBindingObserver {
   static const Set<String> _pcOnlyCoreIds = <String>{
     'ryujinx',
     'cemu',
@@ -66,7 +76,202 @@ class _CoresScreenState extends State<CoresScreen> {
     'ue_vita',
   };
 
+  static const List<String> _externalConsoleOrder = <String>[
+    'ue_switch',
+    'ue_vita',
+    'ue_wiiu',
+    'ue_ps3',
+    'pcsx2',
+  ];
+
   final Set<String> _busyIds = <String>{};
+  List<ExternalEmulatorInfo> _detectedExternalEmulators =
+      const <ExternalEmulatorInfo>[];
+  Map<String, String> _preferredExternalPackages = <String, String>{};
+  Map<String, String> _customExternalPackages = <String, String>{};
+  bool _loadingExternal = false;
+
+  bool get _isAndroid =>
+      widget.isAndroidOverride ?? (!kIsWeb && Platform.isAndroid);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.preferredExternalPackagesOverride != null) {
+      _preferredExternalPackages =
+          Map<String, String>.from(widget.preferredExternalPackagesOverride!);
+    }
+    if (_isAndroid && widget.externalEmulatorsOverride == null) {
+      _detectedExternalEmulators = AndroidExternalLauncher.catalogDefaults();
+      _refreshExternalEmulators();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant CoresScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.preferredExternalPackagesOverride !=
+            oldWidget.preferredExternalPackagesOverride &&
+        widget.preferredExternalPackagesOverride != null) {
+      _preferredExternalPackages =
+          Map<String, String>.from(widget.preferredExternalPackagesOverride!);
+    }
+    if (_isAndroid &&
+        widget.externalEmulatorsOverride == null &&
+        oldWidget.externalEmulatorsOverride != null) {
+      _refreshExternalEmulators();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _isAndroid &&
+        widget.externalEmulatorsOverride == null) {
+      _refreshExternalEmulators();
+    }
+  }
+
+  Future<void> _refreshExternalEmulators() async {
+    if (_loadingExternal) return;
+    _loadingExternal = true;
+    try {
+      final preferred = await AndroidExternalLauncher.loadPreferredPackages();
+      final custom = await AndroidExternalLauncher.loadCustomPackages();
+      final detected = await AndroidExternalLauncher.detect(
+        customPackages: custom,
+      );
+      if (!mounted) return;
+      setState(() {
+        _preferredExternalPackages = preferred;
+        _customExternalPackages = custom;
+        _detectedExternalEmulators = detected.isNotEmpty
+            ? detected
+            : AndroidExternalLauncher.catalogDefaults();
+      });
+    } catch (_) {
+      if (!mounted) return;
+      if (_detectedExternalEmulators.isEmpty) {
+        setState(() {
+          _detectedExternalEmulators =
+              AndroidExternalLauncher.catalogDefaults();
+        });
+      }
+    } finally {
+      _loadingExternal = false;
+    }
+  }
+
+  Future<void> _selectPreferredExternal(
+    String coreId,
+    String packageName,
+  ) async {
+    setState(() {
+      _preferredExternalPackages[coreId] = packageName;
+    });
+    if (widget.externalEmulatorsOverride == null) {
+      await AndroidExternalLauncher.savePreferredPackage(coreId, packageName);
+    }
+  }
+
+  Future<void> _openCustomPackageDialog(
+    BuildContext context,
+    String coreId,
+    String consoleName,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final controller = TextEditingController(
+      text: _customExternalPackages[coreId] ?? '',
+    );
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: Text(
+          l10n?.externalLauncherCustomPackage ?? 'Definir pacote customizado',
+          style: AppTypography.title.copyWith(color: AppColors.text),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              consoleName,
+              style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+            ),
+            const SizedBox(height: Spacing.sm),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              style: AppTypography.mono.copyWith(color: AppColors.text),
+              decoration: InputDecoration(
+                hintText: l10n?.externalLauncherCustomPackageHint ??
+                    'Ex.: dev.eden.eden_emulator',
+                hintStyle: AppTypography.mono.copyWith(
+                  color: AppColors.textMuted,
+                ),
+                filled: true,
+                fillColor: AppColors.bg,
+                border: OutlineInputBorder(
+                  borderRadius: Radii.smAll,
+                  borderSide: const BorderSide(color: AppColors.border),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogCtx).pop(controller.text.trim()),
+            child: const Text('Salvar'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (saved == null || !mounted) return;
+    setState(() {
+      if (saved.isEmpty) {
+        _customExternalPackages.remove(coreId);
+      } else {
+        _customExternalPackages[coreId] = saved;
+      }
+    });
+    if (widget.externalEmulatorsOverride == null) {
+      await AndroidExternalLauncher.saveCustomPackage(coreId, saved);
+      await _refreshExternalEmulators();
+    }
+  }
+
+  Future<void> _launchExternalApp(ExternalEmulatorInfo app) async {
+    final result = await AndroidExternalLauncher.launch(
+      packageName: app.packageName,
+      coreId: app.coreId,
+    );
+    if (!mounted) return;
+    if (!result.launched) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            result.error ?? 'Não foi possível abrir ${app.displayName}.',
+          ),
+        ),
+      );
+    }
+  }
 
   Future<void> _runBusy(String coreId, Future<void> Function() action) async {
     if (_busyIds.contains(coreId)) return;
@@ -107,9 +312,29 @@ class _CoresScreenState extends State<CoresScreen> {
         brand.deviceCode.toLowerCase().contains(q);
   }
 
+  bool _matchesExternalQuery(
+    String coreId,
+    List<ExternalEmulatorInfo> apps,
+    String q,
+  ) {
+    if (q.isEmpty) return true;
+    final brand = ConsoleBranding.of(coreId);
+    if (brand.deviceName.toLowerCase().contains(q) ||
+        brand.deviceCode.toLowerCase().contains(q) ||
+        coreId.toLowerCase().contains(q)) {
+      return true;
+    }
+    return apps.any(
+      (a) =>
+          a.displayName.toLowerCase().contains(q) ||
+          a.packageName.toLowerCase().contains(q),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isAndroid = widget.isAndroidOverride ?? (!kIsWeb && Platform.isAndroid);
+    final isAndroid = _isAndroid;
+    final l10n = AppLocalizations.of(context);
     final q = widget.searchQuery.trim().toLowerCase();
     final matching = widget.catalog.where((c) => _matchesQuery(c, q)).toList();
 
@@ -118,11 +343,23 @@ class _CoresScreenState extends State<CoresScreen> {
             .where((c) => !_pcOnlyCoreIds.contains(c.id.toLowerCase()))
             .toList()
         : matching;
-    final pcOnlyCores = isAndroid
-        ? matching
-            .where((c) => _pcOnlyCoreIds.contains(c.id.toLowerCase()))
-            .toList()
-        : const <CoreItem>[];
+
+    final externalList = widget.externalEmulatorsOverride ??
+        (_detectedExternalEmulators.isNotEmpty
+            ? _detectedExternalEmulators
+            : AndroidExternalLauncher.catalogDefaults());
+
+    final externalByCore = <String, List<ExternalEmulatorInfo>>{};
+    if (isAndroid) {
+      for (final coreId in _externalConsoleOrder) {
+        final apps = externalList
+            .where((e) => e.coreId == coreId)
+            .toList(growable: false);
+        if (apps.isNotEmpty && _matchesExternalQuery(coreId, apps, q)) {
+          externalByCore[coreId] = apps;
+        }
+      }
+    }
 
     final biosDir = kIsWeb ? 'bios' : NativeBridge.instance.biosDir;
 
@@ -204,19 +441,20 @@ class _CoresScreenState extends State<CoresScreen> {
           const SizedBox(height: Spacing.md),
         ],
 
-        if (isAndroid && pcOnlyCores.isNotEmpty) ...[
+        if (isAndroid && externalByCore.isNotEmpty) ...[
           const SizedBox(height: Spacing.lg),
           Row(
             children: [
               const Icon(
-                Icons.desktop_windows_rounded,
+                Icons.open_in_new_rounded,
                 size: 18,
-                color: AppColors.textMuted,
+                color: AppColors.accent,
               ),
               const SizedBox(width: Spacing.sm),
               Expanded(
                 child: Text(
-                  'Exclusivos de Desktop (Windows / Linux)',
+                  l10n?.externalLauncherSectionTitle ??
+                      'Emuladores Externos Android (App Launcher)',
                   style: AppTypography.title.copyWith(
                     color: AppColors.text,
                     fontWeight: FontWeight.w700,
@@ -227,18 +465,29 @@ class _CoresScreenState extends State<CoresScreen> {
           ),
           const SizedBox(height: Spacing.xxs),
           Text(
-            'Requer emulador standalone x86_64 no PC — não disponível como motor Libretro Android.',
+            l10n?.externalLauncherSectionSubtitle ??
+                'Abra jogos de consoles modernos diretamente em emuladores Android instalados. O Universal_Emu registra tempo de jogo e XP ao retornar.',
             style: AppTypography.caption.copyWith(
               color: AppColors.textMuted,
             ),
           ),
           const SizedBox(height: Spacing.md),
-          for (final core in pcOnlyCores) ...[
-            _PcOnlyCoreCard(
-              core: core,
-              brand: ConsoleBranding.of(core.id),
-              displayTitle:
-                  _platformVisual(core, ConsoleBranding.of(core.id)).$1,
+          for (final entry in externalByCore.entries) ...[
+            _ExternalEmulatorCard(
+              coreId: entry.key,
+              brand: ConsoleBranding.of(entry.key),
+              emulators: entry.value,
+              preferredPackageName: _preferredExternalPackages[entry.key],
+              onSelectPreferred: (pkg) =>
+                  _selectPreferredExternal(entry.key, pkg),
+              onOpenApp: _launchExternalApp,
+              onDownloadOfficial: (url) =>
+                  AndroidExternalLauncher.openOfficialUrl(url),
+              onConfigureCustomPackage: () => _openCustomPackageDialog(
+                context,
+                entry.key,
+                ConsoleBranding.of(entry.key).deviceName,
+              ),
             ),
             const SizedBox(height: Spacing.sm),
           ],
@@ -248,68 +497,310 @@ class _CoresScreenState extends State<CoresScreen> {
   }
 }
 
-class _PcOnlyCoreCard extends StatelessWidget {
-  final CoreItem core;
+class _ExternalEmulatorCard extends StatelessWidget {
+  final String coreId;
   final ConsoleBrand brand;
-  final String displayTitle;
+  final List<ExternalEmulatorInfo> emulators;
+  final String? preferredPackageName;
+  final ValueChanged<String> onSelectPreferred;
+  final ValueChanged<ExternalEmulatorInfo> onOpenApp;
+  final ValueChanged<String> onDownloadOfficial;
+  final VoidCallback onConfigureCustomPackage;
 
-  const _PcOnlyCoreCard({
-    required this.core,
+  const _ExternalEmulatorCard({
+    required this.coreId,
     required this.brand,
-    required this.displayTitle,
+    required this.emulators,
+    required this.preferredPackageName,
+    required this.onSelectPreferred,
+    required this.onOpenApp,
+    required this.onDownloadOfficial,
+    required this.onConfigureCustomPackage,
   });
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final installedApps =
+        emulators.where((e) => e.installed).toList(growable: false);
+
+    ExternalEmulatorInfo? activeApp;
+    if (installedApps.isNotEmpty) {
+      if (preferredPackageName != null && preferredPackageName!.isNotEmpty) {
+        for (final app in installedApps) {
+          if (app.packageName == preferredPackageName) {
+            activeApp = app;
+            break;
+          }
+        }
+      }
+      activeApp ??= installedApps.first;
+    }
+
+    final primaryCatalogApp = emulators.first;
+    final isInstalled = activeApp != null;
+    final isOptionalPs2 = coreId == 'pcsx2';
+    final title = isOptionalPs2
+        ? '${brand.deviceName} (NetherSX2 / AetherSX2)'
+        : brand.deviceName;
+    final connectedPrefix =
+        l10n?.externalLauncherConnectedPrefix ?? 'Conectado';
+    final externalBadge = l10n?.externalLauncherExternalBadge ?? 'App Externo';
+    final openAppLabel = l10n?.externalLauncherOpenApp ?? 'Abrir App';
+    final downloadLabel = l10n?.externalLauncherDownloadOfficial ??
+        'Baixar no GitHub/Site Oficial';
+    final customPackageLabel =
+        l10n?.externalLauncherCustomPackage ?? 'Definir pacote customizado';
+    final preferredLabel =
+        l10n?.externalLauncherPreferredApp ?? 'App preferido';
+    final compatibleNames = emulators
+        .map((e) => e.displayName)
+        .toSet()
+        .join(' · ');
+
     return Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: Spacing.lg,
+        horizontal: Spacing.md,
         vertical: Spacing.md,
       ),
       decoration: AppTheme.cardDecoration(
         radius: Radii.md,
-        backgroundColor: AppColors.surface.withValues(alpha: 0.72),
+        backgroundColor: AppColors.surface,
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Opacity(
-            opacity: 0.7,
-            child: ConsoleLogo(brand: brand, size: 40),
-          ),
-          const SizedBox(width: Spacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: Spacing.sm,
-                  runSpacing: Spacing.xs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 3,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: brand.primary,
+                  borderRadius: Radii.xsAll,
+                ),
+              ),
+              const SizedBox(width: Spacing.sm),
+              ConsoleLogo(brand: brand, size: 40),
+              const SizedBox(width: Spacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '$displayTitle (${core.name})',
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: AppTypography.title.copyWith(
-                        fontSize: 13.5,
-                        color: AppColors.textSecondary,
+                        fontSize: 14,
+                        color: AppColors.text,
                       ),
                     ),
-                    const StatusBadge(
-                      label: 'Somente PC',
-                      variant: BadgeVariant.neutral,
-                      icon: Icons.computer_rounded,
+                    const SizedBox(height: Spacing.xs),
+                    Wrap(
+                      spacing: Spacing.xs,
+                      runSpacing: Spacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (isInstalled)
+                          StatusBadge(
+                            label: '$connectedPrefix · ${activeApp.displayName}',
+                            variant: BadgeVariant.success,
+                            icon: Icons.check_circle_rounded,
+                          )
+                        else
+                          StatusBadge(
+                            label: externalBadge,
+                            variant: BadgeVariant.info,
+                            icon: Icons.open_in_new_rounded,
+                          ),
+                        if (isInstalled &&
+                            activeApp.versionName != null &&
+                            activeApp.versionName!.isNotEmpty)
+                          StatusBadge(
+                            label: 'v${activeApp.versionName}',
+                            variant: BadgeVariant.neutral,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: Spacing.xs),
+                    Text(
+                      isOptionalPs2
+                          ? (l10n?.externalLauncherPs2OptionalNote ??
+                              'Opcional · Alternativa externa ao Play! integrado')
+                          : compatibleNames,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.caption.copyWith(
+                        fontSize: 11.5,
+                        color: AppColors.textMuted,
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 3),
+              ),
+            ],
+          ),
+          if (installedApps.length > 1) ...[
+            const SizedBox(height: Spacing.sm),
+            Wrap(
+              spacing: Spacing.sm,
+              runSpacing: Spacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
                 Text(
-                  'Requer emulador standalone x86_64 no PC — não disponível como motor Libretro Android',
+                  '$preferredLabel:',
                   style: AppTypography.caption.copyWith(
-                    fontSize: 11.5,
-                    color: AppColors.textMuted,
+                    color: AppColors.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Spacing.sm,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceAlt,
+                    borderRadius: Radii.smAll,
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: activeApp!.packageName,
+                      isDense: true,
+                      dropdownColor: AppColors.surfaceAlt,
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.text,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      items: [
+                        for (final app in installedApps)
+                          DropdownMenuItem<String>(
+                            value: app.packageName,
+                            child: Text(
+                              app.displayName,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          onSelectPreferred(value);
+                        }
+                      },
+                    ),
                   ),
                 ),
               ],
             ),
+          ],
+          const SizedBox(height: Spacing.sm),
+          Wrap(
+            spacing: Spacing.sm,
+            runSpacing: Spacing.xs,
+            children: [
+              if (isInstalled)
+                FocusableButton(
+                  onPressed: () => onOpenApp(activeApp!),
+                  backgroundColor: AppColors.accent,
+                  borderColor: AppColors.accent,
+                  foregroundColor: AppColors.onAccent,
+                  borderRadius: Radii.sm,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Spacing.md,
+                    vertical: Spacing.xs,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.launch_rounded,
+                        size: 15,
+                        color: AppColors.onAccent,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          openAppLabel,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.onAccent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                FocusableButton(
+                  onPressed: () =>
+                      onDownloadOfficial(primaryCatalogApp.officialUrl),
+                  backgroundColor: AppColors.accent,
+                  borderColor: AppColors.accent,
+                  foregroundColor: AppColors.onAccent,
+                  borderRadius: Radii.sm,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Spacing.md,
+                    vertical: Spacing.xs,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.download_rounded,
+                        size: 15,
+                        color: AppColors.onAccent,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          downloadLabel,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.onAccent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              FocusableButton(
+                onPressed: onConfigureCustomPackage,
+                backgroundColor: AppColors.surfaceAlt,
+                borderColor: AppColors.border,
+                foregroundColor: AppColors.text,
+                borderRadius: Radii.sm,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Spacing.md,
+                  vertical: Spacing.xs,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.edit_rounded,
+                      size: 14,
+                      color: AppColors.textSecondary,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        customPackageLabel,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.text,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),

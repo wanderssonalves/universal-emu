@@ -49,9 +49,15 @@ We gratefully acknowledge and credit all upstream authors and maintainers of the
 | **Beetle NeoPop** | Neo Geo Pocket / Color | Libretro Core (PC & APK) | GPLv2 | https://github.com/libretro/beetle-ngp-libretro |
 | **Beetle VB** | Virtual Boy | Libretro Core (PC & APK) | GPLv2 | https://github.com/libretro/beetle-vb-libretro |
 | **RPCS3** | PlayStation 3 (Desktop) | External Launcher (not bundled) | GPLv2 | https://github.com/RPCS3/rpcs3 |
-| **Vita3K** | PlayStation Vita (Desktop) | Libretro Core / External (PC) | GPLv2 | https://github.com/Vita3K/Vita3K |
-| **Cemu** | Wii U (Desktop) | Libretro Core / External (PC) | MPL-2.0 | https://github.com/cemu-project/Cemu |
+| **Vita3K** | PlayStation Vita (Desktop & Android) | Libretro Core / External App Launcher (not bundled) | GPLv2 | https://github.com/Vita3K/Vita3K |
+| **Cemu** | Wii U (Desktop & Android) | Libretro Core / External App Launcher (not bundled) | MPL-2.0 | https://github.com/cemu-project/Cemu |
 | **Ryujinx** | Nintendo Switch (Desktop) | External Launcher (not bundled) | MIT | https://ryujinx.app/ |
+| **Eden** | Nintendo Switch (Android) | External App Launcher (not bundled) | GPLv3+ | https://github.com/eden-emulator/Releases |
+| **Citron** | Nintendo Switch (Android) | External App Launcher (not bundled) | GPLv3+ | https://git.citron-emu.org/Citron/Citron |
+| **Kenji-NX** | Nintendo Switch (Android) | External App Launcher (not bundled) | MIT | https://github.com/Kenji-NX/Android-Releases |
+| **RPCSX** | PlayStation 3 (Android) | External App Launcher (not bundled) | GPLv2 | https://github.com/RPCSX/rpcsx-ui-android |
+| **aPS3e** | PlayStation 3 (Android) | External App Launcher (not bundled) | GPLv2 | https://github.com/aenu1/aps3e |
+| **NetherSX2 / AetherSX2** | PlayStation 2 (Android, Optional) | External App Launcher (not bundled) | LGPLv3 / Community Patch | https://github.com/Trixarian/NetherSX2-patch |
 
 ---
 

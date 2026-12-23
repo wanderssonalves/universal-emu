@@ -148,5 +148,18 @@
   "errorLoadFailed": "Could not load game state.",
   "errorUpdateCheckFailed": "Could not check for updates.",
   "errorChecksumMismatch": "Integrity verification failed (SHA-256).",
-  "errorInsufficientStorage": "Insufficient storage space on device."
+  "errorInsufficientStorage": "Insufficient storage space on device.",
+  "externalLauncherSectionTitle": "Android External Emulators (App Launcher)",
+  "externalLauncherSectionSubtitle": "Launch modern console games directly in installed Android emulators. Universal_Emu tracks your playtime and XP when you return.",
+  "externalLauncherConnectedPrefix": "Connected",
+  "externalLauncherExternalBadge": "External App",
+  "externalLauncherOpenApp": "Open App",
+  "externalLauncherDownloadOfficial": "Download from GitHub/Official Site",
+  "externalLauncherCustomPackage": "Set custom package",
+  "externalLauncherCustomPackageHint": "e.g. dev.eden.eden_emulator",
+  "externalLauncherPreferredApp": "Preferred app",
+  "externalLauncherInstallSheetTitle": "Android Emulator Required",
+  "externalLauncherInstallSheetSubtitle": "Install one of the official emulators below to launch this game directly from Universal_Emu.",
+  "externalLauncherAppHomeFallback": "App opened directly. Select the game inside the emulator if needed.",
+  "externalLauncherPs2OptionalNote": "Optional · External alternative to bundled Play!"
 }

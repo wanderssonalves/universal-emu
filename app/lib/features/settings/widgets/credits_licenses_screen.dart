@@ -200,6 +200,44 @@ class CreditsLicensesScreen extends StatelessWidget {
       sourceUrl: 'https://ryujinx.app/',
       licenseVariant: BadgeVariant.success,
     ),
+    EmulatorCreditEntry(
+      name: 'Eden',
+      system: 'Nintendo Switch (Android App Launcher)',
+      license: 'GPLv3+',
+      sourceUrl: 'https://github.com/eden-emulator/Releases',
+    ),
+    EmulatorCreditEntry(
+      name: 'Citron',
+      system: 'Nintendo Switch (Android App Launcher)',
+      license: 'GPLv3+',
+      sourceUrl: 'https://git.citron-emu.org/Citron/Citron',
+    ),
+    EmulatorCreditEntry(
+      name: 'Kenji-NX',
+      system: 'Nintendo Switch (Android App Launcher)',
+      license: 'MIT',
+      sourceUrl: 'https://github.com/Kenji-NX/Android-Releases',
+      licenseVariant: BadgeVariant.success,
+    ),
+    EmulatorCreditEntry(
+      name: 'RPCSX',
+      system: 'PlayStation 3 (Android App Launcher)',
+      license: 'GPLv2',
+      sourceUrl: 'https://github.com/RPCSX/rpcsx-ui-android',
+    ),
+    EmulatorCreditEntry(
+      name: 'aPS3e',
+      system: 'PlayStation 3 (Android App Launcher)',
+      license: 'GPLv2',
+      sourceUrl: 'https://github.com/aenu1/aps3e',
+    ),
+    EmulatorCreditEntry(
+      name: 'NetherSX2 / AetherSX2',
+      system: 'PlayStation 2 (Android App Launcher)',
+      license: 'LGPLv3 / Community',
+      sourceUrl: 'https://github.com/Trixarian/NetherSX2-patch',
+      licenseVariant: BadgeVariant.warning,
+    ),
   ];
 
   static const List<LibraryCreditEntry> libraryCredits = <LibraryCreditEntry>[

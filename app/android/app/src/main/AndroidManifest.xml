@@ -46,6 +46,15 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
@@ -57,5 +66,24 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- External Switch emulators -->
+        <package android:name="dev.eden.eden_emulator" />
+        <package android:name="org.eden.eden_emulator" />
+        <package android:name="org.citron.citron_emu" />
+        <package android:name="org.kenjinx.android" />
+        <package android:name="io.github.kenjinx.android" />
+        <package android:name="org.sudachi.sudachi_emu" />
+        <package android:name="org.yuzu.yuzu_emu" />
+        <!-- External PS Vita emulator -->
+        <package android:name="org.vita3k.emulator" />
+        <!-- External Wii U emulators -->
+        <package android:name="info.cemu.cemu" />
+        <package android:name="info.cemu.Cemu" />
+        <!-- External PS3 emulators -->
+        <package android:name="net.rpcsx.android" />
+        <package android:name="org.rpcsx.rpcsx" />
+        <package android:name="aenu.aps3e" />
+        <!-- Optional external PS2 emulator -->
+        <package android:name="xyz.aethersx2.android" />
     </queries>
 </manifest>

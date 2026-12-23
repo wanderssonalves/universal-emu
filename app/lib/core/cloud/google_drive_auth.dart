@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException, PlatformException;
 
 import '../bridge/native_bridge.dart';
 import 'cloud_sync_manifest.dart';
@@ -126,7 +127,8 @@ class GoogleDriveOAuthConfig {
   String get currentPlatformClientSecret =>
       Platform.isAndroid ? '' : desktopClientSecret;
 
-  bool get hasCurrentPlatformClientId => currentPlatformClientId.isNotEmpty;
+  bool get hasCurrentPlatformClientId =>
+      Platform.isAndroid ? true : currentPlatformClientId.isNotEmpty;
 
   static File configFile(String dataRootDir) =>
       File('$dataRootDir${Platform.pathSeparator}$configFileName');
@@ -254,17 +256,24 @@ class GoogleDriveOAuthConfig {
 
 /// Stored OAuth2 token bundle persisted in encrypted form.
 class GoogleDriveTokens {
+  static const String authModeOAuthPkce = 'oauth-pkce';
+  static const String authModeAndroidGis = 'android-gis';
+
   final String accessToken;
   final String refreshToken;
   final DateTime expiresAtUtc;
   final String? accountEmail;
+  final String authMode;
 
   const GoogleDriveTokens({
     required this.accessToken,
     required this.refreshToken,
     required this.expiresAtUtc,
     this.accountEmail,
+    this.authMode = authModeOAuthPkce,
   });
+
+  bool get isAndroidGis => authMode == authModeAndroidGis;
 
   bool isExpiringWithin(Duration margin, {DateTime? nowUtc}) {
     final now = (nowUtc ?? DateTime.now().toUtc());
@@ -276,12 +285,14 @@ class GoogleDriveTokens {
     String? refreshToken,
     DateTime? expiresAtUtc,
     String? accountEmail,
+    String? authMode,
   }) {
     return GoogleDriveTokens(
       accessToken: accessToken ?? this.accessToken,
       refreshToken: refreshToken ?? this.refreshToken,
       expiresAtUtc: expiresAtUtc ?? this.expiresAtUtc,
       accountEmail: accountEmail ?? this.accountEmail,
+      authMode: authMode ?? this.authMode,
     );
   }
 
@@ -289,39 +300,51 @@ class GoogleDriveTokens {
         'access_token': accessToken,
         'refresh_token': refreshToken,
         'expiresAtUtc': expiresAtUtc.toUtc().toIso8601String(),
+        'authMode': authMode,
         if (accountEmail != null) 'accountEmail': accountEmail,
       };
 
   static GoogleDriveTokens? fromJson(Map<String, dynamic> json) {
     final access = json['access_token'] as String?;
-    final refresh = json['refresh_token'] as String?;
+    final rawRefresh = json['refresh_token'] as String?;
     final expiresStr = json['expiresAtUtc'] as String?;
+    final rawAuthMode = (json['authMode'] as String?)?.trim();
+    final authMode = (rawAuthMode != null && rawAuthMode.isNotEmpty)
+        ? rawAuthMode
+        : authModeOAuthPkce;
+    final requiresRefreshToken = authMode != authModeAndroidGis;
     if (access == null ||
         access.isEmpty ||
-        refresh == null ||
-        refresh.isEmpty ||
-        expiresStr == null) {
+        expiresStr == null ||
+        (requiresRefreshToken && (rawRefresh == null || rawRefresh.isEmpty))) {
       return null;
     }
     final expires = DateTime.tryParse(expiresStr)?.toUtc();
     if (expires == null) return null;
     return GoogleDriveTokens(
       accessToken: access,
-      refreshToken: refresh,
+      refreshToken: rawRefresh ?? '',
       expiresAtUtc: expires,
       accountEmail: json['accountEmail'] as String?,
+      authMode: authMode,
     );
   }
 }
 
 typedef SecretProtectFn = Future<String?> Function(String plain);
 typedef SecretUnprotectFn = Future<String?> Function(String cipherB64);
+typedef AndroidNativeAuthorizeFn = Future<Map<String, dynamic>?> Function(
+  bool interactive,
+);
+typedef OpenBrowserFn = Future<void> Function(String url);
 
-/// Manages Google Drive OAuth2 PKCE login, encrypted credential storage
+/// Manages Google Drive OAuth2 authentication (Android GIS primary with
+/// loopback fallback; Desktop loopback PKCE), encrypted credential storage
 /// (`<data_root>/gdrive_credentials.dat`), automatic token refresh, and revoke.
 class GoogleDriveAuthStore {
   static const String credentialsFileName = 'gdrive_credentials.dat';
   static const Duration refreshMargin = Duration(seconds: 60);
+  static const Duration _androidGisTokenLifetime = Duration(minutes: 55);
 
   final String dataRootDir;
   final SecretProtectFn _protectSecret;
@@ -330,6 +353,9 @@ class GoogleDriveAuthStore {
   final String _tokenEndpoint;
   final String _revokeEndpoint;
   final String _aboutEndpoint;
+  final AndroidNativeAuthorizeFn? _androidNativeAuthorizeOverride;
+  final bool _isAndroid;
+  final OpenBrowserFn? _openBrowserOverride;
 
   GoogleDriveTokens? _tokens;
   Future<String>? _refreshInFlight;
@@ -342,13 +368,19 @@ class GoogleDriveAuthStore {
     String tokenEndpoint = kGoogleTokenEndpoint,
     String revokeEndpoint = kGoogleRevokeEndpoint,
     String aboutEndpoint = kGoogleDriveAboutEndpoint,
+    AndroidNativeAuthorizeFn? androidNativeAuthorizeOverride,
+    bool? isAndroidOverride,
+    OpenBrowserFn? openBrowserOverride,
   })  : _protectSecret = protectSecret ?? NativeBridge.instance.protectSecret,
         _unprotectSecret =
             unprotectSecret ?? NativeBridge.instance.unprotectSecret,
         _httpClientFactory = httpClientFactory ?? HttpClient.new,
         _tokenEndpoint = tokenEndpoint,
         _revokeEndpoint = revokeEndpoint,
-        _aboutEndpoint = aboutEndpoint;
+        _aboutEndpoint = aboutEndpoint,
+        _androidNativeAuthorizeOverride = androidNativeAuthorizeOverride,
+        _isAndroid = isAndroidOverride ?? Platform.isAndroid,
+        _openBrowserOverride = openBrowserOverride;
 
   GoogleDriveTokens? get currentTokens => _tokens;
   bool get isConnected => _tokens != null;
@@ -406,52 +438,118 @@ class GoogleDriveAuthStore {
     _tokens = tokens;
   }
 
-  /// Runs the platform OAuth2 PKCE flow (Windows loopback server or Android
-  /// custom scheme via `MethodChannel('universal_emu/android')`).
+  /// Runs platform Google Drive authentication:
+  /// - Android Layer 1 (Primary): native Google Identity Services (`authorizeDrive`).
+  /// - Android Layer 2 (Fallback): ephemeral loopback HTTP server when Play Services
+  ///   is unavailable (`PLAY_SERVICES_UNAVAILABLE` / `MissingPluginException`).
+  /// - Desktop: ephemeral loopback HTTP server with PKCE.
   Future<GoogleDriveTokens> authenticate({
     Duration timeout = const Duration(minutes: 3),
   }) async {
+    if (_isAndroid) {
+      try {
+        return await _authenticateAndroidGis(timeout: timeout);
+      } on PlatformException catch (e) {
+        if (e.code == 'PLAY_SERVICES_UNAVAILABLE') {
+          final config = await GoogleDriveOAuthConfig.load(dataRootDir);
+          if (config.desktopClientId.isEmpty) {
+            throw const GoogleDriveMissingConfigException();
+          }
+          return _authenticateLoopback(
+            clientId: config.desktopClientId,
+            clientSecret: config.desktopClientSecret,
+            timeout: timeout,
+            launchViaAndroidChannel: true,
+          );
+        }
+        if (e.code == 'CANCELLED') {
+          throw const GoogleDriveAuthException('Autenticação cancelada.');
+        }
+        throw GoogleDriveAuthException(
+          e.message ?? 'Falha na autorização Google Drive (${e.code}).',
+        );
+      } on MissingPluginException {
+        final config = await GoogleDriveOAuthConfig.load(dataRootDir);
+        if (config.desktopClientId.isEmpty) {
+          throw const GoogleDriveMissingConfigException();
+        }
+        return _authenticateLoopback(
+          clientId: config.desktopClientId,
+          clientSecret: config.desktopClientSecret,
+          timeout: timeout,
+          launchViaAndroidChannel: true,
+        );
+      }
+    }
+
     final config = await GoogleDriveOAuthConfig.load(dataRootDir);
-    final clientId = config.currentPlatformClientId;
-    final clientSecret = config.currentPlatformClientSecret;
+    final clientId = config.desktopClientId;
+    final clientSecret = config.desktopClientSecret;
     if (clientId.isEmpty) {
       throw const GoogleDriveMissingConfigException();
     }
 
+    return _authenticateLoopback(
+      clientId: clientId,
+      clientSecret: clientSecret,
+      timeout: timeout,
+      launchViaAndroidChannel: false,
+    );
+  }
+
+  Future<Map<String, dynamic>?> _invokeAndroidAuthorize({
+    required bool interactive,
+  }) {
+    final override = _androidNativeAuthorizeOverride;
+    if (override != null) {
+      return override(interactive);
+    }
+    return _kAndroidAuthChannel.invokeMapMethod<String, dynamic>(
+      'authorizeDrive',
+      <String, dynamic>{'interactive': interactive},
+    );
+  }
+
+  Future<GoogleDriveTokens> _authenticateAndroidGis({
+    required Duration timeout,
+  }) async {
+    final response = await _invokeAndroidAuthorize(interactive: true).timeout(
+      timeout,
+      onTimeout: () => throw const GoogleDriveAuthException(
+        'Tempo esgotado aguardando autorização do Google Play Services.',
+      ),
+    );
+    final accessToken = response?['accessToken'] as String?;
+    if (accessToken == null || accessToken.isEmpty) {
+      throw const GoogleDriveAuthException(
+        'Autorização nativa do Google Drive retornou sem access_token.',
+      );
+    }
+    var email = response?['accountEmail'] as String?;
+    if (email == null || email.isEmpty) {
+      email = await _fetchAccountEmailBestEffort(accessToken);
+    }
+    final tokens = GoogleDriveTokens(
+      accessToken: accessToken,
+      refreshToken: '',
+      expiresAtUtc: DateTime.now().toUtc().add(_androidGisTokenLifetime),
+      accountEmail: email,
+      authMode: GoogleDriveTokens.authModeAndroidGis,
+    );
+    await save(tokens);
+    return tokens;
+  }
+
+  Future<GoogleDriveTokens> _authenticateLoopback({
+    required String clientId,
+    required String clientSecret,
+    required Duration timeout,
+    required bool launchViaAndroidChannel,
+  }) async {
     final verifier = generateCodeVerifier();
     final challenge = computeS256Challenge(verifier);
     final state = generateState();
 
-    if (Platform.isAndroid) {
-      final androidRedirectUri = androidOAuthRedirectUriForClientId(clientId);
-      final authUrl = _buildAuthUri(
-        clientId: clientId,
-        redirectUri: androidRedirectUri,
-        codeChallenge: challenge,
-        state: state,
-      ).toString();
-
-      final callbackUrl = await _kAndroidAuthChannel.invokeMethod<String>(
-        'launchOAuthUrl',
-        <String, dynamic>{'url': authUrl},
-      ).timeout(timeout);
-
-      if (callbackUrl == null || callbackUrl.isEmpty) {
-        throw const GoogleDriveAuthException('Autenticação cancelada.');
-      }
-
-      final code = _extractValidatedCode(Uri.parse(callbackUrl), state);
-      final tokens = await _exchangeCodeForTokens(
-        clientId: clientId,
-        code: code,
-        codeVerifier: verifier,
-        redirectUri: androidRedirectUri,
-      );
-      await save(tokens);
-      return tokens;
-    }
-
-    // Desktop (Windows/Linux/macOS): ephemeral loopback HTTP server.
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final redirectUri = 'http://127.0.0.1:${server.port}/callback';
     final authUrl = _buildAuthUri(
@@ -490,7 +588,30 @@ class GoogleDriveAuthStore {
     });
 
     try {
-      await _openSystemBrowser(authUrl);
+      if (_openBrowserOverride != null) {
+        await _openBrowserOverride(authUrl);
+      } else if (launchViaAndroidChannel) {
+        unawaited(
+          _kAndroidAuthChannel.invokeMethod<String>(
+            'launchOAuthUrl',
+            <String, dynamic>{'url': authUrl},
+          ).then<void>(
+            (_) {},
+            onError: (Object err) {
+              if (!completer.isCompleted) {
+                completer.completeError(
+                  GoogleDriveAuthException(
+                    'Não foi possível abrir o navegador para autenticação: $err',
+                  ),
+                );
+              }
+            },
+          ),
+        );
+      } else {
+        await _openSystemBrowser(authUrl);
+      }
+
       final code = await completer.future.timeout(
         timeout,
         onTimeout: () => throw const GoogleDriveAuthException(
@@ -625,9 +746,48 @@ class GoogleDriveAuthStore {
   }
 
   Future<String> _refreshAccessToken(GoogleDriveTokens current) async {
+    if (current.isAndroidGis) {
+      try {
+        final response = await _invokeAndroidAuthorize(interactive: false);
+        final accessToken = response?['accessToken'] as String?;
+        if (accessToken == null || accessToken.isEmpty) {
+          throw const GoogleDriveAuthException(
+            'Falha ao renovar access_token do Google Drive via Google Play Services.',
+          );
+        }
+        final refreshed = current.copyWith(
+          accessToken: accessToken,
+          expiresAtUtc: DateTime.now().toUtc().add(_androidGisTokenLifetime),
+          accountEmail:
+              (response?['accountEmail'] as String?) ?? current.accountEmail,
+          authMode: GoogleDriveTokens.authModeAndroidGis,
+        );
+        await save(refreshed);
+        return refreshed.accessToken;
+      } on PlatformException catch (e) {
+        if (e.code == 'RESOLUTION_REQUIRED') {
+          throw const GoogleDriveAuthException(
+            'Sessão do Google Drive expirada. Reconecte sua conta nas configurações.',
+          );
+        }
+        throw GoogleDriveAuthException(
+          e.message ??
+              'Falha ao renovar token do Google Drive (${e.code}).',
+        );
+      } on MissingPluginException {
+        throw const GoogleDriveAuthException(
+          'Google Play Services indisponível para renovar a sessão do Google Drive.',
+        );
+      }
+    }
+
     final config = await GoogleDriveOAuthConfig.load(dataRootDir);
-    final clientId = config.currentPlatformClientId;
-    final clientSecret = config.currentPlatformClientSecret;
+    final useDesktopCreds = config.desktopClientId.isNotEmpty;
+    final clientId =
+        useDesktopCreds ? config.desktopClientId : config.currentPlatformClientId;
+    final clientSecret = useDesktopCreds
+        ? config.desktopClientSecret
+        : config.currentPlatformClientSecret;
     if (clientId.isEmpty) {
       throw const GoogleDriveMissingConfigException();
     }

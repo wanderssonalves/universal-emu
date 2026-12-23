@@ -988,6 +988,84 @@ abstract class AppLocalizations {
   /// In pt, this message translates to:
   /// **'Espaço de armazenamento insuficiente no dispositivo.'**
   String get errorInsufficientStorage;
+
+  /// No description provided for @externalLauncherSectionTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Emuladores Externos Android (App Launcher)'**
+  String get externalLauncherSectionTitle;
+
+  /// No description provided for @externalLauncherSectionSubtitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Abra jogos de consoles modernos diretamente em emuladores Android instalados. O Universal_Emu registra tempo de jogo e XP ao retornar.'**
+  String get externalLauncherSectionSubtitle;
+
+  /// No description provided for @externalLauncherConnectedPrefix.
+  ///
+  /// In pt, this message translates to:
+  /// **'Conectado'**
+  String get externalLauncherConnectedPrefix;
+
+  /// No description provided for @externalLauncherExternalBadge.
+  ///
+  /// In pt, this message translates to:
+  /// **'App Externo'**
+  String get externalLauncherExternalBadge;
+
+  /// No description provided for @externalLauncherOpenApp.
+  ///
+  /// In pt, this message translates to:
+  /// **'Abrir App'**
+  String get externalLauncherOpenApp;
+
+  /// No description provided for @externalLauncherDownloadOfficial.
+  ///
+  /// In pt, this message translates to:
+  /// **'Baixar no GitHub/Site Oficial'**
+  String get externalLauncherDownloadOfficial;
+
+  /// No description provided for @externalLauncherCustomPackage.
+  ///
+  /// In pt, this message translates to:
+  /// **'Definir pacote customizado'**
+  String get externalLauncherCustomPackage;
+
+  /// No description provided for @externalLauncherCustomPackageHint.
+  ///
+  /// In pt, this message translates to:
+  /// **'Ex.: dev.eden.eden_emulator'**
+  String get externalLauncherCustomPackageHint;
+
+  /// No description provided for @externalLauncherPreferredApp.
+  ///
+  /// In pt, this message translates to:
+  /// **'App preferido'**
+  String get externalLauncherPreferredApp;
+
+  /// No description provided for @externalLauncherInstallSheetTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Emulador Android necessário'**
+  String get externalLauncherInstallSheetTitle;
+
+  /// No description provided for @externalLauncherInstallSheetSubtitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Instale um dos emuladores oficiais abaixo para abrir este jogo diretamente pelo Universal_Emu.'**
+  String get externalLauncherInstallSheetSubtitle;
+
+  /// No description provided for @externalLauncherAppHomeFallback.
+  ///
+  /// In pt, this message translates to:
+  /// **'App aberto diretamente. Selecione o jogo dentro do emulador se necessário.'**
+  String get externalLauncherAppHomeFallback;
+
+  /// No description provided for @externalLauncherPs2OptionalNote.
+  ///
+  /// In pt, this message translates to:
+  /// **'Opcional · Alternativa externa ao Play! integrado'**
+  String get externalLauncherPs2OptionalNote;
 }
 
 class _AppLocalizationsDelegate

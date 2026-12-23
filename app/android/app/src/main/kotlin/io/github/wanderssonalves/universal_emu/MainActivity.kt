@@ -5,6 +5,7 @@ import android.net.Uri
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -31,6 +32,22 @@ class MainActivity : FlutterFragmentActivity() {
             openMultipleDocumentsLauncher = openMultipleDocumentsLauncher,
             openDocumentTreeLauncher = openDocumentTreeLauncher,
         )
+    }
+
+    private val driveAuthIntentSenderLauncher: ActivityResultLauncher<IntentSenderRequest> =
+        registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { activityResult ->
+            googleDriveAuth.handleIntentSenderResult(activityResult)
+        }
+
+    private val googleDriveAuth: GoogleDriveAndroidAuth by lazy {
+        GoogleDriveAndroidAuth(
+            activity = this,
+            intentSenderLauncher = driveAuthIntentSenderLauncher,
+        )
+    }
+
+    private val externalLauncher: AndroidExternalLauncher by lazy {
+        AndroidExternalLauncher(activity = this)
     }
 
     private val raKeystoreHelper = RaKeystoreHelper()
@@ -62,7 +79,26 @@ class MainActivity : FlutterFragmentActivity() {
                 )
                 "protectSecret" -> raKeystoreHelper.handleProtectSecret(call.arguments, result)
                 "unprotectSecret" -> raKeystoreHelper.handleUnprotectSecret(call.arguments, result)
+                "authorizeDrive" -> googleDriveAuth.authorize(
+                    call.argument<Boolean>("interactive") ?: true,
+                    result,
+                )
                 "launchOAuthUrl" -> handleLaunchOAuthUrl(call.argument<String>("url"), result)
+                "detectExternalEmulators" -> externalLauncher.handleDetectExternalEmulators(
+                    call.argument<Map<String, String>>("customPackages"),
+                    result,
+                )
+                "launchExternalEmulator" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    externalLauncher.handleLaunchExternalEmulator(
+                        call.arguments as? Map<String, Any?>,
+                        result,
+                    )
+                }
+                "openExternalUrl" -> externalLauncher.handleOpenExternalUrl(
+                    call.argument<String>("url"),
+                    result,
+                )
                 else -> result.notImplemented()
             }
         }
@@ -123,6 +159,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onDestroy() {
         pendingOAuthResult?.error("CANCELLED", "Activity destroyed before OAuth completed.", null)
         pendingOAuthResult = null
+        googleDriveAuth.dispose()
         gamepadHandler.dispose()
         safRomImporter.dispose()
         videoTextureHandler.disposeAll()

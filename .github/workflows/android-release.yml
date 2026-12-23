@@ -189,10 +189,18 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD }}
           GOOGLE_DRIVE_CLIENT_ID_ANDROID: ${{ secrets.GOOGLE_DRIVE_CLIENT_ID_ANDROID }}
+          GOOGLE_DRIVE_CLIENT_ID_DESKTOP: ${{ secrets.GOOGLE_DRIVE_CLIENT_ID_DESKTOP }}
+          GOOGLE_DRIVE_CLIENT_SECRET_DESKTOP: ${{ secrets.GOOGLE_DRIVE_CLIENT_SECRET_DESKTOP }}
         run: |
           EXTRA_DEFINES=()
           if [ -n "${GOOGLE_DRIVE_CLIENT_ID_ANDROID:-}" ]; then
             EXTRA_DEFINES+=(--dart-define="GOOGLE_DRIVE_CLIENT_ID_ANDROID=${GOOGLE_DRIVE_CLIENT_ID_ANDROID}")
+          fi
+          if [ -n "${GOOGLE_DRIVE_CLIENT_ID_DESKTOP:-}" ]; then
+            EXTRA_DEFINES+=(--dart-define="GOOGLE_DRIVE_CLIENT_ID_DESKTOP=${GOOGLE_DRIVE_CLIENT_ID_DESKTOP}")
+          fi
+          if [ -n "${GOOGLE_DRIVE_CLIENT_SECRET_DESKTOP:-}" ]; then
+            EXTRA_DEFINES+=(--dart-define="GOOGLE_DRIVE_CLIENT_SECRET_DESKTOP=${GOOGLE_DRIVE_CLIENT_SECRET_DESKTOP}")
           fi
           flutter build apk --release --target-platform android-arm64 "${EXTRA_DEFINES[@]}"
 

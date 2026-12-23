@@ -148,5 +148,18 @@
   "errorLoadFailed": "Não foi possível carregar o estado do jogo.",
   "errorUpdateCheckFailed": "Não foi possível verificar atualizações.",
   "errorChecksumMismatch": "Falha na verificação de integridade (SHA-256).",
-  "errorInsufficientStorage": "Espaço de armazenamento insuficiente no dispositivo."
+  "errorInsufficientStorage": "Espaço de armazenamento insuficiente no dispositivo.",
+  "externalLauncherSectionTitle": "Emuladores Externos Android (App Launcher)",
+  "externalLauncherSectionSubtitle": "Abra jogos de consoles modernos diretamente em emuladores Android instalados. O Universal_Emu registra tempo de jogo e XP ao retornar.",
+  "externalLauncherConnectedPrefix": "Conectado",
+  "externalLauncherExternalBadge": "App Externo",
+  "externalLauncherOpenApp": "Abrir App",
+  "externalLauncherDownloadOfficial": "Baixar no GitHub/Site Oficial",
+  "externalLauncherCustomPackage": "Definir pacote customizado",
+  "externalLauncherCustomPackageHint": "Ex.: dev.eden.eden_emulator",
+  "externalLauncherPreferredApp": "App preferido",
+  "externalLauncherInstallSheetTitle": "Emulador Android necessário",
+  "externalLauncherInstallSheetSubtitle": "Instale um dos emuladores oficiais abaixo para abrir este jogo diretamente pelo Universal_Emu.",
+  "externalLauncherAppHomeFallback": "App aberto diretamente. Selecione o jogo dentro do emulador se necessário.",
+  "externalLauncherPs2OptionalNote": "Opcional · Alternativa externa ao Play! integrado"
 }

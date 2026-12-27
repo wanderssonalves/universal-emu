@@ -8,13 +8,13 @@ import 'package:flutter/services.dart';
 
 import '../bridge/native_bridge.dart';
 import '../catalog/core_catalog_parser.dart';
+import '../library/library_persistence.dart';
+import '../models/core_item.dart';
+import '../models/game_item.dart';
 import '../profile/player_profile.dart';
+import '../rom/rom_archive.dart';
+import '../rom/rom_inspector.dart';
 import '../theme/console_branding.dart';
-import '../../features/cores/cores_screen.dart';
-import '../../features/library/library_persistence.dart';
-import '../../features/library/library_screen.dart';
-import '../../features/library/rom_archive.dart';
-import '../../features/library/rom_inspector.dart';
 
 /// Controller responsible for ROM import/scanning, game CRUD, cover fetching,
 /// core installation state, and library persistence.

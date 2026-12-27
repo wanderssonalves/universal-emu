@@ -8,7 +8,7 @@ import 'package:universal_emu/features/library/library_screen.dart';
 import 'package:universal_emu/features/player/player_screen.dart';
 import 'package:universal_emu/features/settings/settings_screen.dart';
 
-import 'fakes/fake_native_bridge.dart';
+import '../fakes/fake_native_bridge.dart';
 
 void main() {
   const viewports = <String, Size>{

@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import '../../features/cores/cores_screen.dart';
+import '../models/core_item.dart';
 
 /// Parses the single-source-of-truth `assets/cores_catalog.json` into typed
 /// [CoreItem] entries.

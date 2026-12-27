@@ -5,12 +5,21 @@ import 'package:flutter/services.dart';
 
 import '../bridge/native_bridge.dart';
 import '../widgets/app_layout.dart';
-import '../../features/library/game_detail_screen.dart';
-import '../../features/player/player_screen.dart';
 
 /// Controller responsible for UI gamepad polling, D-pad/stick focus traversal,
 /// and keyboard shortcut dispatch in Big Picture / desktop shell mode.
 class GamepadNavigationController extends ChangeNotifier {
+  /// Set to true while an active emulation player screen is open so the UI
+  /// gamepad poller does not intercept gameplay inputs.
+  static bool isPlayerActive = false;
+
+  /// Optional callback registered by a secondary route (e.g. GameDetailScreen)
+  /// to cycle tabs when L1/R1 is pressed off the root route.
+  static void Function(int delta)? onSecondaryCycleTab;
+
+  /// Optional callback registered by a secondary route (e.g. GameDetailScreen)
+  /// to start playback when Start is pressed off the root route.
+  static VoidCallback? onSecondaryStartPlay;
   final BuildContext? Function() contextProvider;
   final VoidCallback onToggleQuickMenu;
   final VoidCallback onCycleSection;
@@ -75,7 +84,7 @@ class GamepadNavigationController extends ChangeNotifier {
 
     // Não intercepta navegação da UI enquanto PlayerScreen estiver aberto.
     // Em rotas empilhadas como GameDetailScreen e diálogos, continua navegando!
-    if (PlayerScreen.isActive) {
+    if (isPlayerActive) {
       _prevGamepadState = state;
       return;
     }
@@ -124,7 +133,7 @@ class GamepadNavigationController extends ChangeNotifier {
       if (isRootRoute) {
         onToggleQuickMenu();
       } else {
-        GameDetailScreen.activeStartPlay?.call();
+        onSecondaryStartPlay?.call();
       }
       return;
     }
@@ -136,14 +145,14 @@ class GamepadNavigationController extends ChangeNotifier {
       if (isRootRoute) {
         onCycleTabs(-1);
       } else {
-        GameDetailScreen.activeCycleTab?.call(-1);
+        onSecondaryCycleTab?.call(-1);
       }
     }
     if (r1Edge) {
       if (isRootRoute) {
         onCycleTabs(1);
       } else {
-        GameDetailScreen.activeCycleTab?.call(1);
+        onSecondaryCycleTab?.call(1);
       }
     }
     if (upEdge || repeatDir(4)) moveFocus(TraversalDirection.up);

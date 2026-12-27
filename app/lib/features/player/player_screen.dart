@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/bridge/native_bridge.dart';
+import '../../core/controllers/gamepad_navigation_controller.dart';
 import '../../core/profile/player_profile.dart';
 import '../../core/settings/per_game_settings.dart';
 import '../../core/theme/app_theme.dart';
@@ -30,7 +31,9 @@ export 'player_session_controller.dart'
 /// Tela de emulação com Padrão de Aparência Unificado + loop real de vídeo sincronizado ao VSync via `Ticker`.
 class PlayerScreen extends StatefulWidget {
   /// Verdadeiro enquanto uma sessão de emulação (PlayerScreen) estiver ativa.
-  static bool isActive = false;
+  static bool get isActive => GamepadNavigationController.isPlayerActive;
+  static set isActive(bool value) =>
+      GamepadNavigationController.isPlayerActive = value;
 
   final String gameTitle;
   final String system;

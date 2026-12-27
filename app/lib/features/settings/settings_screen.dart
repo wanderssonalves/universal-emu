@@ -119,7 +119,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _vitaMotorReady = false;
   bool _vitaFirmwareReady = false;
 
-  static const String _currentAppVersion = '1.0.0';
+  static const String _currentAppVersion = '1.1.0';
 
   bool get _isAndroid => !kIsWeb && Platform.isAndroid;
 

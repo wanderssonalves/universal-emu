@@ -545,11 +545,16 @@ pub fn load_state_confirmed(
     session.load_state_sync(PathBuf::from(path), timeout)
 }
 
-pub fn latest_frame() -> Option<FrameBuffer> {
+/// Acessa o último `FrameBuffer` diretamente sob `RwLockReadGuard` sem clonar `pixels_rgba`.
+pub fn with_latest_frame<R, F: FnOnce(&FrameBuffer) -> R>(f: F) -> Option<R> {
     let session = active_session()?;
     let fb = session.framebuffer();
     let read = fb.read().ok()?;
-    Some(read.clone())
+    Some(f(&read))
+}
+
+pub fn latest_frame() -> Option<FrameBuffer> {
+    with_latest_frame(|fb| fb.clone())
 }
 
 // --- Core Options Dinâmicas ---

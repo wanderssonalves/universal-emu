@@ -565,32 +565,32 @@ pub unsafe extern "C" fn emu_copy_frame(
         if out_buf.is_null() || out_width.is_null() || out_height.is_null() {
             return 0;
         }
-        let Some(fb) = crate::latest_frame() else {
-            return 0;
-        };
-        if fb.frame_id == 0 || fb.frame_id == last_frame_id {
-            return 0;
-        }
-        // O Flutter usa as dimensões para ampliar o buffer e tentar de novo.
-        if out_cap == 0 || fb.pixels_rgba.len() > out_cap {
+        crate::with_latest_frame(|fb| {
+            if fb.frame_id == 0 || fb.frame_id == last_frame_id {
+                return 0;
+            }
+            // O Flutter usa as dimensões para ampliar o buffer e tentar de novo.
+            if out_cap == 0 || fb.pixels_rgba.len() > out_cap {
+                *out_width = fb.width;
+                *out_height = fb.height;
+                return 0;
+            }
+
+            if !fb.pixels_rgba.is_empty() {
+                let dst = slice::from_raw_parts_mut(out_buf, fb.pixels_rgba.len());
+                copy_frame_pixels_upright(
+                    &fb.pixels_rgba,
+                    fb.width,
+                    fb.height,
+                    fb.bottom_left_origin,
+                    dst,
+                );
+            }
             *out_width = fb.width;
             *out_height = fb.height;
-            return 0;
-        }
-
-        if !fb.pixels_rgba.is_empty() {
-            let dst = slice::from_raw_parts_mut(out_buf, fb.pixels_rgba.len());
-            copy_frame_pixels_upright(
-                &fb.pixels_rgba,
-                fb.width,
-                fb.height,
-                fb.bottom_left_origin,
-                dst,
-            );
-        }
-        *out_width = fb.width;
-        *out_height = fb.height;
-        fb.frame_id
+            fb.frame_id
+        })
+        .unwrap_or(0)
     })
 }
 
@@ -614,6 +614,9 @@ mod android_native_window {
     extern "C" {
         pub fn ANativeWindow_fromSurface(env: *mut c_void, surface: *mut c_void) -> *mut c_void;
         pub fn ANativeWindow_release(window: *mut c_void);
+        pub fn ANativeWindow_getWidth(window: *mut c_void) -> i32;
+        pub fn ANativeWindow_getHeight(window: *mut c_void) -> i32;
+        pub fn ANativeWindow_getFormat(window: *mut c_void) -> i32;
         pub fn ANativeWindow_setBuffersGeometry(
             window: *mut c_void,
             width: i32,
@@ -658,7 +661,8 @@ pub unsafe extern "C" fn Java_io_github_wanderssonalves_universal_1emu_VideoText
 ) -> jni_sys::jlong {
     ffi_catch(0, || {
         use android_native_window::{
-            ANativeWindow_Buffer, ANativeWindow_fromSurface, ANativeWindow_lock,
+            ANativeWindow_Buffer, ANativeWindow_fromSurface, ANativeWindow_getFormat,
+            ANativeWindow_getHeight, ANativeWindow_getWidth, ANativeWindow_lock,
             ANativeWindow_setBuffersGeometry, ANativeWindow_unlockAndPost, NativeWindowGuard,
             WINDOW_FORMAT_RGBA_8888,
         };
@@ -667,25 +671,27 @@ pub unsafe extern "C" fn Java_io_github_wanderssonalves_universal_1emu_VideoText
         if env.is_null() || (*env).is_null() || surface.is_null() {
             return 0;
         }
-        let Some(fb) = crate::latest_frame() else {
+
+        // Checagem rápida zero-alloc antes de tocar na ANativeWindow.
+        let Some((probe_width, probe_height)) = crate::with_latest_frame(|fb| {
+            if fb.frame_id == 0
+                || fb.frame_id == (last_frame_id as u64)
+                || fb.width == 0
+                || fb.height == 0
+            {
+                return None;
+            }
+            let required_bytes = (fb.width as usize)
+                .checked_mul(fb.height as usize)
+                .and_then(|px| px.checked_mul(4))?;
+            if fb.pixels_rgba.len() < required_bytes {
+                return None;
+            }
+            Some((fb.width, fb.height))
+        })
+        .flatten() else {
             return 0;
         };
-        if fb.frame_id == 0
-            || fb.frame_id == (last_frame_id as u64)
-            || fb.width == 0
-            || fb.height == 0
-        {
-            return 0;
-        }
-        let Some(required_bytes) = (fb.width as usize)
-            .checked_mul(fb.height as usize)
-            .and_then(|px| px.checked_mul(4))
-        else {
-            return 0;
-        };
-        if fb.pixels_rgba.len() < required_bytes {
-            return 0;
-        }
 
         let window = ANativeWindow_fromSurface(env as *mut c_void, surface as *mut c_void);
         if window.is_null() {
@@ -693,44 +699,74 @@ pub unsafe extern "C" fn Java_io_github_wanderssonalves_universal_1emu_VideoText
         }
         let window_guard = NativeWindowGuard(window);
 
-        let _ = ANativeWindow_setBuffersGeometry(
-            window,
-            fb.width as i32,
-            fb.height as i32,
-            WINDOW_FORMAT_RGBA_8888,
-        );
+        let target_w = probe_width as i32;
+        let target_h = probe_height as i32;
+        if ANativeWindow_getWidth(window) != target_w
+            || ANativeWindow_getHeight(window) != target_h
+            || ANativeWindow_getFormat(window) != WINDOW_FORMAT_RGBA_8888
+        {
+            let _ = ANativeWindow_setBuffersGeometry(
+                window,
+                target_w,
+                target_h,
+                WINDOW_FORMAT_RGBA_8888,
+            );
+        }
 
         let mut buf: ANativeWindow_Buffer = std::mem::zeroed();
         if ANativeWindow_lock(window, &mut buf, std::ptr::null_mut()) != 0 || buf.bits.is_null() {
             return 0;
         }
 
-        let copy_w = (fb.width as usize).min(buf.width.max(0) as usize);
-        let copy_h = (fb.height as usize).min(buf.height.max(0) as usize);
-        let src_row_bytes = (fb.width as usize) * 4;
-        let dst_stride_bytes = (buf.stride.max(0) as usize) * 4;
-        let copy_row_bytes = copy_w * 4;
-
-        if copy_row_bytes > 0 && dst_stride_bytes >= copy_row_bytes {
-            let src_ptr = fb.pixels_rgba.as_ptr();
-            let dst_ptr = buf.bits as *mut u8;
-            let fb_h = fb.height as usize;
-            for y in 0..copy_h {
-                let src_y = if fb.bottom_left_origin {
-                    fb_h - 1 - y
-                } else {
-                    y
-                };
-                std::ptr::copy_nonoverlapping(
-                    src_ptr.add(src_y * src_row_bytes),
-                    dst_ptr.add(y * dst_stride_bytes),
-                    copy_row_bytes,
-                );
+        // Adquire RwLockReadGuard apenas para a cópia direta em memória e libera antes do unlockAndPost.
+        let copied = crate::with_latest_frame(|fb| {
+            if fb.frame_id == 0
+                || fb.frame_id == (last_frame_id as u64)
+                || fb.width == 0
+                || fb.height == 0
+            {
+                return None;
             }
-        }
+            let required_bytes = (fb.width as usize)
+                .checked_mul(fb.height as usize)
+                .and_then(|px| px.checked_mul(4))?;
+            if fb.pixels_rgba.len() < required_bytes {
+                return None;
+            }
+
+            let copy_w = (fb.width as usize).min(buf.width.max(0) as usize);
+            let copy_h = (fb.height as usize).min(buf.height.max(0) as usize);
+            let src_row_bytes = (fb.width as usize) * 4;
+            let dst_stride_bytes = (buf.stride.max(0) as usize) * 4;
+            let copy_row_bytes = copy_w * 4;
+
+            if copy_row_bytes > 0 && dst_stride_bytes >= copy_row_bytes {
+                let src_ptr = fb.pixels_rgba.as_ptr();
+                let dst_ptr = buf.bits as *mut u8;
+                let fb_h = fb.height as usize;
+                for y in 0..copy_h {
+                    let src_y = if fb.bottom_left_origin {
+                        fb_h - 1 - y
+                    } else {
+                        y
+                    };
+                    std::ptr::copy_nonoverlapping(
+                        src_ptr.add(src_y * src_row_bytes),
+                        dst_ptr.add(y * dst_stride_bytes),
+                        copy_row_bytes,
+                    );
+                }
+            }
+            Some((fb.frame_id, fb.width, fb.height))
+        })
+        .flatten();
 
         let _ = ANativeWindow_unlockAndPost(window);
         drop(window_guard);
+
+        let Some((frame_id, out_w, out_h)) = copied else {
+            return 0;
+        };
 
         if !out_meta.is_null() {
             let vtable = **env;
@@ -739,13 +775,13 @@ pub unsafe extern "C" fn Java_io_github_wanderssonalves_universal_1emu_VideoText
             {
                 if get_array_len(env, out_meta) >= 3 {
                     let meta: [jni_sys::jint; 3] =
-                        [fb.width as jni_sys::jint, fb.height as jni_sys::jint, 0];
+                        [out_w as jni_sys::jint, out_h as jni_sys::jint, 0];
                     set_int_region(env, out_meta, 0, 3, meta.as_ptr());
                 }
             }
         }
 
-        fb.frame_id as jni_sys::jlong
+        frame_id as jni_sys::jlong
     })
 }
 

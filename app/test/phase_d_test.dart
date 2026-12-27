@@ -401,7 +401,7 @@ void main() {
           scrollable: find.byType(Scrollable).last,
         );
         await tester.pump();
-        expect(find.text('v1.0.0'), findsOneWidget);
+        expect(find.text('v1.1.0'), findsOneWidget);
         expect(find.text('Verificar Atualizações'), findsOneWidget);
       } finally {
         FlutterError.onError = oldHandler;

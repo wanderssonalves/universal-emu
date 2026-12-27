@@ -655,6 +655,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                   },
                   brand: brand,
                   textureId: hasLiveTexture ? textureId : null,
+                  frameWidth: _session.frameWidth,
+                  frameHeight: _session.frameHeight,
                   useNativeTexture: _session.useNativeTexture && hasLiveTexture,
                   bottomLeftOrigin: _session.bottomLeftOrigin,
                   image: _session.currentFrame,

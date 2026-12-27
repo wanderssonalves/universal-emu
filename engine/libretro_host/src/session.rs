@@ -122,6 +122,70 @@ pub fn core_requires_mandatory_bios(core_id: &str) -> bool {
     )
 }
 
+/// Retorna `true` apenas para cores 2D leves (8-bit/16-bit) cujo estado pode ser
+/// serializado periodicamente em tempo real sem causar engasgos no frame loop.
+pub fn core_supports_realtime_rewind(core_id: &str) -> bool {
+    let lower = core_id.trim().to_ascii_lowercase();
+    let without_ext = lower
+        .strip_suffix(".so")
+        .or_else(|| lower.strip_suffix(".dll"))
+        .or_else(|| lower.strip_suffix(".dylib"))
+        .unwrap_or(&lower);
+    let sanitized = crate::callbacks::sanitize_core_id(without_ext);
+    let normalized = sanitized.strip_prefix("lib").unwrap_or(&sanitized);
+    matches!(
+        normalized,
+        "fceumm"
+            | "snes9x"
+            | "gambatte"
+            | "mgba"
+            | "genesis_plus_gx"
+            | "picodrive"
+            | "stella"
+            | "prosystem"
+            | "mednafen_ngp"
+            | "mednafen_vb"
+    )
+}
+
+fn try_capture_rewind_frame<FSz, FSer>(
+    rewind_supported: bool,
+    rewind_serialize_supported: &mut Option<bool>,
+    rewind_buf: &mut RewindBuffer,
+    hardcore_active: bool,
+    serialize_size: FSz,
+    serialize: FSer,
+) where
+    FSz: FnOnce() -> usize,
+    FSer: FnOnce(&mut [u8]) -> bool,
+{
+    if !rewind_supported
+        || !rewind_buf.is_enabled()
+        || *rewind_serialize_supported == Some(false)
+    {
+        return;
+    }
+    if hardcore_active {
+        if !rewind_buf.is_empty() {
+            rewind_buf.clear();
+        }
+        return;
+    }
+    let size = serialize_size();
+    if size == 0 || size > crate::rewind::MAX_SNAPSHOT_BYTES {
+        *rewind_serialize_supported = Some(false);
+        rewind_buf.clear();
+        return;
+    }
+    *rewind_serialize_supported = Some(true);
+    if rewind_buf.can_capture_size(size) {
+        let mut snap = vec![0u8; size];
+        if serialize(&mut snap) {
+            rewind_buf.push_with_hardcore_guard(snap, false);
+        }
+    }
+}
+
 fn format_game_load_error(
     core: &str,
     rom: &str,
@@ -930,7 +994,16 @@ fn run_core_thread(
             &config.rom_path,
         );
 
-        // Consulta suporte a Save States após carregar a ROM
+        // Consulta suporte a Save States após carregar a ROM.
+        // No Android, cores 3DS (citra/azahar) pulam o probe automático durante o boot
+        // para nunca bloquear/deadlockar no estado da thread EGL antes do loop de frames.
+        #[cfg(target_os = "android")]
+        let supports_states = if core_id.contains("citra") || core_id.contains("azahar") {
+            false
+        } else {
+            retro_serialize_size() > 0
+        };
+        #[cfg(not(target_os = "android"))]
         let supports_states = retro_serialize_size() > 0;
         can_save_state.store(supports_states, Ordering::SeqCst);
 
@@ -944,8 +1017,10 @@ fn run_core_thread(
         clear_all_rumble();
         crate::winmm_pad::stop_all_rumble();
         set_fast_forward_multiplier(1.0);
+        let rewind_supported = core_supports_realtime_rewind(&core_id);
+        let mut rewind_serialize_supported: Option<bool> = None;
         let mut rewind_buf = RewindBuffer::new();
-        rewind_buf.set_enabled(default_rewind_enabled());
+        rewind_buf.set_enabled(rewind_supported && default_rewind_enabled());
         let mut frame_counter: u64 = 0;
         let mut running = true;
 
@@ -1045,7 +1120,7 @@ fn run_core_thread(
                         trigger_shake_or_touch(shake, touch);
                     }
                     EmuCommand::RewindStep { reply } => {
-                        let ok = if is_ra_hardcore_active() {
+                        let ok = if !rewind_supported || is_ra_hardcore_active() {
                             false
                         } else if let Some(snapshot) = rewind_buf.pop() {
                             retro_unserialize(snapshot.as_ptr() as *const _, snapshot.len())
@@ -1057,7 +1132,7 @@ fn run_core_thread(
                         }
                     }
                     EmuCommand::SetRewindEnabled(enabled) => {
-                        rewind_buf.set_enabled(enabled);
+                        rewind_buf.set_enabled(rewind_supported && enabled);
                     }
                     EmuCommand::CheatReset => {
                         if let Some(cheat_reset) = retro_cheat_reset {
@@ -1179,36 +1254,43 @@ fn run_core_thread(
             retroachievements::do_frame();
 
             frame_counter = frame_counter.wrapping_add(1);
-            if frame_counter.is_multiple_of(REWIND_CAPTURE_INTERVAL_FRAMES)
+            if rewind_supported
+                && frame_counter.is_multiple_of(REWIND_CAPTURE_INTERVAL_FRAMES)
                 && rewind_buf.is_enabled()
             {
-                let hardcore = is_ra_hardcore_active();
-                if hardcore {
-                    if !rewind_buf.is_empty() {
-                        rewind_buf.clear();
-                    }
-                } else {
-                    let size = retro_serialize_size();
-                    if rewind_buf.can_capture_size(size) {
-                        let mut snap = vec![0u8; size];
-                        if retro_serialize(snap.as_mut_ptr() as *mut _, size) {
-                            rewind_buf.push_with_hardcore_guard(snap, false);
-                        }
-                    }
-                }
+                try_capture_rewind_frame(
+                    rewind_supported,
+                    &mut rewind_serialize_supported,
+                    &mut rewind_buf,
+                    is_ra_hardcore_active(),
+                    || retro_serialize_size(),
+                    |snap| retro_serialize(snap.as_mut_ptr() as *mut _, snap.len()),
+                );
             }
 
             let target_fps = (current_fps() * fast_forward as f64).max(1.0);
             let frame_duration = Duration::from_secs_f64(1.0 / target_fps);
             let elapsed = frame_start.elapsed();
-            if let Some(remaining) = frame_duration.checked_sub(elapsed) {
-                if remaining > Duration::from_millis(2) {
-                    thread::sleep(remaining - Duration::from_millis(2));
+            if elapsed < frame_duration {
+                #[cfg(target_os = "android")]
+                {
+                    // No Android, evita spin_loop ativo para não travar um núcleo Big ARM em 100%
+                    // e provocar thermal throttling.
+                    thread::sleep(frame_duration - elapsed);
                 }
-                while frame_start.elapsed() < frame_duration {
-                    std::hint::spin_loop();
+                #[cfg(not(target_os = "android"))]
+                {
+                    let remaining = frame_duration - elapsed;
+                    if remaining > Duration::from_millis(2) {
+                        thread::sleep(remaining - Duration::from_millis(2));
+                    }
+                    while frame_start.elapsed() < frame_duration {
+                        std::hint::spin_loop();
+                    }
                 }
             }
+            // Quando elapsed >= frame_duration (frame atrasou), não dorme nem acumula dívida de tempo:
+            // a próxima iteração reinicia frame_start = Instant::now() limpo.
         }
 
         // Persistir SRAM ao encerrar
@@ -1512,5 +1594,138 @@ mod tests {
             "unexpected error message: {err_msg}"
         );
         assert!(!err_msg.to_ascii_lowercase().contains("bios"));
+    }
+
+    #[test]
+    fn core_supports_realtime_rewind_whitelists_only_lightweight_2d_cores() {
+        let supported_2d = [
+            "mgba",
+            "libmgba_libretro_android",
+            "snes9x",
+            "fceumm",
+            "gambatte",
+            "genesis_plus_gx",
+            "picodrive",
+            "stella",
+            "prosystem",
+            "mednafen_ngp",
+            "mednafen_vb",
+        ];
+        for core in supported_2d {
+            assert!(
+                core_supports_realtime_rewind(core),
+                "expected realtime rewind enabled for 2D core '{core}'"
+            );
+        }
+
+        let unsupported_heavy = [
+            "melonds",
+            "citra",
+            "libcitra_libretro_android",
+            "azahar",
+            "libazahar_libretro_android",
+            "ppsspp",
+            "mupen64plus_next",
+            "mupen64plus_next_gles3",
+            "libmupen64plus_next_gles3_libretro_android",
+            "pcsx_rearmed",
+            "mednafen_saturn",
+            "flycast",
+            "dolphin",
+            "pcsx2",
+            "lrps2",
+            "play",
+        ];
+        for core in unsupported_heavy {
+            assert!(
+                !core_supports_realtime_rewind(core),
+                "expected realtime rewind disabled for heavy/3D core '{core}'"
+            );
+        }
+    }
+
+    #[test]
+    fn rewind_capture_skips_heavy_cores_and_caches_unsupported_serialize_size() {
+        // 1) Quando !core_supports_realtime_rewind, nunca invoca retro_serialize_size / retro_serialize,
+        // mesmo que rewind_buf.is_enabled() seja true.
+        let mut buf = RewindBuffer::new();
+        buf.set_enabled(true);
+        let mut serialize_supported = None;
+        try_capture_rewind_frame(
+            core_supports_realtime_rewind("libcitra_libretro_android"),
+            &mut serialize_supported,
+            &mut buf,
+            false,
+            || panic!("retro_serialize_size must never be called for unsupported 3D cores"),
+            |_| panic!("retro_serialize must never be called for unsupported 3D cores"),
+        );
+        assert_eq!(serialize_supported, None);
+        assert!(buf.is_empty());
+
+        // 2) Em core 2D elegível, se retro_serialize_size() retornar 0 na primeira checagem,
+        // cacheia Some(false) e nunca repete a chamada nos frames seguintes.
+        let mut size_calls = 0usize;
+        try_capture_rewind_frame(
+            core_supports_realtime_rewind("mgba"),
+            &mut serialize_supported,
+            &mut buf,
+            false,
+            || {
+                size_calls += 1;
+                0
+            },
+            |_| panic!("retro_serialize must not be called when size == 0"),
+        );
+        assert_eq!(size_calls, 1);
+        assert_eq!(serialize_supported, Some(false));
+        try_capture_rewind_frame(
+            true,
+            &mut serialize_supported,
+            &mut buf,
+            false,
+            || panic!("retro_serialize_size must not be called after caching Some(false)"),
+            |_| unreachable!(),
+        );
+
+        // 3) Se retro_serialize_size() exceder MAX_SNAPSHOT_BYTES, também cacheia Some(false).
+        let mut oversize_supported = None;
+        let mut oversize_calls = 0usize;
+        try_capture_rewind_frame(
+            true,
+            &mut oversize_supported,
+            &mut buf,
+            false,
+            || {
+                oversize_calls += 1;
+                crate::rewind::MAX_SNAPSHOT_BYTES + 1
+            },
+            |_| panic!("retro_serialize must not be called when size > MAX_SNAPSHOT_BYTES"),
+        );
+        assert_eq!(oversize_calls, 1);
+        assert_eq!(oversize_supported, Some(false));
+        try_capture_rewind_frame(
+            true,
+            &mut oversize_supported,
+            &mut buf,
+            false,
+            || panic!("retro_serialize_size must not be repeated for oversized game"),
+            |_| unreachable!(),
+        );
+
+        // 4) Em core 2D elegível com tamanho válido, cacheia Some(true) e captura snapshot.
+        let mut ok_supported = None;
+        try_capture_rewind_frame(
+            true,
+            &mut ok_supported,
+            &mut buf,
+            false,
+            || 64,
+            |dst| {
+                dst.fill(0x5A);
+                true
+            },
+        );
+        assert_eq!(ok_supported, Some(true));
+        assert_eq!(buf.len(), 1);
     }
 }

@@ -305,6 +305,7 @@ mod tests {
                 height: 1,
                 frame_id: 1,
                 pixels_rgba: vec![200, 0, 0, 255],
+                bottom_left_origin: false,
             },
             60.,
             48000.,

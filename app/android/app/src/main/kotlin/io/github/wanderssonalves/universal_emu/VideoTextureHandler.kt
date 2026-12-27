@@ -13,15 +13,14 @@ import java.util.concurrent.ConcurrentHashMap
  * Manages Flutter [TextureRegistry.SurfaceTextureEntry] instances and RGBA frame uploads for
  * the `universal_emu/video_texture` channel.
  *
- * Each texture handle retains a reusable direct [ByteBuffer] and an `ARGB_8888` [Bitmap],
- * reallocating only when frame dimensions change. Keeping frame upload in Kotlin with reusable
- * buffers eliminates per-frame GC churn while avoiding tight JNI `ANativeWindow` coupling
- * between the native emulator core and Flutter's Android surface lifecycle.
+ * Supports direct JNI `ANativeWindow` zero-copy pull (`pullFromBridge`) from `libbridge.so`,
+ * as well as fallback Kotlin `pushFrame` uploads using reusable buffers.
  */
 class VideoTextureHandler : MethodChannel.MethodCallHandler {
     private data class VideoTextureHandle(
         val entry: TextureRegistry.SurfaceTextureEntry,
         val surface: Surface,
+        val metaBuffer: IntArray = IntArray(3),
         var bitmap: Bitmap? = null,
         var pixelBuffer: ByteBuffer? = null,
         var width: Int = 0,
@@ -30,6 +29,12 @@ class VideoTextureHandler : MethodChannel.MethodCallHandler {
 
     private var textureRegistry: TextureRegistry? = null
     private val videoTextures = ConcurrentHashMap<Long, VideoTextureHandle>()
+
+    private external fun nativePullFrameToSurface(
+        surface: Surface,
+        lastFrameId: Long,
+        outMeta: IntArray,
+    ): Long
 
     fun attach(flutterEngine: FlutterEngine) {
         textureRegistry = flutterEngine.renderer
@@ -40,6 +45,15 @@ class VideoTextureHandler : MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "createTexture" -> createTexture(result)
+            "pullFromBridge" -> {
+                val textureId = call.argument<Number>("textureId")?.toLong()
+                val lastFrameId = call.argument<Number>("lastFrameId")?.toLong()
+                if (textureId == null || lastFrameId == null || lastFrameId < 0L) {
+                    result.error("INVALID_ARG", "Missing pullFromBridge arguments", null)
+                    return
+                }
+                result.success(pullFromBridge(textureId, lastFrameId))
+            }
             "pushFrame" -> {
                 val textureId = call.argument<Number>("textureId")?.toLong()
                 val width = call.argument<Number>("width")?.toInt()
@@ -77,6 +91,43 @@ class VideoTextureHandler : MethodChannel.MethodCallHandler {
             result.success(id)
         } catch (e: Exception) {
             result.error("TEXTURE_ERROR", e.message ?: "Failed to create surface texture", null)
+        }
+    }
+
+    fun pullFromBridge(
+        textureId: Long,
+        lastFrameId: Long,
+    ): Map<String, Any> {
+        val handle = videoTextures[textureId] ?: return mapOf("updated" to false)
+        if (!handle.surface.isValid) return mapOf("updated" to false)
+        synchronized(handle) {
+            if (!handle.surface.isValid) return mapOf("updated" to false)
+            val meta = handle.metaBuffer
+            meta[0] = 0
+            meta[1] = 0
+            meta[2] = 0
+            val newFrameId = try {
+                nativePullFrameToSurface(handle.surface, lastFrameId, meta)
+            } catch (_: UnsatisfiedLinkError) {
+                return mapOf("updated" to false)
+            }
+            val frameWidth = meta[0]
+            val frameHeight = meta[1]
+            if (newFrameId <= 0L || frameWidth <= 0 || frameHeight <= 0) {
+                return mapOf("updated" to false)
+            }
+            if (handle.width != frameWidth || handle.height != frameHeight) {
+                handle.entry.surfaceTexture().setDefaultBufferSize(frameWidth, frameHeight)
+                handle.width = frameWidth
+                handle.height = frameHeight
+            }
+            return mapOf(
+                "updated" to true,
+                "frameId" to newFrameId,
+                "width" to frameWidth,
+                "height" to frameHeight,
+                "bottomLeft" to (meta[2] != 0),
+            )
         }
     }
 

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI16, AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
-static HW_ACCEL_N64_PSP: AtomicBool = AtomicBool::new(false);
+static HW_ACCEL_N64_PSP: AtomicBool = AtomicBool::new(true);
 static VARS_DIRTY_GLOBAL: AtomicBool = AtomicBool::new(false);
 static CORE_RESOLUTIONS: OnceLock<RwLock<HashMap<String, u32>>> = OnceLock::new();
 static CORE_OPTIONS_STORE: OnceLock<RwLock<CoreOptionsStore>> = OnceLock::new();
@@ -370,23 +370,41 @@ unsafe fn parse_core_options_v2(data: *const c_void) -> Vec<CoreOptionEntry> {
 
 pub fn set_hw_accel_n64_psp(enabled: bool) {
     HW_ACCEL_N64_PSP.store(enabled, Ordering::SeqCst);
+    VARS_DIRTY_GLOBAL.store(true, Ordering::SeqCst);
 }
 
 pub fn hw_accel_n64_psp() -> bool {
     HW_ACCEL_N64_PSP.load(Ordering::SeqCst)
 }
 
+/// Escala padrão de resolução interna para cores 3D (`1x` Nativo no Android, `2x` no Desktop).
+pub fn default_3d_resolution_scale(is_android: bool) -> u32 {
+    if is_android {
+        1
+    } else {
+        2
+    }
+}
+
 fn normalize_resolution_core_key(core_id: &str) -> String {
     let trimmed = core_id.trim().to_ascii_lowercase();
-    let stripped = trimmed.strip_suffix("_libretro").unwrap_or(&trimmed);
+    let stripped = trimmed
+        .strip_suffix("_libretro_android")
+        .or_else(|| trimmed.strip_suffix("_libretro"))
+        .unwrap_or(&trimmed);
+    let stripped = stripped.strip_prefix("lib").unwrap_or(stripped);
     match stripped {
         "dolphin" | "gc" | "gamecube" | "wii" => "dolphin".to_string(),
         "ppsspp" | "psp" => "ppsspp".to_string(),
-        "citra" | "3ds" | "n3ds" => "citra".to_string(),
+        "citra" | "azahar" | "3ds" | "n3ds" => "citra".to_string(),
         "flycast" | "reicast" | "dreamcast" | "dc" => "flycast".to_string(),
-        "mupen64plus_next" | "mupen64plus-next" | "mupen64plus" | "n64" => {
-            "mupen64plus".to_string()
-        }
+        "mupen64plus_next"
+        | "mupen64plus_next_gles3"
+        | "mupen64plus-next"
+        | "mupen64plus"
+        | "n64" => "mupen64plus".to_string(),
+        "pcsx2" | "lrps2" | "ps2" => "pcsx2".to_string(),
+        "play" | "play!" => "play".to_string(),
         other => other.to_string(),
     }
 }
@@ -1030,68 +1048,145 @@ pub unsafe extern "C" fn environment_callback(cmd: c_uint, data: *mut c_void) ->
                             std::ptr::null()
                         }
                     } else {
+                        let default_3d_scale =
+                            default_3d_resolution_scale(cfg!(target_os = "android"));
                         let hardcoded = match key_cstr.to_bytes() {
                             b"pcsx2_bios" => ctx.ps2_bios.as_ref().map_or(std::ptr::null(), |name| name.as_ptr()),
+                            // PSP (PPSSPP)
                             b"ppsspp_backend" => c"opengl".as_ptr(),
                             b"ppsspp_software_rendering" => {
                                 if hw_accel_n64_psp() { c"disabled".as_ptr() } else { c"enabled".as_ptr() }
                             }
-                            b"ppsspp_internal_resolution" => match get_core_resolution("ppsspp", 3) {
-                                1 => c"480x272".as_ptr(),
-                                2 => c"960x544".as_ptr(),
-                                _ => c"1440x816".as_ptr(),
-                            },
-                            b"ppsspp_lazy_texture_caching" => c"enabled".as_ptr(),
+                            b"ppsspp_internal_resolution" => {
+                                match get_core_resolution("ppsspp", default_3d_scale) {
+                                    1 => c"480x272".as_ptr(),
+                                    2 => c"960x544".as_ptr(),
+                                    _ => c"1440x816".as_ptr(),
+                                }
+                            }
                             b"ppsspp_gpu_hardware_transform" => c"enabled".as_ptr(),
+                            b"ppsspp_vertex_cache" => c"enabled".as_ptr(),
+                            b"ppsspp_lazy_texture_caching" => c"enabled".as_ptr(),
+                            b"ppsspp_fast_memory" => c"enabled".as_ptr(),
+                            b"ppsspp_auto_frameskip" => c"disabled".as_ptr(),
+                            // Nintendo 64 (Mupen64Plus-Next)
                             b"mupen64plus-rdp-plugin" => {
                                 if hw_accel_n64_psp() { c"gliden64".as_ptr() } else { c"angrylion".as_ptr() }
                             }
-                            b"mupen64plus-43screensize" => match get_core_resolution("mupen64plus", 2) {
-                                1 => c"640x480".as_ptr(),
-                                3 => c"1920x1440".as_ptr(),
-                                _ => c"1280x960".as_ptr(),
-                            },
-                            b"mupen64plus-169screensize" => match get_core_resolution("mupen64plus", 2) {
-                                1 => c"640x360".as_ptr(),
-                                3 => c"1920x1080".as_ptr(),
-                                _ => c"1280x720".as_ptr(),
-                            },
+                            b"mupen64plus-rsp-plugin" => {
+                                if hw_accel_n64_psp() { c"hle".as_ptr() } else { c"parallel".as_ptr() }
+                            }
+                            b"mupen64plus-43screensize" => {
+                                match get_core_resolution("mupen64plus", default_3d_scale) {
+                                    1 => c"640x480".as_ptr(),
+                                    3 => c"1920x1440".as_ptr(),
+                                    _ => c"1280x960".as_ptr(),
+                                }
+                            }
+                            b"mupen64plus-169screensize" => {
+                                match get_core_resolution("mupen64plus", default_3d_scale) {
+                                    1 => c"640x360".as_ptr(),
+                                    3 => c"1920x1080".as_ptr(),
+                                    _ => c"1280x720".as_ptr(),
+                                }
+                            }
                             b"mupen64plus-EnableShadersStorage" => c"True".as_ptr(),
                             b"mupen64plus-ThreadedRenderer" => c"True".as_ptr(),
-                            b"pcsx_rearmed_neon_enhancement_enable" => c"enabled".as_ptr(),
-                            b"pcsx2_upscale_multiplier" => c"2".as_ptr(),
+                            b"mupen64plus-EnableCopyColorToRDRAM" => c"Async".as_ptr(),
+                            b"mupen64plus-EnableCopyDepthToRDRAM" => {
+                                if cfg!(target_os = "android") {
+                                    c"Off".as_ptr()
+                                } else {
+                                    c"Software".as_ptr()
+                                }
+                            }
+                            b"mupen64plus-CountPerOp" => c"0".as_ptr(),
+                            // PS1 (PCSX ReARMed)
+                            b"pcsx_rearmed_drc" => c"enabled".as_ptr(),
+                            b"pcsx_rearmed_neon_interlace_enable" => c"enabled".as_ptr(),
+                            b"pcsx_rearmed_neon_enhancement_enable" => c"disabled".as_ptr(),
+                            // PS2 (PCSX2 / LRPS2 & Play!)
+                            b"pcsx2_upscale_multiplier" => {
+                                match get_core_resolution("pcsx2", default_3d_scale) {
+                                    1 => c"1".as_ptr(),
+                                    3 => c"3".as_ptr(),
+                                    _ => c"2".as_ptr(),
+                                }
+                            }
+                            b"play_res_multi" | b"play_res_factor" => {
+                                match get_core_resolution("play", default_3d_scale) {
+                                    1 => c"1x".as_ptr(),
+                                    3 => c"4x".as_ptr(),
+                                    _ => c"2x".as_ptr(),
+                                }
+                            }
+                            // Nintendo 3DS (Citra)
                             b"citra_resolution_factor" => {
-                                let default_res = if cfg!(target_os = "android") { 1 } else { 3 };
-                                match get_core_resolution("citra", default_res) {
+                                match get_core_resolution("citra", default_3d_scale) {
                                     1 => c"1x (Native)".as_ptr(),
                                     2 => c"2x (800x480)".as_ptr(),
                                     _ => c"3x (1200x720)".as_ptr(),
                                 }
                             }
-                            b"citra_use_shader_jit" => c"enabled".as_ptr(),
+                            b"citra_use_cpu_jit" => c"enabled".as_ptr(),
+                            b"citra_use_hw_renderer" => c"enabled".as_ptr(),
                             b"citra_use_hw_shader" => c"enabled".as_ptr(),
+                            b"citra_use_shader_jit" => c"enabled".as_ptr(),
+                            b"citra_shaders_accurate_mul" => c"disabled".as_ptr(),
+                            b"citra_use_acc_geo_shaders" => c"disabled".as_ptr(),
+                            b"citra_use_vsync_new" => c"disabled".as_ptr(),
+                            b"citra_audio_stretching" => c"enabled".as_ptr(),
                             b"citra_layout_option" => c"Default Top-Bottom Screen".as_ptr(),
                             b"citra_swap_screen" => c"Top".as_ptr(),
-                            b"citra_use_acc_geo_shaders" => {
+                            // GameCube / Wii (Dolphin)
+                            b"dolphin_efb_scale" => {
+                                match get_core_resolution("dolphin", default_3d_scale) {
+                                    1 => c"x1 (640 x 528)".as_ptr(),
+                                    3 => c"x3 (1920 x 1584)".as_ptr(),
+                                    _ => c"x2 (1280 x 1056)".as_ptr(),
+                                }
+                            }
+                            b"dolphin_shader_compilation_mode" => {
+                                if cfg!(target_os = "android") {
+                                    c"a-sync Skip Rendering".as_ptr()
+                                } else {
+                                    c"a-sync UberShaders".as_ptr()
+                                }
+                            }
+                            b"dolphin_wait_for_shaders" => c"disabled".as_ptr(),
+                            b"dolphin_efb_to_texture" => c"enabled".as_ptr(),
+                            b"dolphin_CPUThread" => c"enabled".as_ptr(),
+                            // Dreamcast (Flycast / Reicast)
+                            b"reicast_internal_resolution" | b"flycast_internal_resolution" => {
+                                match get_core_resolution("flycast", default_3d_scale) {
+                                    1 => c"640x480".as_ptr(),
+                                    3 => c"1920x1440".as_ptr(),
+                                    _ => c"1280x960".as_ptr(),
+                                }
+                            }
+                            b"reicast_threaded_rendering" | b"flycast_threaded_rendering" => {
+                                c"enabled".as_ptr()
+                            }
+                            b"reicast_alpha_sorting" | b"flycast_alpha_sorting" => {
+                                c"per-triangle (normal)".as_ptr()
+                            }
+                            b"reicast_mipmapping" | b"flycast_mipmapping" => {
                                 if cfg!(target_os = "android") {
                                     c"disabled".as_ptr()
                                 } else {
-                                    c"enabled".as_ptr()
+                                    std::ptr::null()
                                 }
                             }
-                            b"dolphin_efb_scale" => match get_core_resolution("dolphin", 2) {
-                                1 => c"x1 (640 x 528)".as_ptr(),
-                                3 => c"x3 (1920 x 1584)".as_ptr(),
-                                _ => c"x2 (1280 x 1056)".as_ptr(),
-                            },
-                            b"dolphin_shader_compilation_mode" => c"a-sync UberShaders".as_ptr(),
-                            b"dolphin_wait_for_shaders" => c"disabled".as_ptr(),
-                            b"reicast_internal_resolution" => match get_core_resolution("flycast", 2) {
-                                1 => c"640x480".as_ptr(),
-                                3 => c"1920x1440".as_ptr(),
-                                _ => c"1280x960".as_ptr(),
-                            },
-                            b"reicast_threaded_rendering" => c"enabled".as_ptr(),
+                            // Nintendo DS (melonDS)
+                            b"melonds_threaded_renderer" => c"enabled".as_ptr(),
+                            b"melonds_jit_enable" => c"enabled".as_ptr(),
+                            b"melonds_opengl_renderer" => {
+                                if cfg!(target_os = "android") {
+                                    c"disabled".as_ptr()
+                                } else {
+                                    std::ptr::null()
+                                }
+                            }
                             b"melonds_opengl_resolution" => c"3x native (768x576)".as_ptr(),
                             b"melonds_screen_layout" => c"Top/Bottom".as_ptr(),
                             b"melonds_screen_gap" => c"0".as_ptr(),
@@ -1302,6 +1397,7 @@ pub unsafe extern "C" fn video_refresh_callback(
                 if let Ok(mut fb) = ctx.framebuffer.write() {
                     fb.width = width;
                     fb.height = height;
+                    fb.bottom_left_origin = flip_y;
                     fb.frame_id = fb.frame_id.wrapping_add(1);
                     gl.read_rgba(width, height, flip_y, &mut fb.pixels_rgba);
                     if let Some(probe) = crate::PROBE.get() {
@@ -1330,6 +1426,7 @@ pub unsafe extern "C" fn video_refresh_callback(
         if let Ok(mut fb) = ctx.framebuffer.write() {
             fb.width = width;
             fb.height = height;
+            fb.bottom_left_origin = false;
             fb.frame_id = fb.frame_id.wrapping_add(1);
             convert_to_rgba8888(
                 src,
@@ -1912,6 +2009,182 @@ mod tests {
                 assert_eq!(CStr::from_ptr(var.value).to_str().unwrap(), want);
             }
         }
+        clear_context();
+    }
+
+    #[test]
+    fn hw_accel_n64_psp_starts_enabled_and_supports_explicit_toggle() {
+        let _guard = lock_callback_tests();
+        assert!(hw_accel_n64_psp(), "HW_ACCEL_N64_PSP must default to true");
+        install_test_context(None);
+
+        let query_var = |key: &CStr| -> String {
+            let mut var = retro_variable {
+                key: key.as_ptr(),
+                value: std::ptr::null(),
+            };
+            unsafe {
+                assert!(environment_callback(
+                    RETRO_ENVIRONMENT_GET_VARIABLE,
+                    (&mut var as *mut retro_variable).cast(),
+                ));
+                assert!(!var.value.is_null());
+                CStr::from_ptr(var.value).to_str().unwrap().to_string()
+            }
+        };
+
+        assert_eq!(query_var(c"mupen64plus-rdp-plugin"), "gliden64");
+        assert_eq!(query_var(c"mupen64plus-rsp-plugin"), "hle");
+        assert_eq!(query_var(c"mupen64plus-ThreadedRenderer"), "True");
+        assert_eq!(query_var(c"mupen64plus-EnableShadersStorage"), "True");
+        assert_eq!(query_var(c"mupen64plus-EnableCopyColorToRDRAM"), "Async");
+        assert_eq!(query_var(c"mupen64plus-CountPerOp"), "0");
+
+        assert_eq!(query_var(c"ppsspp_software_rendering"), "disabled");
+        assert_eq!(query_var(c"ppsspp_backend"), "opengl");
+        assert_eq!(query_var(c"ppsspp_gpu_hardware_transform"), "enabled");
+        assert_eq!(query_var(c"ppsspp_vertex_cache"), "enabled");
+        assert_eq!(query_var(c"ppsspp_lazy_texture_caching"), "enabled");
+        assert_eq!(query_var(c"ppsspp_fast_memory"), "enabled");
+        assert_eq!(query_var(c"ppsspp_auto_frameskip"), "disabled");
+
+        // Explicit toggle remains functional
+        set_hw_accel_n64_psp(false);
+        assert!(!hw_accel_n64_psp());
+        assert_eq!(query_var(c"mupen64plus-rdp-plugin"), "angrylion");
+        assert_eq!(query_var(c"ppsspp_software_rendering"), "enabled");
+
+        set_hw_accel_n64_psp(true);
+        assert!(hw_accel_n64_psp());
+        assert_eq!(query_var(c"mupen64plus-rdp-plugin"), "gliden64");
+        assert_eq!(query_var(c"ppsspp_software_rendering"), "disabled");
+
+        clear_context();
+    }
+
+    #[test]
+    fn default_3d_resolution_scale_is_platform_smart() {
+        assert_eq!(default_3d_resolution_scale(true), 1);
+        assert!(default_3d_resolution_scale(false) >= 2);
+    }
+
+    #[test]
+    fn mobile_and_3d_core_performance_defaults_respect_user_overrides() {
+        let _guard = lock_callback_tests();
+        install_test_context(None);
+
+        let expected = [
+            (c"melonds_threaded_renderer", "enabled"),
+            (c"melonds_jit_enable", "enabled"),
+            (c"citra_use_cpu_jit", "enabled"),
+            (c"citra_use_hw_renderer", "enabled"),
+            (c"citra_use_hw_shader", "enabled"),
+            (c"citra_use_shader_jit", "enabled"),
+            (c"citra_shaders_accurate_mul", "disabled"),
+            (c"citra_use_acc_geo_shaders", "disabled"),
+            (c"citra_use_vsync_new", "disabled"),
+            (c"citra_audio_stretching", "enabled"),
+            (c"pcsx_rearmed_drc", "enabled"),
+            (c"pcsx_rearmed_neon_interlace_enable", "enabled"),
+            (c"pcsx_rearmed_neon_enhancement_enable", "disabled"),
+            (c"reicast_threaded_rendering", "enabled"),
+            (c"flycast_threaded_rendering", "enabled"),
+            (c"reicast_alpha_sorting", "per-triangle (normal)"),
+            (c"flycast_alpha_sorting", "per-triangle (normal)"),
+            (c"dolphin_wait_for_shaders", "disabled"),
+            (c"dolphin_efb_to_texture", "enabled"),
+            (c"dolphin_CPUThread", "enabled"),
+        ];
+
+        unsafe {
+            for (key, want) in expected {
+                let mut var = retro_variable {
+                    key: key.as_ptr(),
+                    value: std::ptr::null(),
+                };
+                assert!(environment_callback(
+                    RETRO_ENVIRONMENT_GET_VARIABLE,
+                    (&mut var as *mut retro_variable).cast(),
+                ));
+                assert!(!var.value.is_null(), "missing value for {:?}", key);
+                assert_eq!(CStr::from_ptr(var.value).to_str().unwrap(), want);
+            }
+
+            // User override via Core Options sheet must always take precedence over defaults.
+            assert!(set_core_option("citra_shaders_accurate_mul", "enabled"));
+            assert!(set_core_option("pcsx_rearmed_neon_enhancement_enable", "enabled"));
+
+            let mut citra_mul = retro_variable {
+                key: c"citra_shaders_accurate_mul".as_ptr(),
+                value: std::ptr::null(),
+            };
+            assert!(environment_callback(
+                RETRO_ENVIRONMENT_GET_VARIABLE,
+                (&mut citra_mul as *mut retro_variable).cast(),
+            ));
+            assert_eq!(CStr::from_ptr(citra_mul.value).to_str().unwrap(), "enabled");
+
+            let mut pcsx_enh = retro_variable {
+                key: c"pcsx_rearmed_neon_enhancement_enable".as_ptr(),
+                value: std::ptr::null(),
+            };
+            assert!(environment_callback(
+                RETRO_ENVIRONMENT_GET_VARIABLE,
+                (&mut pcsx_enh as *mut retro_variable).cast(),
+            ));
+            assert_eq!(CStr::from_ptr(pcsx_enh.value).to_str().unwrap(), "enabled");
+        }
+
+        clear_context();
+    }
+
+    #[test]
+    fn software_video_refresh_marks_top_left_origin() {
+        let _guard = lock_callback_tests();
+        let fb = Arc::new(RwLock::new(FrameBuffer {
+            width: 0,
+            height: 0,
+            frame_id: 0,
+            bottom_left_origin: true,
+            pixels_rgba: Vec::new(),
+        }));
+        install_context(CallbackContext {
+            pixel_format: PixelFormat::Xrgb8888,
+            system_dir: CString::new(".").unwrap(),
+            ps2_bios: None,
+            save_dir: CString::new(".").unwrap(),
+            framebuffer: Arc::clone(&fb),
+            audio: AudioRing::new_silent(48_000.0),
+            av_info: retro_system_av_info::default(),
+            input_bitmasks: [0; 4],
+            analog_axes: [[0; 4]; 4],
+            disk_control: None,
+            hw_render: None,
+            gl_ctx: None,
+            memory_map: Vec::new(),
+            switch_docked: false,
+            switch_controller_profile: 0,
+            vars_dirty: false,
+            shake_frames_remaining: 0,
+            touch_frames_remaining: 0,
+            touch_x: 0,
+            touch_y: 0,
+            core_id: String::new(),
+            var_value_cache: HashMap::new(),
+        });
+
+        let px = 0x00112233u32.to_le_bytes();
+        unsafe {
+            video_refresh_callback(px.as_ptr().cast(), 1, 1, 4);
+        }
+
+        let guard = fb.read().unwrap();
+        assert_eq!(guard.width, 1);
+        assert_eq!(guard.height, 1);
+        assert_eq!(guard.frame_id, 1);
+        assert!(!guard.bottom_left_origin);
+        assert_eq!(guard.pixels_rgba, vec![0x11, 0x22, 0x33, 255]);
+        drop(guard);
         clear_context();
     }
 }

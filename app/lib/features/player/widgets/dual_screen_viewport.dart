@@ -435,18 +435,21 @@ class DualScreenViewport extends StatefulWidget {
   final ValueChanged<DualScreenCustomRects>? onCustomRectsChanged;
   final ConsoleBrand brand;
 
-  /// Video source: either zero-copy native [textureId] or decoded [image].
+  /// Video source: either zero-copy native [textureId] or decoded [image]/[frame].
   final int? textureId;
-  final bool useNativeTexture;
+  final int frameWidth;
+  final int frameHeight;
+  final bool? useNativeTexture;
   final bool bottomLeftOrigin;
   final ui.Image? image;
+  final ui.Image? frame;
   final VideoShaderPreset shaderPreset;
   final FilterQuality filterQuality;
   final double shaderTime;
   final Widget? placeholder;
 
   /// Stylus pointer callback (`pressed`, `x`, `y` in `-32767..+32767`).
-  final void Function(bool pressed, int x, int y) onPointerChanged;
+  final void Function(bool pressed, int x, int y)? onPointerChanged;
 
   /// Optional tap callback on the non-touch Top Screen (e.g. toggle menu on desktop).
   final VoidCallback? onTopScreenTap;
@@ -454,25 +457,36 @@ class DualScreenViewport extends StatefulWidget {
   const DualScreenViewport({
     super.key,
     required this.profile,
-    required this.mode,
-    required this.swapScreens,
-    required this.primaryRatio,
-    required this.primaryOnRight,
-    required this.customRects,
-    required this.brand,
-    required this.onPointerChanged,
+    this.mode = DualScreenLayoutMode.hybridLandscape,
+    this.swapScreens = false,
+    this.primaryRatio = 0.68,
+    this.primaryOnRight = false,
+    this.customRects = const DualScreenCustomRects(),
+    ConsoleBrand? brand,
+    this.onPointerChanged,
     this.isEditingCustomLayout = false,
     this.onCustomRectsChanged,
     this.textureId,
-    this.useNativeTexture = false,
+    this.frameWidth = 0,
+    this.frameHeight = 0,
+    this.useNativeTexture,
     this.bottomLeftOrigin = false,
     this.image,
+    this.frame,
     this.shaderPreset = VideoShaderPreset.none,
     this.filterQuality = FilterQuality.none,
     this.shaderTime = 0.0,
     this.placeholder,
     this.onTopScreenTap,
-  });
+  }) : brand = brand ??
+            const ConsoleBrand(
+              coreId: 'citra',
+              deviceCode: '3DS',
+              deviceName: 'Nintendo 3DS',
+              primary: Color(0xFFE60012),
+              secondary: Color(0xFF1F232A),
+              glyph: ConsoleGlyph.dualScreen,
+            );
 
   @override
   State<DualScreenViewport> createState() => _DualScreenViewportState();
@@ -501,7 +515,7 @@ class _DualScreenViewportState extends State<DualScreenViewport> {
       bottomScreenSize: bottomSize,
       profile: widget.profile,
     );
-    widget.onPointerChanged(pressed, mapped.x, mapped.y);
+    widget.onPointerChanged?.call(pressed, mapped.x, mapped.y);
 
     if (mounted) {
       setState(() {
@@ -510,44 +524,79 @@ class _DualScreenViewportState extends State<DualScreenViewport> {
     }
   }
 
+  ui.Image? get _resolvedImage => widget.image ?? widget.frame;
+
+  Widget _buildCroppedTexture({
+    required int textureId,
+    required Rect uv,
+    required Size targetSize,
+  }) {
+    if (uv.width <= 0 ||
+        uv.height <= 0 ||
+        targetSize.width <= 0 ||
+        targetSize.height <= 0) {
+      return const SizedBox.shrink();
+    }
+    final fullW = targetSize.width / uv.width;
+    final fullH = targetSize.height / uv.height;
+    final dx = -uv.left * fullW;
+    final dy = -uv.top * fullH;
+
+    Widget tex = Texture(
+      textureId: textureId,
+      filterQuality: widget.filterQuality,
+    );
+    if (widget.frameWidth > 0 && widget.frameHeight > 0) {
+      tex = FittedBox(
+        fit: BoxFit.fill,
+        child: SizedBox(
+          width: widget.frameWidth.toDouble(),
+          height: widget.frameHeight.toDouble(),
+          child: tex,
+        ),
+      );
+    }
+    if (widget.bottomLeftOrigin) {
+      tex = Transform.scale(scaleY: -1.0, child: tex);
+    }
+
+    return ClipRect(
+      child: SizedBox(
+        width: targetSize.width,
+        height: targetSize.height,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              left: dx,
+              top: dy,
+              width: fullW,
+              height: fullH,
+              child: tex,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildCroppedFrame({
     required Rect uv,
     required Size targetSize,
   }) {
-    final hasLiveTexture = widget.useNativeTexture && widget.textureId != null;
-    if (hasLiveTexture) {
-      Widget tex = Texture(
+    final allowNativeTexture =
+        (widget.useNativeTexture ?? true) &&
+        widget.textureId != null &&
+        widget.shaderPreset == VideoShaderPreset.none;
+    if (allowNativeTexture) {
+      return _buildCroppedTexture(
         textureId: widget.textureId!,
-        filterQuality: widget.filterQuality,
-      );
-      if (widget.bottomLeftOrigin) {
-        tex = Transform.scale(scaleY: -1.0, child: tex);
-      }
-      final fullW = targetSize.width / uv.width;
-      final fullH = targetSize.height / uv.height;
-      final dx = -uv.left * fullW;
-      final dy = -uv.top * fullH;
-      return ClipRect(
-        child: SizedBox(
-          width: targetSize.width,
-          height: targetSize.height,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Positioned(
-                left: dx,
-                top: dy,
-                width: fullW,
-                height: fullH,
-                child: tex,
-              ),
-            ],
-          ),
-        ),
+        uv: uv,
+        targetSize: targetSize,
       );
     }
 
-    final img = widget.image;
+    final img = _resolvedImage;
     if (img != null) {
       if (widget.shaderPreset == VideoShaderPreset.none) {
         return CustomPaint(
@@ -586,6 +635,16 @@ class _DualScreenViewportState extends State<DualScreenViewport> {
             ],
           ),
         ),
+      );
+    }
+
+    // Keep displaying the live native Texture during transition to a custom
+    // GLSL shader until the first decoded ui.Image frame arrives.
+    if (widget.textureId != null) {
+      return _buildCroppedTexture(
+        textureId: widget.textureId!,
+        uv: uv,
+        targetSize: targetSize,
       );
     }
 

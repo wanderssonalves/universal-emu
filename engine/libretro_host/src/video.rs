@@ -29,6 +29,7 @@ pub struct FrameBuffer {
     pub height: u32,
     pub frame_id: u64,
     pub pixels_rgba: Vec<u8>,
+    pub bottom_left_origin: bool,
 }
 
 /// Converte um frame cru do libretro (respeitando `pitch` em bytes) para RGBA8888.
@@ -133,5 +134,15 @@ mod tests {
         let mut dst = Vec::new();
         convert_to_rgba8888(&px, 1, 1, 4, PixelFormat::Xrgb8888, &mut dst);
         assert_eq!(dst, vec![0x12, 0x34, 0x56, 255]);
+    }
+
+    #[test]
+    fn framebuffer_default_has_top_left_origin() {
+        let fb = FrameBuffer::default();
+        assert!(!fb.bottom_left_origin);
+        assert_eq!(fb.width, 0);
+        assert_eq!(fb.height, 0);
+        assert_eq!(fb.frame_id, 0);
+        assert!(fb.pixels_rgba.is_empty());
     }
 }

@@ -517,7 +517,37 @@ pub unsafe extern "C" fn emu_load_state_ex(
     })
 }
 
+fn copy_frame_pixels_upright(
+    src: &[u8],
+    width: u32,
+    height: u32,
+    bottom_left_origin: bool,
+    dst: &mut [u8],
+) {
+    let row_bytes = (width as usize).saturating_mul(4);
+    let h = height as usize;
+    let total_bytes = row_bytes.saturating_mul(h);
+    if bottom_left_origin
+        && row_bytes > 0
+        && h > 0
+        && src.len() >= total_bytes
+        && dst.len() >= total_bytes
+    {
+        for y in 0..h {
+            let src_off = (h - 1 - y) * row_bytes;
+            let dst_off = y * row_bytes;
+            dst[dst_off..dst_off + row_bytes]
+                .copy_from_slice(&src[src_off..src_off + row_bytes]);
+        }
+    } else {
+        let copy_len = src.len().min(dst.len());
+        dst[..copy_len].copy_from_slice(&src[..copy_len]);
+    }
+}
+
 /// Copia o último framebuffer RGBA8888 para `out_buf` se `frame_id != last_frame_id`.
+/// Quando `fb.bottom_left_origin` é `true`, inverte as linhas verticalmente em passagem única
+/// diretamente para `out_buf`, garantindo imagem sempre orientada `top-left` sem custo extra na thread de emulação.
 /// Retorna o novo `frame_id` (> 0) em caso de atualização, ou `0` se não houver frame novo.
 ///
 /// # Safety
@@ -550,11 +580,172 @@ pub unsafe extern "C" fn emu_copy_frame(
 
         if !fb.pixels_rgba.is_empty() {
             let dst = slice::from_raw_parts_mut(out_buf, fb.pixels_rgba.len());
-            dst.copy_from_slice(&fb.pixels_rgba);
+            copy_frame_pixels_upright(
+                &fb.pixels_rgba,
+                fb.width,
+                fb.height,
+                fb.bottom_left_origin,
+                dst,
+            );
         }
         *out_width = fb.width;
         *out_height = fb.height;
         fb.frame_id
+    })
+}
+
+#[cfg(target_os = "android")]
+mod android_native_window {
+    use std::ffi::c_void;
+
+    pub const WINDOW_FORMAT_RGBA_8888: i32 = 1;
+
+    #[repr(C)]
+    #[allow(non_camel_case_types)]
+    pub struct ANativeWindow_Buffer {
+        pub width: i32,
+        pub height: i32,
+        pub stride: i32,
+        pub format: i32,
+        pub bits: *mut c_void,
+        pub reserved: [u32; 6],
+    }
+
+    extern "C" {
+        pub fn ANativeWindow_fromSurface(env: *mut c_void, surface: *mut c_void) -> *mut c_void;
+        pub fn ANativeWindow_release(window: *mut c_void);
+        pub fn ANativeWindow_setBuffersGeometry(
+            window: *mut c_void,
+            width: i32,
+            height: i32,
+            format: i32,
+        ) -> i32;
+        pub fn ANativeWindow_lock(
+            window: *mut c_void,
+            out_buffer: *mut ANativeWindow_Buffer,
+            in_out_dirty_bounds: *mut c_void,
+        ) -> i32;
+        pub fn ANativeWindow_unlockAndPost(window: *mut c_void) -> i32;
+    }
+
+    pub struct NativeWindowGuard(pub *mut c_void);
+
+    impl Drop for NativeWindowGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    ANativeWindow_release(self.0);
+                }
+            }
+        }
+    }
+}
+
+/// Copia o último framebuffer RGBA8888 diretamente para o `ANativeWindow` (`Surface`) do Flutter
+/// no Android em passagem única, eliminando cópias intermediárias em Dart/`ByteArray`/`Bitmap`.
+///
+/// # Safety
+/// Deve ser invocada pela JVM/ART via JNI com `env` válido, `surface` apontando para `android.view.Surface`
+/// e `out_meta` nulo ou um `jintArray` válido.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub unsafe extern "C" fn Java_io_github_wanderssonalves_universal_1emu_VideoTextureHandler_nativePullFrameToSurface(
+    env: *mut jni_sys::JNIEnv,
+    _thiz: jni_sys::jobject,
+    surface: jni_sys::jobject,
+    last_frame_id: jni_sys::jlong,
+    out_meta: jni_sys::jintArray,
+) -> jni_sys::jlong {
+    ffi_catch(0, || {
+        use android_native_window::{
+            ANativeWindow_Buffer, ANativeWindow_fromSurface, ANativeWindow_lock,
+            ANativeWindow_setBuffersGeometry, ANativeWindow_unlockAndPost, NativeWindowGuard,
+            WINDOW_FORMAT_RGBA_8888,
+        };
+        use std::ffi::c_void;
+
+        if env.is_null() || (*env).is_null() || surface.is_null() {
+            return 0;
+        }
+        let Some(fb) = crate::latest_frame() else {
+            return 0;
+        };
+        if fb.frame_id == 0
+            || fb.frame_id == (last_frame_id as u64)
+            || fb.width == 0
+            || fb.height == 0
+        {
+            return 0;
+        }
+        let Some(required_bytes) = (fb.width as usize)
+            .checked_mul(fb.height as usize)
+            .and_then(|px| px.checked_mul(4))
+        else {
+            return 0;
+        };
+        if fb.pixels_rgba.len() < required_bytes {
+            return 0;
+        }
+
+        let window = ANativeWindow_fromSurface(env as *mut c_void, surface as *mut c_void);
+        if window.is_null() {
+            return 0;
+        }
+        let window_guard = NativeWindowGuard(window);
+
+        let _ = ANativeWindow_setBuffersGeometry(
+            window,
+            fb.width as i32,
+            fb.height as i32,
+            WINDOW_FORMAT_RGBA_8888,
+        );
+
+        let mut buf: ANativeWindow_Buffer = std::mem::zeroed();
+        if ANativeWindow_lock(window, &mut buf, std::ptr::null_mut()) != 0 || buf.bits.is_null() {
+            return 0;
+        }
+
+        let copy_w = (fb.width as usize).min(buf.width.max(0) as usize);
+        let copy_h = (fb.height as usize).min(buf.height.max(0) as usize);
+        let src_row_bytes = (fb.width as usize) * 4;
+        let dst_stride_bytes = (buf.stride.max(0) as usize) * 4;
+        let copy_row_bytes = copy_w * 4;
+
+        if copy_row_bytes > 0 && dst_stride_bytes >= copy_row_bytes {
+            let src_ptr = fb.pixels_rgba.as_ptr();
+            let dst_ptr = buf.bits as *mut u8;
+            let fb_h = fb.height as usize;
+            for y in 0..copy_h {
+                let src_y = if fb.bottom_left_origin {
+                    fb_h - 1 - y
+                } else {
+                    y
+                };
+                std::ptr::copy_nonoverlapping(
+                    src_ptr.add(src_y * src_row_bytes),
+                    dst_ptr.add(y * dst_stride_bytes),
+                    copy_row_bytes,
+                );
+            }
+        }
+
+        let _ = ANativeWindow_unlockAndPost(window);
+        drop(window_guard);
+
+        if !out_meta.is_null() {
+            let vtable = **env;
+            if let (Some(get_array_len), Some(set_int_region)) =
+                (vtable.GetArrayLength, vtable.SetIntArrayRegion)
+            {
+                if get_array_len(env, out_meta) >= 3 {
+                    let meta: [jni_sys::jint; 3] =
+                        [fb.width as jni_sys::jint, fb.height as jni_sys::jint, 0];
+                    set_int_region(env, out_meta, 0, 3, meta.as_ptr());
+                }
+            }
+        }
+
+        fb.frame_id as jni_sys::jlong
     })
 }
 
@@ -1704,6 +1895,31 @@ mod tests {
             assert_eq!(strong, 0);
             assert_eq!(weak, 0);
         }
+    }
+
+    #[test]
+    fn copy_frame_pixels_upright_handles_top_left_and_bottom_left_single_pass() {
+        // 2x3 image:
+        // row 0: [1,1,1,255, 2,2,2,255]
+        // row 1: [3,3,3,255, 4,4,4,255]
+        // row 2: [5,5,5,255, 6,6,6,255]
+        let src: Vec<u8> = vec![
+            1, 1, 1, 255, 2, 2, 2, 255, // row 0
+            3, 3, 3, 255, 4, 4, 4, 255, // row 1
+            5, 5, 5, 255, 6, 6, 6, 255, // row 2
+        ];
+        let mut dst_top_left = vec![0u8; src.len()];
+        copy_frame_pixels_upright(&src, 2, 3, false, &mut dst_top_left);
+        assert_eq!(dst_top_left, src);
+
+        let mut dst_bottom_left = vec![0u8; src.len()];
+        copy_frame_pixels_upright(&src, 2, 3, true, &mut dst_bottom_left);
+        let expected_flipped: Vec<u8> = vec![
+            5, 5, 5, 255, 6, 6, 6, 255, // row 2 -> dst row 0
+            3, 3, 3, 255, 4, 4, 4, 255, // row 1 -> dst row 1
+            1, 1, 1, 255, 2, 2, 2, 255, // row 0 -> dst row 2
+        ];
+        assert_eq!(dst_bottom_left, expected_flipped);
     }
 
     #[cfg(target_os = "windows")]

@@ -7,6 +7,17 @@ use std::ffi::{c_char, c_int, c_uint, c_void};
 #[cfg(target_os = "windows")]
 use std::ffi::CString;
 
+const GL_PACK_ALIGNMENT: c_uint = 0x0D05;
+const GL_DRAW_FRAMEBUFFER: c_uint = 0x8CA9;
+const GL_READ_FRAMEBUFFER: c_uint = 0x8CA8;
+const GL_DRAW_FRAMEBUFFER_BINDING: c_uint = 0x8CA6;
+const GL_READ_FRAMEBUFFER_BINDING: c_uint = 0x8CAA;
+const GL_FRAMEBUFFER_BINDING: c_uint = 0x8CA6;
+const GL_PIXEL_PACK_BUFFER: c_uint = 0x88EB;
+const GL_PIXEL_PACK_BUFFER_BINDING: c_uint = 0x88ED;
+const GL_STREAM_READ: c_uint = 0x88E1;
+const GL_MAP_READ_BIT: c_uint = 0x0001;
+
 /// Inverte verticalmente um buffer RGBA8888 in-place.
 #[cfg(any(target_os = "windows", target_os = "android", target_os = "linux", test))]
 fn flip_rgba_rows(dst: &mut [u8], width: u32, height: u32) {
@@ -137,6 +148,8 @@ mod win_gl {
             ty: c_uint,
             pixels: *mut c_void,
         );
+        fn glGetIntegerv(pname: c_uint, data: *mut c_int);
+        fn glPixelStorei(pname: c_uint, param: c_int);
     }
 
     #[link(name = "kernel32")]
@@ -154,6 +167,7 @@ mod win_gl {
     type GlBindRenderbufferFn = unsafe extern "system" fn(c_uint, c_uint);
     type GlRenderbufferStorageFn = unsafe extern "system" fn(c_uint, c_uint, c_int, c_int);
     type GlFramebufferRenderbufferFn = unsafe extern "system" fn(c_uint, c_uint, c_uint, c_uint);
+    type GlBindBufferFn = unsafe extern "system" fn(c_uint, c_uint);
 
     /// Resolve um símbolo OpenGL via WGL ou `opengl32.dll`.
     ///
@@ -196,6 +210,7 @@ mod win_gl {
         gl_bind_renderbuffer: Option<GlBindRenderbufferFn>,
         gl_renderbuffer_storage: Option<GlRenderbufferStorageFn>,
         gl_framebuffer_renderbuffer: Option<GlFramebufferRenderbufferFn>,
+        gl_bind_buffer: Option<GlBindBufferFn>,
     }
 
     impl GlOffscreen {
@@ -346,6 +361,7 @@ mod win_gl {
                 let gl_bind_rb = load_gl!(b"glBindRenderbuffer\0", GlBindRenderbufferFn);
                 let gl_rb_store = load_gl!(b"glRenderbufferStorage\0", GlRenderbufferStorageFn);
                 let gl_fb_rb = load_gl!(b"glFramebufferRenderbuffer\0", GlFramebufferRenderbufferFn);
+                let gl_bind_buf = load_gl!(b"glBindBuffer\0", GlBindBufferFn);
 
                 let mut fbo = 0u32;
                 let mut color_tex = 0u32;
@@ -373,6 +389,7 @@ mod win_gl {
                     gl_bind_renderbuffer: gl_bind_rb,
                     gl_renderbuffer_storage: gl_rb_store,
                     gl_framebuffer_renderbuffer: gl_fb_rb,
+                    gl_bind_buffer: gl_bind_buf,
                 };
                 if !ctx.ensure_size(width.max(640), height.max(480)) {
                     return None;
@@ -440,15 +457,39 @@ mod win_gl {
             w <= self.width && h <= self.height
         }
 
-        pub fn read_rgba(&mut self, width: u32, height: u32, flip_y: bool, dst: &mut Vec<u8>) {
-            let byte_len = (width as usize) * (height as usize) * 4;
+        pub fn read_rgba(&mut self, width: u32, height: u32, _flip_y: bool, dst: &mut Vec<u8>) {
+            let byte_len = (width as usize).saturating_mul(height as usize).saturating_mul(4);
             if dst.len() != byte_len {
                 dst.resize(byte_len, 0);
             }
+            if byte_len == 0 {
+                return;
+            }
             unsafe {
-                if let Some(bind_fb) = self.gl_bind_framebuffer {
-                    bind_fb(GL_FRAMEBUFFER, self.fbo);
+                let mut prev_draw_fbo: c_int = 0;
+                let mut prev_read_fbo: c_int = 0;
+                let mut prev_pack_align: c_int = 4;
+                let mut prev_pack_pbo: c_int = 0;
+
+                if self.gl_bind_framebuffer.is_some() {
+                    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &mut prev_draw_fbo);
+                    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &mut prev_read_fbo);
                 }
+                glGetIntegerv(GL_PACK_ALIGNMENT, &mut prev_pack_align);
+                if self.gl_bind_buffer.is_some() {
+                    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &mut prev_pack_pbo);
+                }
+
+                glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                if let Some(bind_buf) = self.gl_bind_buffer {
+                    if prev_pack_pbo != 0 {
+                        bind_buf(GL_PIXEL_PACK_BUFFER, 0);
+                    }
+                }
+                if let Some(bind_fb) = self.gl_bind_framebuffer {
+                    bind_fb(GL_READ_FRAMEBUFFER, self.fbo);
+                }
+
                 glReadPixels(
                     0,
                     0,
@@ -458,9 +499,22 @@ mod win_gl {
                     GL_UNSIGNED_BYTE,
                     dst.as_mut_ptr() as *mut c_void,
                 );
-            }
-            if flip_y && height > 1 {
-                flip_rgba_rows(dst, width, height);
+
+                let align = if matches!(prev_pack_align, 1 | 2 | 4 | 8) {
+                    prev_pack_align
+                } else {
+                    4
+                };
+                glPixelStorei(GL_PACK_ALIGNMENT, align);
+                if let Some(bind_buf) = self.gl_bind_buffer {
+                    if prev_pack_pbo != 0 {
+                        bind_buf(GL_PIXEL_PACK_BUFFER, prev_pack_pbo as c_uint);
+                    }
+                }
+                if let Some(bind_fb) = self.gl_bind_framebuffer {
+                    bind_fb(GL_DRAW_FRAMEBUFFER, prev_draw_fbo as c_uint);
+                    bind_fb(GL_READ_FRAMEBUFFER, prev_read_fbo as c_uint);
+                }
             }
         }
     }
@@ -520,7 +574,7 @@ mod win_gl {
     }
 }
 
-#[cfg(any(target_os = "android", target_os = "linux"))]
+#[cfg(any(target_os = "android", target_os = "linux", test))]
 #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
 mod egl_offscreen {
     use super::*;
@@ -629,6 +683,25 @@ mod egl_offscreen {
     type GlRenderbufferStorageFn = unsafe extern "C" fn(c_uint, c_uint, c_int, c_int);
     type GlFramebufferRenderbufferFn = unsafe extern "C" fn(c_uint, c_uint, c_uint, c_uint);
     type GlCheckFramebufferStatusFn = unsafe extern "C" fn(c_uint) -> c_uint;
+    type GlPixelStoreiFn = unsafe extern "C" fn(c_uint, c_int);
+    type GlGetIntegervFn = unsafe extern "C" fn(c_uint, *mut c_int);
+    type GlGetErrorFn = unsafe extern "C" fn() -> c_uint;
+    type GlGenBuffersFn = unsafe extern "C" fn(c_int, *mut c_uint);
+    type GlDeleteBuffersFn = unsafe extern "C" fn(c_int, *const c_uint);
+    type GlBindBufferFn = unsafe extern "C" fn(c_uint, c_uint);
+    type GlBufferDataFn = unsafe extern "C" fn(c_uint, isize, *const c_void, c_uint);
+    type GlMapBufferRangeFn = unsafe extern "C" fn(c_uint, isize, isize, c_uint) -> *mut c_void;
+    type GlUnmapBufferFn = unsafe extern "C" fn(c_uint) -> u8;
+
+    #[derive(Clone, Copy)]
+    struct GlesPboFns {
+        gen_buffers: GlGenBuffersFn,
+        delete_buffers: GlDeleteBuffersFn,
+        bind_buffer: GlBindBufferFn,
+        buffer_data: GlBufferDataFn,
+        map_buffer_range: GlMapBufferRangeFn,
+        unmap_buffer: GlUnmapBufferFn,
+    }
 
     struct EglLibs {
         _egl: libloading::Library,
@@ -653,6 +726,8 @@ mod egl_offscreen {
     const EGL_LIB_CANDIDATES: &[&str] = &["libEGL.so"];
     #[cfg(target_os = "linux")]
     const EGL_LIB_CANDIDATES: &[&str] = &["libEGL.so.1", "libEGL.so"];
+    #[cfg(not(any(target_os = "android", target_os = "linux")))]
+    const EGL_LIB_CANDIDATES: &[&str] = &[];
 
     unsafe fn load_first_library(candidates: &[&str]) -> Option<libloading::Library> {
         for name in candidates {
@@ -664,6 +739,7 @@ mod egl_offscreen {
     }
 
     unsafe fn load_gl_libraries() -> Vec<libloading::Library> {
+        #[allow(unused_mut)]
         let mut libs = Vec::new();
         #[cfg(target_os = "android")]
         {
@@ -813,10 +889,15 @@ mod egl_offscreen {
         renderbuffer_storage: GlRenderbufferStorageFn,
         framebuffer_renderbuffer: GlFramebufferRenderbufferFn,
         check_framebuffer_status: GlCheckFramebufferStatusFn,
+        pixel_storei: Option<GlPixelStoreiFn>,
+        get_integerv: Option<GlGetIntegervFn>,
+        get_error: Option<GlGetErrorFn>,
+        bind_buffer: Option<GlBindBufferFn>,
+        pbo: Option<GlesPboFns>,
     }
 
     impl GlesFns {
-        unsafe fn load() -> Option<Self> {
+        unsafe fn load(is_gles3: bool) -> Option<Self> {
             macro_rules! load_gles {
                 ($name:literal, $ty:ty) => {{
                     let p = get_proc_address($name.as_ptr() as *const c_char);
@@ -831,11 +912,59 @@ mod egl_offscreen {
                 }};
             }
 
-            let get_string_ptr = get_proc_address(c"glGetString".as_ptr());
-            let get_string = if get_string_ptr.is_null() {
-                None
+            macro_rules! load_gles_opt {
+                ($name:literal, $ty:ty) => {{
+                    let p = get_proc_address($name.as_ptr() as *const c_char);
+                    if p.is_null() {
+                        None
+                    } else {
+                        Some(std::mem::transmute::<*const c_void, $ty>(p))
+                    }
+                }};
+            }
+
+            let get_string = load_gles_opt!(b"glGetString\0", GlGetStringFn);
+            let pixel_storei = load_gles_opt!(b"glPixelStorei\0", GlPixelStoreiFn);
+            let get_integerv = load_gles_opt!(b"glGetIntegerv\0", GlGetIntegervFn);
+            let get_error = load_gles_opt!(b"glGetError\0", GlGetErrorFn);
+            let bind_buffer = if is_gles3 {
+                load_gles_opt!(b"glBindBuffer\0", GlBindBufferFn)
             } else {
-                Some(std::mem::transmute::<*const c_void, GlGetStringFn>(get_string_ptr))
+                None
+            };
+            let pbo = if is_gles3 {
+                match (
+                    load_gles_opt!(b"glGenBuffers\0", GlGenBuffersFn),
+                    load_gles_opt!(b"glDeleteBuffers\0", GlDeleteBuffersFn),
+                    bind_buffer,
+                    load_gles_opt!(b"glBufferData\0", GlBufferDataFn),
+                    load_gles_opt!(b"glMapBufferRange\0", GlMapBufferRangeFn),
+                    load_gles_opt!(b"glUnmapBuffer\0", GlUnmapBufferFn),
+                ) {
+                    (
+                        Some(gen_buffers),
+                        Some(delete_buffers),
+                        Some(bind_buf),
+                        Some(buffer_data),
+                        Some(map_buffer_range),
+                        Some(unmap_buffer),
+                    ) => Some(GlesPboFns {
+                        gen_buffers,
+                        delete_buffers,
+                        bind_buffer: bind_buf,
+                        buffer_data,
+                        map_buffer_range,
+                        unmap_buffer,
+                    }),
+                    _ => {
+                        log::warn!(
+                            "egl_offscreen: GLES 3.0 PBO symbols unavailable, falling back to sync glReadPixels"
+                        );
+                        None
+                    }
+                }
+            } else {
+                None
             };
 
             Some(Self {
@@ -871,6 +1000,11 @@ mod egl_offscreen {
                     b"glCheckFramebufferStatus\0",
                     GlCheckFramebufferStatusFn
                 ),
+                pixel_storei,
+                get_integerv,
+                get_error,
+                bind_buffer,
+                pbo,
             })
         }
     }
@@ -884,6 +1018,11 @@ mod egl_offscreen {
         depth_rbo: c_uint,
         width: u32,
         height: u32,
+        is_gles3: bool,
+        pbos: [c_uint; 2],
+        pbo_index: usize,
+        pbo_warmed: bool,
+        pbo_byte_size: usize,
         gl: GlesFns,
     }
 
@@ -1009,6 +1148,7 @@ mod egl_offscreen {
                 let mut context = EGL_NO_CONTEXT;
                 let mut gles_profile = String::from("GLES 2.0");
                 let mut used_es2_fallback = false;
+                let mut context_major: u32 = 2;
 
                 if is_es3_cfg {
                     if let Some((maj, min)) = core {
@@ -1027,6 +1167,7 @@ mod egl_offscreen {
                                 attrs.as_ptr(),
                             );
                             if context != EGL_NO_CONTEXT {
+                                context_major = maj;
                                 gles_profile = format!("GLES {}.{}", maj, min);
                             } else {
                                 let err = egl_err(libs);
@@ -1049,6 +1190,7 @@ mod egl_offscreen {
                             attrs.as_ptr(),
                         );
                         if context != EGL_NO_CONTEXT {
+                            context_major = 3;
                             gles_profile = String::from("GLES 3.0");
                         } else {
                             let err = egl_err(libs);
@@ -1128,7 +1270,8 @@ mod egl_offscreen {
                     return None;
                 }
 
-                let Some(gl) = GlesFns::load() else {
+                let is_gles3 = context_major >= 3;
+                let Some(gl) = GlesFns::load(is_gles3) else {
                     log::warn!("egl_offscreen: GlesFns::load failed after eglMakeCurrent");
                     (libs.egl_make_current)(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
                     (libs.egl_destroy_context)(display, context);
@@ -1178,6 +1321,11 @@ mod egl_offscreen {
                     depth_rbo,
                     width: 0,
                     height: 0,
+                    is_gles3,
+                    pbos: [0, 0],
+                    pbo_index: 0,
+                    pbo_warmed: false,
+                    pbo_byte_size: 0,
                     gl,
                 };
                 if fbo == 0 || color_tex == 0 || depth_rbo == 0 {
@@ -1306,25 +1454,175 @@ mod egl_offscreen {
             w <= self.width && h <= self.height
         }
 
-        pub fn read_rgba(&mut self, width: u32, height: u32, flip_y: bool, dst: &mut Vec<u8>) {
+        unsafe fn try_read_rgba_pbo(
+            &mut self,
+            width: u32,
+            height: u32,
+            byte_len: usize,
+            dst: &mut [u8],
+        ) -> bool {
+            if !self.is_gles3 || byte_len > (isize::MAX as usize) {
+                return false;
+            }
+            let Some(pbo_fns) = self.gl.pbo else {
+                return false;
+            };
+
+            if self.pbo_byte_size != byte_len || self.pbos[0] == 0 || self.pbos[1] == 0 {
+                if self.pbos[0] != 0 || self.pbos[1] != 0 {
+                    (pbo_fns.delete_buffers)(2, self.pbos.as_ptr());
+                    self.pbos = [0, 0];
+                }
+                if let Some(get_err) = self.gl.get_error {
+                    for _ in 0..8 {
+                        if get_err() == 0 {
+                            break;
+                        }
+                    }
+                }
+                (pbo_fns.gen_buffers)(2, self.pbos.as_mut_ptr());
+                if self.pbos[0] == 0 || self.pbos[1] == 0 {
+                    if self.pbos[0] != 0 || self.pbos[1] != 0 {
+                        (pbo_fns.delete_buffers)(2, self.pbos.as_ptr());
+                    }
+                    self.pbos = [0, 0];
+                    self.pbo_byte_size = 0;
+                    self.pbo_warmed = false;
+                    return false;
+                }
+                for &pbo in &self.pbos {
+                    (pbo_fns.bind_buffer)(GL_PIXEL_PACK_BUFFER, pbo);
+                    (pbo_fns.buffer_data)(
+                        GL_PIXEL_PACK_BUFFER,
+                        byte_len as isize,
+                        ptr::null(),
+                        GL_STREAM_READ,
+                    );
+                }
+                let alloc_err = self.gl.get_error.map_or(0, |get_err| get_err());
+                if alloc_err != 0 {
+                    log::warn!(
+                        "egl_offscreen: PBO glBufferData({} bytes) failed (glGetError=0x{:04x}), falling back to sync glReadPixels",
+                        byte_len,
+                        alloc_err
+                    );
+                    (pbo_fns.bind_buffer)(GL_PIXEL_PACK_BUFFER, 0);
+                    (pbo_fns.delete_buffers)(2, self.pbos.as_ptr());
+                    self.pbos = [0, 0];
+                    self.pbo_byte_size = 0;
+                    self.pbo_warmed = false;
+                    return false;
+                }
+                self.pbo_byte_size = byte_len;
+                self.pbo_index = 0;
+                self.pbo_warmed = false;
+            }
+
+            let curr = self.pbo_index & 1;
+            let prev = curr ^ 1;
+
+            // Enfileira DMA assíncrono do FBO para pbos[curr] (offset 0, não bloqueante em Adreno/Mali).
+            (pbo_fns.bind_buffer)(GL_PIXEL_PACK_BUFFER, self.pbos[curr]);
+            (self.gl.read_pixels)(
+                0,
+                0,
+                width as c_int,
+                height as c_int,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                ptr::null_mut(),
+            );
+
+            // Se já aquecido, mapeia pbos[prev] (transferência do quadro anterior já concluída na GPU);
+            // no primeiro frame (!pbo_warmed), mapeia pbos[curr] uma única vez para evitar quadro inicial vazio.
+            if self.pbo_warmed {
+                (pbo_fns.bind_buffer)(GL_PIXEL_PACK_BUFFER, self.pbos[prev]);
+            }
+            let mapped = (pbo_fns.map_buffer_range)(
+                GL_PIXEL_PACK_BUFFER,
+                0,
+                byte_len as isize,
+                GL_MAP_READ_BIT,
+            );
+            if mapped.is_null() {
+                self.pbo_warmed = false;
+                return false;
+            }
+            ptr::copy_nonoverlapping(mapped as *const u8, dst.as_mut_ptr(), byte_len);
+            let _ = (pbo_fns.unmap_buffer)(GL_PIXEL_PACK_BUFFER);
+            self.pbo_warmed = true;
+            self.pbo_index = prev;
+            true
+        }
+
+        pub fn read_rgba(&mut self, width: u32, height: u32, _flip_y: bool, dst: &mut Vec<u8>) {
             let byte_len = (width as usize).saturating_mul(height as usize).saturating_mul(4);
             if dst.len() != byte_len {
                 dst.resize(byte_len, 0);
             }
-            unsafe {
-                (self.gl.bind_framebuffer)(GL_FRAMEBUFFER, self.fbo);
-                (self.gl.read_pixels)(
-                    0,
-                    0,
-                    width as c_int,
-                    height as c_int,
-                    GL_RGBA,
-                    GL_UNSIGNED_BYTE,
-                    dst.as_mut_ptr() as *mut c_void,
-                );
+            if byte_len == 0 {
+                return;
             }
-            if flip_y && height > 1 {
-                flip_rgba_rows(dst, width, height);
+            unsafe {
+                let mut prev_draw_fbo: c_int = 0;
+                let mut prev_read_fbo: c_int = 0;
+                let mut prev_pack_align: c_int = 4;
+                let mut prev_pack_pbo: c_int = 0;
+
+                if let Some(get_int) = self.gl.get_integerv {
+                    if self.is_gles3 {
+                        get_int(GL_DRAW_FRAMEBUFFER_BINDING, &mut prev_draw_fbo);
+                        get_int(GL_READ_FRAMEBUFFER_BINDING, &mut prev_read_fbo);
+                    } else {
+                        get_int(GL_FRAMEBUFFER_BINDING, &mut prev_draw_fbo);
+                    }
+                    get_int(GL_PACK_ALIGNMENT, &mut prev_pack_align);
+                    if self.is_gles3 && self.gl.bind_buffer.is_some() {
+                        get_int(GL_PIXEL_PACK_BUFFER_BINDING, &mut prev_pack_pbo);
+                    }
+                }
+
+                if let Some(pixel_storei) = self.gl.pixel_storei {
+                    pixel_storei(GL_PACK_ALIGNMENT, 1);
+                }
+                if self.is_gles3 {
+                    (self.gl.bind_framebuffer)(GL_READ_FRAMEBUFFER, self.fbo);
+                } else {
+                    (self.gl.bind_framebuffer)(GL_FRAMEBUFFER, self.fbo);
+                }
+
+                if !self.try_read_rgba_pbo(width, height, byte_len, dst) {
+                    if let Some(bind_buf) = self.gl.bind_buffer {
+                        bind_buf(GL_PIXEL_PACK_BUFFER, 0);
+                    }
+                    (self.gl.read_pixels)(
+                        0,
+                        0,
+                        width as c_int,
+                        height as c_int,
+                        GL_RGBA,
+                        GL_UNSIGNED_BYTE,
+                        dst.as_mut_ptr() as *mut c_void,
+                    );
+                }
+
+                if let Some(pixel_storei) = self.gl.pixel_storei {
+                    let align = if matches!(prev_pack_align, 1 | 2 | 4 | 8) {
+                        prev_pack_align
+                    } else {
+                        4
+                    };
+                    pixel_storei(GL_PACK_ALIGNMENT, align);
+                }
+                if self.is_gles3 {
+                    if let Some(bind_buf) = self.gl.bind_buffer {
+                        bind_buf(GL_PIXEL_PACK_BUFFER, prev_pack_pbo as c_uint);
+                    }
+                    (self.gl.bind_framebuffer)(GL_DRAW_FRAMEBUFFER, prev_draw_fbo as c_uint);
+                    (self.gl.bind_framebuffer)(GL_READ_FRAMEBUFFER, prev_read_fbo as c_uint);
+                } else {
+                    (self.gl.bind_framebuffer)(GL_FRAMEBUFFER, prev_draw_fbo as c_uint);
+                }
             }
         }
     }
@@ -1345,6 +1643,12 @@ mod egl_offscreen {
                             self.context,
                         );
                     }
+                }
+                if self.pbos[0] != 0 || self.pbos[1] != 0 {
+                    if let Some(pbo_fns) = self.gl.pbo {
+                        (pbo_fns.delete_buffers)(2, self.pbos.as_ptr());
+                    }
+                    self.pbos = [0, 0];
                 }
                 if self.fbo != 0 {
                     (self.gl.delete_framebuffers)(1, &self.fbo);
@@ -1373,6 +1677,369 @@ mod egl_offscreen {
                     }
                 }
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::cell::RefCell;
+        use std::collections::HashMap;
+
+        #[derive(Default)]
+        struct MockGlState {
+            draw_fbo: c_uint,
+            read_fbo: c_uint,
+            pack_alignment: c_int,
+            pack_pbo: c_uint,
+            next_buf_id: c_uint,
+            buffers: HashMap<c_uint, Vec<u8>>,
+            deleted_buffers: Vec<c_uint>,
+            fbo_pixels: Vec<u8>,
+            fail_map_buffer: bool,
+            saw_cpu_ptr_with_bound_pbo: bool,
+            queried_enums: Vec<c_uint>,
+        }
+
+        thread_local! {
+            static MOCK_GL: RefCell<MockGlState> = RefCell::new(MockGlState::default());
+        }
+
+        unsafe extern "C" fn noop_u32(_n: c_int, _ids: *mut c_uint) {}
+        unsafe extern "C" fn noop_del_u32(_n: c_int, _ids: *const c_uint) {}
+        unsafe extern "C" fn noop_bind(_target: c_uint, _id: c_uint) {}
+        unsafe extern "C" fn noop_tex_param(_t: c_uint, _p: c_uint, _v: c_int) {}
+        unsafe extern "C" fn noop_tex_img(
+            _t: c_uint,
+            _l: c_int,
+            _ifmt: c_int,
+            _w: c_int,
+            _h: c_int,
+            _b: c_int,
+            _fmt: c_uint,
+            _ty: c_uint,
+            _px: *const c_void,
+        ) {
+        }
+        unsafe extern "C" fn noop_fb_tex(
+            _t: c_uint,
+            _a: c_uint,
+            _tt: c_uint,
+            _tex: c_uint,
+            _l: c_int,
+        ) {
+        }
+        unsafe extern "C" fn noop_rb_store(_t: c_uint, _ifmt: c_uint, _w: c_int, _h: c_int) {}
+        unsafe extern "C" fn noop_fb_rb(_t: c_uint, _a: c_uint, _rt: c_uint, _rb: c_uint) {}
+        unsafe extern "C" fn stub_fb_complete(_t: c_uint) -> c_uint {
+            GL_FRAMEBUFFER_COMPLETE
+        }
+
+        unsafe extern "C" fn mock_get_error() -> c_uint {
+            0
+        }
+
+        unsafe extern "C" fn mock_get_integerv(pname: c_uint, out: *mut c_int) {
+            MOCK_GL.with(|cell| {
+                let mut st = cell.borrow_mut();
+                st.queried_enums.push(pname);
+                let val = match pname {
+                    GL_DRAW_FRAMEBUFFER_BINDING => st.draw_fbo as c_int,
+                    GL_READ_FRAMEBUFFER_BINDING => st.read_fbo as c_int,
+                    GL_PACK_ALIGNMENT => st.pack_alignment,
+                    GL_PIXEL_PACK_BUFFER_BINDING => st.pack_pbo as c_int,
+                    _ => 0,
+                };
+                *out = val;
+            });
+        }
+
+        unsafe extern "C" fn mock_pixel_storei(pname: c_uint, param: c_int) {
+            if pname == GL_PACK_ALIGNMENT {
+                MOCK_GL.with(|cell| cell.borrow_mut().pack_alignment = param);
+            }
+        }
+
+        unsafe extern "C" fn mock_bind_framebuffer(target: c_uint, fbo: c_uint) {
+            MOCK_GL.with(|cell| {
+                let mut st = cell.borrow_mut();
+                match target {
+                    GL_FRAMEBUFFER => {
+                        st.draw_fbo = fbo;
+                        st.read_fbo = fbo;
+                    }
+                    GL_DRAW_FRAMEBUFFER => st.draw_fbo = fbo,
+                    GL_READ_FRAMEBUFFER => st.read_fbo = fbo,
+                    _ => {}
+                }
+            });
+        }
+
+        unsafe extern "C" fn mock_gen_buffers(n: c_int, out: *mut c_uint) {
+            MOCK_GL.with(|cell| {
+                let mut st = cell.borrow_mut();
+                for i in 0..(n.max(0) as usize) {
+                    st.next_buf_id += 1;
+                    let id = st.next_buf_id;
+                    st.buffers.insert(id, Vec::new());
+                    *out.add(i) = id;
+                }
+            });
+        }
+
+        unsafe extern "C" fn mock_delete_buffers(n: c_int, ids: *const c_uint) {
+            MOCK_GL.with(|cell| {
+                let mut st = cell.borrow_mut();
+                for i in 0..(n.max(0) as usize) {
+                    let id = *ids.add(i);
+                    if id != 0 {
+                        st.buffers.remove(&id);
+                        st.deleted_buffers.push(id);
+                    }
+                }
+            });
+        }
+
+        unsafe extern "C" fn mock_bind_buffer(target: c_uint, buf: c_uint) {
+            if target == GL_PIXEL_PACK_BUFFER {
+                MOCK_GL.with(|cell| cell.borrow_mut().pack_pbo = buf);
+            }
+        }
+
+        unsafe extern "C" fn mock_buffer_data(
+            target: c_uint,
+            size: isize,
+            _data: *const c_void,
+            _usage: c_uint,
+        ) {
+            if target == GL_PIXEL_PACK_BUFFER && size >= 0 {
+                MOCK_GL.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    let bound = st.pack_pbo;
+                    if let Some(vec) = st.buffers.get_mut(&bound) {
+                        vec.resize(size as usize, 0);
+                    }
+                });
+            }
+        }
+
+        unsafe extern "C" fn mock_map_buffer_range(
+            target: c_uint,
+            offset: isize,
+            length: isize,
+            _access: c_uint,
+        ) -> *mut c_void {
+            if target != GL_PIXEL_PACK_BUFFER || offset < 0 || length <= 0 {
+                return ptr::null_mut();
+            }
+            MOCK_GL.with(|cell| {
+                let mut st = cell.borrow_mut();
+                if st.fail_map_buffer {
+                    return ptr::null_mut();
+                }
+                let bound = st.pack_pbo;
+                let Some(vec) = st.buffers.get_mut(&bound) else {
+                    return ptr::null_mut();
+                };
+                if (offset as usize).saturating_add(length as usize) > vec.len() {
+                    return ptr::null_mut();
+                }
+                vec.as_mut_ptr().add(offset as usize) as *mut c_void
+            })
+        }
+
+        unsafe extern "C" fn mock_unmap_buffer(_target: c_uint) -> u8 {
+            1
+        }
+
+        unsafe extern "C" fn mock_read_pixels(
+            _x: c_int,
+            _y: c_int,
+            width: c_int,
+            height: c_int,
+            _format: c_uint,
+            _ty: c_uint,
+            pixels: *mut c_void,
+        ) {
+            let byte_len = (width.max(0) as usize) * (height.max(0) as usize) * 4;
+            MOCK_GL.with(|cell| {
+                let mut st = cell.borrow_mut();
+                assert_eq!(st.pack_alignment, 1, "GL_PACK_ALIGNMENT must be 1 during glReadPixels");
+                assert_eq!(st.read_fbo, 99, "self.fbo (99) must be bound as read FBO");
+                let src = st.fbo_pixels.clone();
+                let bound_pbo = st.pack_pbo;
+                if bound_pbo != 0 {
+                    if !pixels.is_null() {
+                        st.saw_cpu_ptr_with_bound_pbo = true;
+                        return;
+                    }
+                    if let Some(buf) = st.buffers.get_mut(&bound_pbo) {
+                        buf[..byte_len].copy_from_slice(&src[..byte_len]);
+                    }
+                } else if !pixels.is_null() {
+                    ptr::copy_nonoverlapping(src.as_ptr(), pixels as *mut u8, byte_len);
+                }
+            });
+        }
+
+        fn make_mock_offscreen(is_gles3: bool, with_pbo: bool) -> GlOffscreen {
+            let pbo = if is_gles3 && with_pbo {
+                Some(GlesPboFns {
+                    gen_buffers: mock_gen_buffers,
+                    delete_buffers: mock_delete_buffers,
+                    bind_buffer: mock_bind_buffer,
+                    buffer_data: mock_buffer_data,
+                    map_buffer_range: mock_map_buffer_range,
+                    unmap_buffer: mock_unmap_buffer,
+                })
+            } else {
+                None
+            };
+            GlOffscreen {
+                display: EGL_NO_DISPLAY,
+                surface: EGL_NO_SURFACE,
+                context: EGL_NO_CONTEXT,
+                fbo: 99,
+                color_tex: 0,
+                depth_rbo: 0,
+                width: 64,
+                height: 64,
+                is_gles3,
+                pbos: [0, 0],
+                pbo_index: 0,
+                pbo_warmed: false,
+                pbo_byte_size: 0,
+                gl: GlesFns {
+                    get_string: None,
+                    gen_textures: noop_u32,
+                    delete_textures: noop_del_u32,
+                    bind_texture: noop_bind,
+                    tex_parameteri: noop_tex_param,
+                    tex_image2d: noop_tex_img,
+                    read_pixels: mock_read_pixels,
+                    gen_framebuffers: noop_u32,
+                    delete_framebuffers: noop_del_u32,
+                    bind_framebuffer: mock_bind_framebuffer,
+                    framebuffer_texture2d: noop_fb_tex,
+                    gen_renderbuffers: noop_u32,
+                    delete_renderbuffers: noop_del_u32,
+                    bind_renderbuffer: noop_bind,
+                    renderbuffer_storage: noop_rb_store,
+                    framebuffer_renderbuffer: noop_fb_rb,
+                    check_framebuffer_status: stub_fb_complete,
+                    pixel_storei: Some(mock_pixel_storei),
+                    get_integerv: Some(mock_get_integerv),
+                    get_error: Some(mock_get_error),
+                    bind_buffer: if is_gles3 { Some(mock_bind_buffer) } else { None },
+                    pbo,
+                },
+            }
+        }
+
+        #[test]
+        fn double_pbo_async_ping_pong_preserves_gl_state_and_avoids_cpu_flip() {
+            MOCK_GL.with(|cell| {
+                let mut st = cell.borrow_mut();
+                *st = MockGlState {
+                    draw_fbo: 7,
+                    read_fbo: 11,
+                    pack_alignment: 8,
+                    pack_pbo: 42,
+                    next_buf_id: 100,
+                    // 1x2 frame: row 0 = [10,20,30,255], row 1 = [40,50,60,255]
+                    fbo_pixels: vec![10, 20, 30, 255, 40, 50, 60, 255],
+                    ..Default::default()
+                };
+            });
+
+            let pbo_ids;
+            {
+                let mut gl = make_mock_offscreen(true, true);
+                let mut dst = Vec::new();
+
+                // Frame 1 (!pbo_warmed): non-blank frame 1, no CPU vertical flip even with flip_y=true.
+                gl.read_rgba(1, 2, true, &mut dst);
+                assert_eq!(dst, vec![10, 20, 30, 255, 40, 50, 60, 255]);
+                assert!(gl.pbo_warmed);
+                assert_eq!(gl.pbo_index, 1);
+                pbo_ids = gl.pbos;
+                assert_ne!(pbo_ids[0], 0);
+                assert_ne!(pbo_ids[1], 0);
+
+                // Core GL state 100% restored after Frame 1.
+                MOCK_GL.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    assert_eq!(st.draw_fbo, 7);
+                    assert_eq!(st.read_fbo, 11);
+                    assert_eq!(st.pack_alignment, 8);
+                    assert_eq!(st.pack_pbo, 42);
+                    assert!(!st.saw_cpu_ptr_with_bound_pbo);
+                    // Render Frame 2 into FBO
+                    st.fbo_pixels = vec![99, 98, 97, 255, 1, 2, 3, 255];
+                });
+
+                // Frame 2 (pbo_warmed): queues Frame 2 into pbos[1] and maps pbos[0] (Frame 1).
+                gl.read_rgba(1, 2, true, &mut dst);
+                assert_eq!(dst, vec![10, 20, 30, 255, 40, 50, 60, 255]);
+                assert_eq!(gl.pbo_index, 0);
+
+                // Render Frame 3 into FBO; Frame 3 call maps pbos[1] (Frame 2!).
+                MOCK_GL.with(|cell| {
+                    cell.borrow_mut().fbo_pixels = vec![7, 7, 7, 255, 8, 8, 8, 255];
+                });
+                gl.read_rgba(1, 2, true, &mut dst);
+                assert_eq!(dst, vec![99, 98, 97, 255, 1, 2, 3, 255]);
+                assert_eq!(gl.pbo_index, 1);
+
+                // Fallback test: if glMapBufferRange fails, unbinds PBO to 0 before sync glReadPixels,
+                // and still restores core's pack_pbo (42) afterward!
+                MOCK_GL.with(|cell| cell.borrow_mut().fail_map_buffer = true);
+                gl.read_rgba(1, 2, true, &mut dst);
+                assert_eq!(dst, vec![7, 7, 7, 255, 8, 8, 8, 255]);
+                MOCK_GL.with(|cell| {
+                    let st = cell.borrow();
+                    assert!(!st.saw_cpu_ptr_with_bound_pbo);
+                    assert_eq!(st.pack_pbo, 42);
+                    assert_eq!(st.draw_fbo, 7);
+                    assert_eq!(st.read_fbo, 11);
+                    assert_eq!(st.pack_alignment, 8);
+                });
+            }
+
+            // Verify Drop deleted both PBOs.
+            MOCK_GL.with(|cell| {
+                let st = cell.borrow();
+                assert_eq!(st.deleted_buffers, vec![pbo_ids[0], pbo_ids[1]]);
+            });
+        }
+
+        #[test]
+        fn gles2_sync_readback_preserves_fbo_and_never_queries_es3_enums() {
+            MOCK_GL.with(|cell| {
+                let mut st = cell.borrow_mut();
+                *st = MockGlState {
+                    draw_fbo: 5,
+                    read_fbo: 5,
+                    pack_alignment: 4,
+                    pack_pbo: 0,
+                    fbo_pixels: vec![12, 34, 56, 255],
+                    ..Default::default()
+                };
+            });
+
+            let mut gl = make_mock_offscreen(false, false);
+            let mut dst = Vec::new();
+            gl.read_rgba(1, 1, true, &mut dst);
+            assert_eq!(dst, vec![12, 34, 56, 255]);
+
+            MOCK_GL.with(|cell| {
+                let st = cell.borrow();
+                assert_eq!(st.draw_fbo, 5);
+                assert_eq!(st.read_fbo, 5);
+                assert_eq!(st.pack_alignment, 4);
+                assert!(!st.queried_enums.contains(&GL_READ_FRAMEBUFFER_BINDING));
+                assert!(!st.queried_enums.contains(&GL_PIXEL_PACK_BUFFER_BINDING));
+            });
         }
     }
 }
@@ -1481,5 +2148,19 @@ mod common_tests {
         assert_eq!(fbo_status_name(0x8CD6), "GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT");
         assert_eq!(fbo_status_name(0x8CDD), "GL_FRAMEBUFFER_UNSUPPORTED");
         assert_eq!(fbo_status_name(0x0000), "GL_FRAMEBUFFER_UNKNOWN");
+    }
+
+    #[test]
+    fn gl_state_and_pbo_constants_match_gles3_spec() {
+        assert_eq!(super::GL_PACK_ALIGNMENT, 0x0D05);
+        assert_eq!(super::GL_DRAW_FRAMEBUFFER, 0x8CA9);
+        assert_eq!(super::GL_READ_FRAMEBUFFER, 0x8CA8);
+        assert_eq!(super::GL_DRAW_FRAMEBUFFER_BINDING, 0x8CA6);
+        assert_eq!(super::GL_READ_FRAMEBUFFER_BINDING, 0x8CAA);
+        assert_eq!(super::GL_FRAMEBUFFER_BINDING, 0x8CA6);
+        assert_eq!(super::GL_PIXEL_PACK_BUFFER, 0x88EB);
+        assert_eq!(super::GL_PIXEL_PACK_BUFFER_BINDING, 0x88ED);
+        assert_eq!(super::GL_STREAM_READ, 0x88E1);
+        assert_eq!(super::GL_MAP_READ_BIT, 0x0001);
     }
 }

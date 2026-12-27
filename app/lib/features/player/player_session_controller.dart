@@ -90,6 +90,9 @@ class PlayerSessionController extends ChangeNotifier {
   final Future<SaveStateResult> Function(String path, int expectedSessionId)?
       onLoadStateOverride;
   final VideoTextureController videoTexture;
+  final String? savesDirOverride;
+  final String? pathSeparatorOverride;
+  final bool forceZeroCopyPullForTest;
 
   final DateTime _sessionStartedAt = DateTime.now();
   Timer? _raTimer;
@@ -138,6 +141,9 @@ class PlayerSessionController extends ChangeNotifier {
     this.onSaveStateOverride,
     this.onLoadStateOverride,
     VideoTextureController? videoTextureController,
+    this.savesDirOverride,
+    this.pathSeparatorOverride,
+    this.forceZeroCopyPullForTest = false,
   }) : videoTexture = videoTextureController ?? VideoTextureController() {
     if (initialCanSaveState != null) {
       _canSaveState = initialCanSaveState!;
@@ -175,9 +181,9 @@ class PlayerSessionController extends ChangeNotifier {
       _filter == FilterMode.crisp &&
       shaderPreset == VideoShaderPreset.none;
 
-  bool get _canUseWindowsZeroCopyPull =>
-      !kIsWeb &&
-      Platform.isWindows &&
+  bool get _canUseNativeZeroCopyPull =>
+      ((!kIsWeb && (Platform.isWindows || Platform.isAndroid)) ||
+          forceZeroCopyPullForTest) &&
       useNativeTexture &&
       videoTexture.isPullFromBridgeAvailable;
 
@@ -215,14 +221,24 @@ class PlayerSessionController extends ChangeNotifier {
     }
   }
 
+  String _joinSavePath(String fileName) {
+    final sep = pathSeparatorOverride ?? Platform.pathSeparator;
+    final rawDir = savesDirOverride ?? NativeBridge.instance.savesDir;
+    final cleanDir = rawDir.replaceAll(RegExp(r'[/\\]+$'), '');
+    if (cleanDir.isEmpty) {
+      return fileName;
+    }
+    return '$cleanDir$sep$fileName';
+  }
+
   String statePath(int slot) {
     final safeName = gameTitle.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    return '${NativeBridge.instance.savesDir}\\${safeName}_slot$slot.state';
+    return _joinSavePath('${safeName}_slot$slot.state');
   }
 
   String thumbPath(int slot) {
     final safeName = gameTitle.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    return '${NativeBridge.instance.savesDir}\\${safeName}_slot$slot.png';
+    return _joinSavePath('${safeName}_slot$slot.png');
   }
 
   int elapsedSeconds() =>
@@ -546,7 +562,7 @@ class PlayerSessionController extends ChangeNotifier {
 
   void onFrameTick() {
     if (_paused || _decodingFrame || _uploadingTexture || _disposed) return;
-    if (_canUseWindowsZeroCopyPull) {
+    if (_canUseNativeZeroCopyPull) {
       unawaited(_pullBridgeFrame());
       return;
     }

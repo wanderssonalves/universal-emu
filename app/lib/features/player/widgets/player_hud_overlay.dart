@@ -6,6 +6,161 @@ import '../../../core/theme/console_branding.dart';
 import '../../../core/theme/tokens.dart';
 import '../../settings/widgets/log_viewer_dialog.dart';
 
+/// Isolated HUD compositing layer for [PlayerScreen], grouping top quick bars,
+/// speed badge, RetroAchievements unlock banner, and status toasts into a
+/// single [Stack] so its [RepaintBoundary] never forces video or touch repaints.
+class PlayerHudOverlay extends StatelessWidget {
+  final ConsoleBrand brand;
+  final bool isMobile;
+  final bool showDualQuickBar;
+  final bool dualSwapped;
+  final bool dualPrimaryOnRight;
+  final bool dualLidClosed;
+  final bool dualMicActive;
+  final VoidCallback? onSwapDualScreens;
+  final VoidCallback? onCycleDualLayout;
+  final VoidCallback? onToggleDualPrimarySide;
+  final ValueChanged<bool>? onDualMicBlowChanged;
+  final VoidCallback? onToggleDualLid;
+  final bool showMobileQuickBar;
+  final bool mobileQuickBarExpanded;
+  final bool canSaveState;
+  final double speed;
+  final VoidCallback onExpandMobileQuickBar;
+  final VoidCallback onCollapseMobileQuickBar;
+  final VoidCallback onQuickSave;
+  final VoidCallback onQuickLoad;
+  final VoidCallback onToggleSpeed;
+  final VoidCallback onEditLayout;
+  final VoidCallback onOpenMenu;
+  final VoidCallback onExit;
+  final Map<String, dynamic>? raBanner;
+  final String? toastMessage;
+
+  const PlayerHudOverlay({
+    super.key,
+    required this.brand,
+    required this.isMobile,
+    required this.showDualQuickBar,
+    required this.dualSwapped,
+    required this.dualPrimaryOnRight,
+    required this.dualLidClosed,
+    required this.dualMicActive,
+    this.onSwapDualScreens,
+    this.onCycleDualLayout,
+    this.onToggleDualPrimarySide,
+    this.onDualMicBlowChanged,
+    this.onToggleDualLid,
+    required this.showMobileQuickBar,
+    required this.mobileQuickBarExpanded,
+    required this.canSaveState,
+    required this.speed,
+    required this.onExpandMobileQuickBar,
+    required this.onCollapseMobileQuickBar,
+    required this.onQuickSave,
+    required this.onQuickLoad,
+    required this.onToggleSpeed,
+    required this.onEditLayout,
+    required this.onOpenMenu,
+    required this.onExit,
+    this.raBanner,
+    this.toastMessage,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (showDualQuickBar &&
+            onSwapDualScreens != null &&
+            onCycleDualLayout != null &&
+            onToggleDualPrimarySide != null &&
+            onDualMicBlowChanged != null &&
+            onToggleDualLid != null)
+          DualScreenQuickBar(
+            brand: brand,
+            isMobile: isMobile,
+            swapped: dualSwapped,
+            primaryOnRight: dualPrimaryOnRight,
+            lidClosed: dualLidClosed,
+            micActive: dualMicActive,
+            onSwapScreens: onSwapDualScreens!,
+            onCycleLayout: onCycleDualLayout!,
+            onTogglePrimarySide: onToggleDualPrimarySide!,
+            onMicBlowChanged: onDualMicBlowChanged!,
+            onToggleLid: onToggleDualLid!,
+          ),
+        if (showMobileQuickBar)
+          PlayerMobileQuickBar(
+            brand: brand,
+            expanded: mobileQuickBarExpanded,
+            canSaveState: canSaveState,
+            speed: speed,
+            onExpand: onExpandMobileQuickBar,
+            onCollapse: onCollapseMobileQuickBar,
+            onQuickSave: onQuickSave,
+            onQuickLoad: onQuickLoad,
+            onToggleSpeed: onToggleSpeed,
+            onEditLayout: onEditLayout,
+            onOpenMenu: onOpenMenu,
+            onExit: onExit,
+          ),
+        if (speed > 1.0)
+          Positioned(
+            top: 12,
+            right: 12,
+            child: SafeArea(
+              child: IgnorePointer(
+                child: Container(
+                  key: const ValueKey('player-speed-badge'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.scrim.withValues(alpha: 0.68),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: brand.primary.withValues(alpha: 0.7),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.fast_forward_rounded,
+                        size: 13,
+                        color: brand.primary,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        speed == speed.roundToDouble()
+                            ? '${speed.toInt()}x'
+                            : '${speed.toStringAsFixed(1)}x',
+                        style: AppTypography.mono.copyWith(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.text,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (raBanner != null) PlayerAchievementBanner(banner: raBanner!),
+        if (toastMessage != null)
+          PlayerToastBanner(
+            brand: brand,
+            message: toastMessage!,
+          ),
+      ],
+    );
+  }
+}
+
 /// Top floating mobile quick-action pill and expandable toolbar.
 class PlayerMobileQuickBar extends StatelessWidget {
   final ConsoleBrand brand;
@@ -539,7 +694,7 @@ class PlayerViewportPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(Spacing.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,

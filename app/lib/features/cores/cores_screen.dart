@@ -64,6 +64,7 @@ class _CoresScreenState extends State<CoresScreen> with WidgetsBindingObserver {
 
   static const List<String> _externalConsoleOrder = <String>[
     'ue_switch',
+    'citra',
     'ue_vita',
     'ue_wiiu',
     'ue_ps3',
@@ -160,7 +161,11 @@ class _CoresScreenState extends State<CoresScreen> with WidgetsBindingObserver {
     String packageName,
   ) async {
     setState(() {
-      _preferredExternalPackages[coreId] = packageName;
+      if (packageName.isEmpty) {
+        _preferredExternalPackages.remove(coreId);
+      } else {
+        _preferredExternalPackages[coreId] = packageName;
+      }
     });
     if (widget.externalEmulatorsOverride == null) {
       await AndroidExternalLauncher.savePreferredPackage(coreId, packageName);

@@ -899,6 +899,7 @@ dependencies = [
  "crossbeam-channel",
  "flate2",
  "gilrs",
+ "libc",
  "libloading",
  "log",
  "retroachievements",

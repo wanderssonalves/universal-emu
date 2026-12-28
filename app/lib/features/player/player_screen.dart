@@ -13,7 +13,6 @@ import '../../core/profile/player_profile.dart';
 import '../../core/settings/per_game_settings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
-import '../../core/theme/tokens.dart';
 import 'cheats_manager.dart';
 import 'mobile_touch_controls.dart';
 import 'player_session_controller.dart';
@@ -70,6 +69,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     with WidgetsBindingObserver, TickerProviderStateMixin {
   static const MethodChannel _windowChannel =
       MethodChannel('universal_emu/window');
+  static const MethodChannel _androidChannel =
+      MethodChannel('universal_emu/android');
 
   late final PlayerSessionController _session;
   final FocusNode _focusNode = FocusNode();
@@ -356,6 +357,16 @@ class _PlayerScreenState extends State<PlayerScreen>
     _session.onFrameTick();
   }
 
+  void _setAndroidKeepScreenOn(bool enabled) {
+    if (kIsWeb || !Platform.isAndroid) return;
+    _androidChannel
+        .invokeMethod<bool>(
+          'setKeepScreenOn',
+          <String, dynamic>{'enabled': enabled},
+        )
+        .catchError((_) => false);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
@@ -363,12 +374,14 @@ class _PlayerScreenState extends State<PlayerScreen>
     } else if (state == AppLifecycleState.resumed) {
       if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+        _setAndroidKeepScreenOn(true);
       }
     }
   }
 
   Future<void> _enterFullscreen() async {
     if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      _setAndroidKeepScreenOn(true);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       return;
     }
@@ -495,6 +508,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _frameTicker = null;
     _session.dispose();
     if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      _setAndroidKeepScreenOn(false);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
     if (_enteredFullscreenOnBoot) {
@@ -696,24 +710,10 @@ class _PlayerScreenState extends State<PlayerScreen>
               fit: StackFit.expand,
               children: [
                 Container(color: AppColors.bg),
-                primaryViewport,
-                if (dualProfile != null &&
-                    !_showMenu &&
-                    !_editingTouchLayout &&
-                    !_editingDualCustomLayout)
-                  DualScreenQuickBar(
-                    brand: brand,
-                    isMobile: isMobile,
-                    swapped: _dualSwapped,
-                    primaryOnRight: _dualPrimaryOnRight,
-                    lidClosed: _dualLidClosed,
-                    micActive: _dualMicActive,
-                    onSwapScreens: _swapDualScreens,
-                    onCycleLayout: () => _cycleDualLayout(screenSize),
-                    onTogglePrimarySide: _toggleDualPrimarySide,
-                    onMicBlowChanged: _setDualMicBlow,
-                    onToggleLid: _toggleDualLid,
-                  ),
+                RepaintBoundary(
+                  key: const ValueKey('player-video-repaint-boundary'),
+                  child: primaryViewport,
+                ),
                 if (_editingDualCustomLayout)
                   Positioned(
                     bottom: 18,
@@ -738,30 +738,51 @@ class _PlayerScreenState extends State<PlayerScreen>
                     ),
                   ),
                 if (showVirtualControls && !_showMenu)
-                  MobileTouchControls(
-                    brand: brand,
-                    coreId: widget.coreId,
-                    system: widget.system,
-                    isEditing: _editingTouchLayout,
-                    hapticsEnabled: _touchHapticsEnabled,
-                    speed: _session.speed,
-                    onToggleFastForward: _session.toggleFastForward,
-                    onRewind: _triggerRewind,
-                    rewindBlockedByHardcore: _rewindBlockedByHardcore,
-                    onExitEditor: () {
-                      setState(() => _editingTouchLayout = false);
-                      _session.showToast('Layout touch salvo');
-                    },
-                    onButton: _session.setButton,
+                  RepaintBoundary(
+                    key: const ValueKey('player-touch-repaint-boundary'),
+                    child: MobileTouchControls(
+                      brand: brand,
+                      coreId: widget.coreId,
+                      system: widget.system,
+                      isEditing: _editingTouchLayout,
+                      hapticsEnabled: _touchHapticsEnabled,
+                      speed: _session.speed,
+                      onToggleFastForward: _session.toggleFastForward,
+                      onRewind: _triggerRewind,
+                      rewindBlockedByHardcore: _rewindBlockedByHardcore,
+                      onExitEditor: () {
+                        setState(() => _editingTouchLayout = false);
+                        _session.showToast('Layout touch salvo');
+                      },
+                      onButton: _session.setButton,
+                    ),
                   ),
-                if (isMobile && !_showMenu && !_editingTouchLayout)
-                  PlayerMobileQuickBar(
+                RepaintBoundary(
+                  key: const ValueKey('player-hud-repaint-boundary'),
+                  child: PlayerHudOverlay(
                     brand: brand,
-                    expanded: _showMobileQuickBar,
+                    isMobile: isMobile,
+                    showDualQuickBar: dualProfile != null &&
+                        !_showMenu &&
+                        !_editingTouchLayout &&
+                        !_editingDualCustomLayout,
+                    dualSwapped: _dualSwapped,
+                    dualPrimaryOnRight: _dualPrimaryOnRight,
+                    dualLidClosed: _dualLidClosed,
+                    dualMicActive: _dualMicActive,
+                    onSwapDualScreens: _swapDualScreens,
+                    onCycleDualLayout: () => _cycleDualLayout(screenSize),
+                    onToggleDualPrimarySide: _toggleDualPrimarySide,
+                    onDualMicBlowChanged: _setDualMicBlow,
+                    onToggleDualLid: _toggleDualLid,
+                    showMobileQuickBar:
+                        isMobile && !_showMenu && !_editingTouchLayout,
+                    mobileQuickBarExpanded: _showMobileQuickBar,
                     canSaveState: _session.canSaveState,
                     speed: _session.speed,
-                    onExpand: () => setState(() => _showMobileQuickBar = true),
-                    onCollapse: () =>
+                    onExpandMobileQuickBar: () =>
+                        setState(() => _showMobileQuickBar = true),
+                    onCollapseMobileQuickBar: () =>
                         setState(() => _showMobileQuickBar = false),
                     onQuickSave: () {
                       setState(() => _showMobileQuickBar = false);
@@ -786,58 +807,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                       });
                     },
                     onExit: _exitPlayer,
+                    raBanner: _session.raBanner,
+                    toastMessage: _session.toastMessage,
                   ),
-                if (_session.speed > 1.0)
-                  Positioned(
-                    top: 12,
-                    right: 12,
-                    child: SafeArea(
-                      child: IgnorePointer(
-                        child: Container(
-                          key: const ValueKey('player-speed-badge'),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.scrim.withValues(alpha: 0.68),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: brand.primary.withValues(alpha: 0.7),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.fast_forward_rounded,
-                                size: 13,
-                                color: brand.primary,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                _session.speed == _session.speed.roundToDouble()
-                                    ? '${_session.speed.toInt()}x'
-                                    : '${_session.speed.toStringAsFixed(1)}x',
-                                style: AppTypography.mono.copyWith(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.text,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                if (_session.raBanner != null)
-                  PlayerAchievementBanner(banner: _session.raBanner!),
-                if (_session.toastMessage != null)
-                  PlayerToastBanner(
-                    brand: brand,
-                    message: _session.toastMessage!,
-                  ),
+                ),
                 if (_showMenu)
                   PlayerQuickMenu(
                     brand: brand,

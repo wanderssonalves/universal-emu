@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use crate::ffi_types::RETRO_HW_FRAME_BUFFER_VALID;
 use crate::video::convert_to_rgba8888;
 
-use super::{ACTIVE_CTX, PROBE_RATE};
+use super::{take_skip_video_readback, ACTIVE_CTX, PROBE_RATE};
 
 /// Callback de atualização de vídeo libretro.
 ///
@@ -41,6 +41,9 @@ pub unsafe extern "C" fn video_refresh_callback(
                     gl.ensure_size(width, height);
                     return;
                 }
+                if crate::PROBE.get().is_none() && take_skip_video_readback() {
+                    return;
+                }
                 if let Ok(mut fb) = ctx.framebuffer.write() {
                     fb.width = width;
                     fb.height = height;
@@ -58,6 +61,10 @@ pub unsafe extern "C" fn video_refresh_callback(
     }
 
     if pitch == 0 {
+        return;
+    }
+
+    if crate::PROBE.get().is_none() && take_skip_video_readback() {
         return;
     }
 

@@ -2,6 +2,7 @@
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -355,8 +356,15 @@ struct RaState {
 
 unsafe impl Send for RaState {}
 
+static RA_ACTIVE: AtomicBool = AtomicBool::new(false);
 static RA_STATE: OnceLock<Mutex<RaState>> = OnceLock::new();
 static HTTP_CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+
+/// Retorna `true` somente quando há sessão autenticada ativa no RetroAchievements.
+/// Permite fast-path lock-free a 60 Hz na thread de emulação quando deslogado.
+pub fn is_active() -> bool {
+    RA_ACTIVE.load(Ordering::Acquire)
+}
 
 fn lock_recover<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -658,7 +666,9 @@ pub fn login_with_password(username: &str, password: &str) -> Result<RaUserInfo,
     run_async_wait(|client, cb, ud| unsafe {
         rc_client_begin_login_with_password(client, u.as_ptr(), p.as_ptr(), cb, ud);
     })?;
-    get_user_info().ok_or_else(|| "Usuário não autenticado".to_string())
+    let info = get_user_info().ok_or_else(|| "Usuário não autenticado".to_string())?;
+    RA_ACTIVE.store(true, Ordering::Release);
+    Ok(info)
 }
 
 pub fn login_with_token(username: &str, token: &str) -> Result<RaUserInfo, String> {
@@ -667,13 +677,18 @@ pub fn login_with_token(username: &str, token: &str) -> Result<RaUserInfo, Strin
     run_async_wait(|client, cb, ud| unsafe {
         rc_client_begin_login_with_token(client, u.as_ptr(), t.as_ptr(), cb, ud);
     })?;
-    get_user_info().ok_or_else(|| "Sessão expirada".to_string())
+    let info = get_user_info().ok_or_else(|| "Sessão expirada".to_string())?;
+    RA_ACTIVE.store(true, Ordering::Release);
+    Ok(info)
 }
 
 pub fn logout() {
-    let guard = lock_recover(state_lock());
-    unsafe {
-        rc_client_logout(guard.client.0);
+    RA_ACTIVE.store(false, Ordering::Release);
+    if let Some(lock) = RA_STATE.get() {
+        let guard = lock_recover(lock);
+        unsafe {
+            rc_client_logout(guard.client.0);
+        }
     }
 }
 
@@ -825,6 +840,9 @@ pub fn unload_game() {
 }
 
 pub fn do_frame() {
+    if !RA_ACTIVE.load(Ordering::Relaxed) {
+        return;
+    }
     if let Ok(guard) = state_lock().try_lock() {
         unsafe {
             rc_client_do_frame(guard.client.0);
@@ -833,6 +851,9 @@ pub fn do_frame() {
 }
 
 pub fn idle() {
+    if !RA_ACTIVE.load(Ordering::Relaxed) {
+        return;
+    }
     if let Ok(guard) = state_lock().try_lock() {
         unsafe {
             rc_client_idle(guard.client.0);
@@ -877,5 +898,23 @@ pub fn console_id_from_system(system: &str) -> u32 {
         "PSP" => 41,
         "Nintendo 3DS" => 62,
         _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ra_inactive_by_default_and_do_frame_skips_init_and_lock() {
+        assert!(!is_active());
+        do_frame();
+        idle();
+        logout();
+        assert!(!is_active());
+        assert!(
+            RA_STATE.get().is_none(),
+            "do_frame/idle/logout must not initialize or lock RA_STATE when logged out"
+        );
     }
 }

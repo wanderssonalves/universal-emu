@@ -9,7 +9,9 @@ use crate::rewind::RewindBuffer;
 use crate::state_io::StateOpStatus;
 
 use super::rom_prep::{dolphin_needs_nunchuk, normalize_prosystem_header};
-use super::worker_loop::{execute_load_state, execute_save_state, try_capture_rewind_frame};
+use super::worker_loop::{
+    execute_load_state, execute_save_state, next_readback_skip_state, try_capture_rewind_frame,
+};
 use super::*;
 
 fn test_temp_dir(name: &str) -> PathBuf {
@@ -312,4 +314,36 @@ fn rewind_capture_skips_heavy_cores_and_caches_unsupported_serialize_size() {
     );
     assert_eq!(ok_supported, Some(true));
     assert_eq!(buf.len(), 1);
+}
+
+#[test]
+fn smart_readback_skip_caps_at_two_consecutive_frames_and_resets_when_on_budget() {
+    let budget = Duration::from_micros(16_667); // ~60 FPS
+    let on_time = Duration::from_millis(14);
+    let slightly_over_within_margin = Duration::from_millis(19); // <= 19.167ms (1.15x)
+    let heavy_frame = Duration::from_millis(24); // > 1.15x budget
+
+    assert_eq!(next_readback_skip_state(on_time, budget, 0), (false, 0));
+    assert_eq!(
+        next_readback_skip_state(slightly_over_within_margin, budget, 0),
+        (false, 0)
+    );
+
+    // 1st heavy frame -> skip 1
+    let (skip1, count1) = next_readback_skip_state(heavy_frame, budget, 0);
+    assert!(skip1);
+    assert_eq!(count1, 1);
+
+    // 2nd consecutive heavy frame -> skip 2
+    let (skip2, count2) = next_readback_skip_state(heavy_frame, budget, count1);
+    assert!(skip2);
+    assert_eq!(count2, 2);
+
+    // 3rd consecutive heavy frame -> forced readback (caps at 2 consecutive skips)
+    let (skip3, count3) = next_readback_skip_state(heavy_frame, budget, count2);
+    assert!(!skip3);
+    assert_eq!(count3, 0);
+
+    // Recovery after 1 skip resets streak immediately when frame finishes on budget
+    assert_eq!(next_readback_skip_state(on_time, budget, 1), (false, 0));
 }

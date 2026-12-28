@@ -119,6 +119,17 @@ class MainActivity : FlutterFragmentActivity() {
                     call.argument<String>("url"),
                     result,
                 )
+                "setKeepScreenOn" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: (call.arguments as? Boolean) ?: false
+                    runOnUiThread {
+                        if (enabled) {
+                            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                    }
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }

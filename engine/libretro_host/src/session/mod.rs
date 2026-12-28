@@ -1,6 +1,7 @@
 //! Sessão de emulação em thread dedicada (60 FPS) com comandos lock-free e Save States.
 
 pub mod rom_prep;
+pub mod thread_perf;
 pub mod worker_loop;
 
 #[cfg(test)]
@@ -32,7 +33,8 @@ pub fn next_op_id() -> u64 {
 
 /// Retorna `true` se o usuário está autenticado no RetroAchievements com modo Hardcore ativo.
 pub fn is_ra_hardcore_active() -> bool {
-    retroachievements::get_user_info().is_some_and(|u| u.hardcore)
+    retroachievements::is_active()
+        && retroachievements::get_user_info().is_some_and(|u| u.hardcore)
 }
 
 fn format_game_load_error(
@@ -231,6 +233,7 @@ impl CoreSession {
         let worker = thread::Builder::new()
             .name("universal-emu-core".to_string())
             .spawn(move || {
+                thread_perf::apply_emulation_thread_perf();
                 run_core_with_panic_guard(
                     &core_name_for_thread,
                     &rom_name_for_thread,

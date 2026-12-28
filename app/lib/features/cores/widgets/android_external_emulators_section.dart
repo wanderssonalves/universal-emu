@@ -169,25 +169,33 @@ class _ExternalEmulatorCard extends StatelessWidget {
     final installedApps =
         emulators.where((e) => e.installed).toList(growable: false);
 
-    ExternalEmulatorInfo? activeApp;
-    if (installedApps.isNotEmpty) {
-      if (preferredPackageName != null && preferredPackageName!.isNotEmpty) {
-        for (final app in installedApps) {
-          if (app.packageName == preferredPackageName) {
-            activeApp = app;
-            break;
-          }
+    ExternalEmulatorInfo? preferredInstalledApp;
+    if (installedApps.isNotEmpty &&
+        preferredPackageName != null &&
+        preferredPackageName!.isNotEmpty) {
+      for (final app in installedApps) {
+        if (app.packageName == preferredPackageName) {
+          preferredInstalledApp = app;
+          break;
         }
       }
-      activeApp ??= installedApps.first;
     }
+
+    final ExternalEmulatorInfo? activeApp = preferredInstalledApp ??
+        (installedApps.isNotEmpty ? installedApps.first : null);
 
     final primaryCatalogApp = emulators.first;
     final isInstalled = activeApp != null;
     final isOptionalPs2 = coreId == 'pcsx2';
-    final title = isOptionalPs2
-        ? '${brand.deviceName} (NetherSX2 / AetherSX2)'
-        : brand.deviceName;
+    final isOptional3ds = coreId == 'citra';
+    final isOptionalCore = isOptionalPs2 ||
+        isOptional3ds ||
+        AndroidExternalLauncher.optionalExternalCoreIds.contains(coreId);
+    final title = isOptional3ds
+        ? '${brand.deviceName} (Azahar / Lime3DS · Vulkan)'
+        : isOptionalPs2
+            ? '${brand.deviceName} (NetherSX2 / AetherSX2)'
+            : brand.deviceName;
     final connectedPrefix =
         l10n?.externalLauncherConnectedPrefix ?? 'Conectado';
     final externalBadge = l10n?.externalLauncherExternalBadge ?? 'App Externo';
@@ -202,6 +210,17 @@ class _ExternalEmulatorCard extends StatelessWidget {
         .map((e) => e.displayName)
         .toSet()
         .join(' · ');
+    final subtitleText = isOptional3ds
+        ? 'Opcional · Alternativa Vulkan + Async Shaders ao Citra integrado (ideal para GPUs Mali/intermediárias)'
+        : isOptionalPs2
+            ? (l10n?.externalLauncherPs2OptionalNote ??
+                'Opcional · Alternativa externa ao Play! integrado')
+            : compatibleNames;
+    final showSelectorDropdown = (isOptionalCore && installedApps.isNotEmpty) ||
+        installedApps.length > 1;
+    final selectedDropdownValue = isOptionalCore
+        ? (preferredInstalledApp?.packageName ?? '')
+        : (activeApp?.packageName ?? '');
 
     return Container(
       padding: const EdgeInsets.symmetric(
@@ -271,11 +290,8 @@ class _ExternalEmulatorCard extends StatelessWidget {
                     ),
                     const SizedBox(height: Spacing.xs),
                     Text(
-                      isOptionalPs2
-                          ? (l10n?.externalLauncherPs2OptionalNote ??
-                              'Opcional · Alternativa externa ao Play! integrado')
-                          : compatibleNames,
-                      maxLines: 2,
+                      subtitleText,
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.caption.copyWith(
                         fontSize: 11.5,
@@ -287,7 +303,7 @@ class _ExternalEmulatorCard extends StatelessWidget {
               ),
             ],
           ),
-          if (installedApps.length > 1) ...[
+          if (showSelectorDropdown) ...[
             const SizedBox(height: Spacing.sm),
             Wrap(
               spacing: Spacing.sm,
@@ -313,7 +329,7 @@ class _ExternalEmulatorCard extends StatelessWidget {
                   ),
                   child: DropdownButtonHideUnderline(
                     child: DropdownButton<String>(
-                      value: activeApp!.packageName,
+                      value: selectedDropdownValue,
                       isDense: true,
                       dropdownColor: AppColors.surfaceAlt,
                       style: AppTypography.caption.copyWith(
@@ -321,12 +337,26 @@ class _ExternalEmulatorCard extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                       items: [
+                        if (isOptionalCore)
+                          DropdownMenuItem<String>(
+                            value: '',
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 220),
+                              child: const Text(
+                                'Motor integrado (Libretro)',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
                         for (final app in installedApps)
                           DropdownMenuItem<String>(
                             value: app.packageName,
-                            child: Text(
-                              app.displayName,
-                              overflow: TextOverflow.ellipsis,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 220),
+                              child: Text(
+                                app.displayName,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           ),
                       ],
@@ -346,9 +376,9 @@ class _ExternalEmulatorCard extends StatelessWidget {
             spacing: Spacing.sm,
             runSpacing: Spacing.xs,
             children: [
-              if (isInstalled)
+              if (activeApp != null)
                 FocusableButton(
-                  onPressed: () => onOpenApp(activeApp!),
+                  onPressed: () => onOpenApp(activeApp),
                   backgroundColor: AppColors.accent,
                   borderColor: AppColors.accent,
                   foregroundColor: AppColors.onAccent,

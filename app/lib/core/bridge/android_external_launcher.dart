@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'native_bridge.dart';
 
 class ExternalEmulatorInfo {
-  final String coreId; // 'ue_switch', 'ue_vita', 'ue_wiiu', 'ue_ps3', 'pcsx2'
+  final String coreId; // 'ue_switch', 'citra', 'ue_vita', 'ue_wiiu', 'ue_ps3', 'pcsx2'
   final String packageName;
   final String displayName;
   final bool installed;
@@ -83,6 +83,7 @@ class AndroidExternalLauncher {
 
   static const Set<String> optionalExternalCoreIds = <String>{
     'pcsx2',
+    'citra',
   };
 
   static bool get _isAndroid =>
@@ -284,6 +285,35 @@ class AndroidExternalLauncher {
         displayName: 'Yuzu',
         installed: false,
         officialUrl: 'https://github.com/yuzu-emu/yuzu-android',
+      ),
+      // 3DS optional external (Vulkan + Async Shaders)
+      ExternalEmulatorInfo(
+        coreId: 'citra',
+        packageName: 'org.azahar_emu.azahar',
+        displayName: 'Azahar',
+        installed: false,
+        officialUrl: 'https://github.com/azahar-emu/azahar',
+      ),
+      ExternalEmulatorInfo(
+        coreId: 'citra',
+        packageName: 'io.github.azahar_emu.azahar',
+        displayName: 'Azahar (GitHub)',
+        installed: false,
+        officialUrl: 'https://github.com/azahar-emu/azahar',
+      ),
+      ExternalEmulatorInfo(
+        coreId: 'citra',
+        packageName: 'io.github.lime3ds.android',
+        displayName: 'Lime3DS',
+        installed: false,
+        officialUrl: 'https://github.com/Lime3DS/lime3ds-archive',
+      ),
+      ExternalEmulatorInfo(
+        coreId: 'citra',
+        packageName: 'io.github.mandarine3ds.mandarine',
+        displayName: 'Mandarine',
+        installed: false,
+        officialUrl: 'https://github.com/mandarine3ds/mandarine',
       ),
       // PS Vita
       ExternalEmulatorInfo(

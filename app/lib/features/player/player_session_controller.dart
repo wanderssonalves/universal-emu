@@ -178,6 +178,22 @@ class PlayerSessionController extends ChangeNotifier {
   String? get statusMessage => _statusMessage;
   int get thumbVersion => _thumbVersion;
   bool get physicalControllerConnected => _physicalControllerConnected;
+  @visibleForTesting
+  bool get isRaTimerActive => _raTimer?.isActive ?? false;
+
+  @visibleForTesting
+  void syncRaTimerWithProfile({bool? raConnectedOverride}) {
+    _raTimer?.cancel();
+    final connected =
+        raConnectedOverride ?? PlayerProfileStore.instance.raConnected;
+    if (connected && !_disposed) {
+      _raTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+        _pollRetroAchievements();
+      });
+    } else {
+      _raTimer = null;
+    }
+  }
 
   bool get useNativeTexture =>
       videoTexture.isAvailable &&
@@ -401,10 +417,7 @@ class PlayerSessionController extends ChangeNotifier {
     _canSaveState = initialCanSaveState ?? NativeBridge.instance.canSaveState();
     _safeNotify();
 
-    _raTimer?.cancel();
-    _raTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
-      _pollRetroAchievements();
-    });
+    syncRaTimerWithProfile();
 
     Future<void>.delayed(const Duration(milliseconds: 350), () async {
       if (_disposed ||

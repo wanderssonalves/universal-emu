@@ -64,6 +64,31 @@ class AndroidExternalLauncher(private val activity: Activity) {
             displayName = "Yuzu",
             officialUrl = "https://github.com/yuzu-emu/yuzu-android",
         ),
+        // 3DS optional external (Vulkan + Async Shaders)
+        KnownEmulator(
+            coreId = "citra",
+            packageName = "org.azahar_emu.azahar",
+            displayName = "Azahar",
+            officialUrl = "https://github.com/azahar-emu/azahar",
+        ),
+        KnownEmulator(
+            coreId = "citra",
+            packageName = "io.github.azahar_emu.azahar",
+            displayName = "Azahar (GitHub)",
+            officialUrl = "https://github.com/azahar-emu/azahar",
+        ),
+        KnownEmulator(
+            coreId = "citra",
+            packageName = "io.github.lime3ds.android",
+            displayName = "Lime3DS",
+            officialUrl = "https://github.com/Lime3DS/lime3ds-archive",
+        ),
+        KnownEmulator(
+            coreId = "citra",
+            packageName = "io.github.mandarine3ds.mandarine",
+            displayName = "Mandarine",
+            officialUrl = "https://github.com/mandarine3ds/mandarine",
+        ),
         // PS Vita
         KnownEmulator(
             coreId = "ue_vita",
@@ -373,6 +398,17 @@ class AndroidExternalLauncher(private val activity: Activity) {
                 pkgLower == "aenu.aps3e" -> {
                 if (uri != null) {
                     intent.setDataAndType(uri, "*/*")
+                }
+            }
+            coreId == "citra" ||
+                pkgLower.contains("azahar") ||
+                pkgLower.contains("lime3ds") ||
+                pkgLower.contains("mandarine") -> {
+                if (uri != null) {
+                    intent.setDataAndType(uri, "*/*")
+                }
+                if (!romPath.isNullOrBlank()) {
+                    intent.putExtra("romPath", romPath)
                 }
             }
             coreId == "ue_switch" ||

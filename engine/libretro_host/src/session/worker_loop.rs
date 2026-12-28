@@ -15,8 +15,9 @@ use crate::callbacks::{
     audio_sample_batch_callback, audio_sample_callback, clear_all_rumble, current_fps,
     environment_callback, get_memory_map_descriptors, input_poll_callback, input_state_callback,
     install_context, notify_hw_context_destroy, notify_hw_context_reset, set_audio_volume,
-    set_switch_mode, set_system_av_info, swap_disc, tick_motion_and_touch, trigger_shake_or_touch,
-    update_analog_axes, update_input_bitmask, video_refresh_callback, CallbackContext,
+    set_skip_next_video_readback, set_switch_mode, set_system_av_info, swap_disc,
+    tick_motion_and_touch, trigger_shake_or_touch, update_analog_axes, update_input_bitmask,
+    video_refresh_callback, CallbackContext,
 };
 use crate::ffi_types::*;
 use crate::rewind::{default_rewind_enabled, RewindBuffer, REWIND_CAPTURE_INTERVAL_FRAMES};
@@ -28,6 +29,21 @@ use super::rom_prep::{
     is_dolphin_core, load_core_library, normalize_prosystem_header, prepare_rom_for_core,
 };
 use super::{is_ra_hardcore_active, EmuCommand, HostError, SessionConfig};
+
+/// Decide se a leitura de pixels (`glReadPixels` / cópia RGBA) do próximo quadro deve ser
+/// pulada quando o frame atual estourou `1.15x` do orçamento de tempo, limitando a no máximo
+/// 2 skips consecutivos para preservar fluidez visual e áudio em 100% da velocidade real.
+pub(crate) fn next_readback_skip_state(
+    elapsed: Duration,
+    frame_duration: Duration,
+    consecutive_skips: u8,
+) -> (bool, u8) {
+    if elapsed > frame_duration.mul_f64(1.15) && consecutive_skips < 2 {
+        (true, consecutive_skips + 1)
+    } else {
+        (false, 0)
+    }
+}
 
 pub(super) fn try_capture_rewind_frame<FSz, FSer>(
     rewind_supported: bool,
@@ -393,6 +409,7 @@ pub(super) fn run_core_thread(
         let mut rewind_buf = RewindBuffer::new();
         rewind_buf.set_enabled(rewind_supported && default_rewind_enabled());
         let mut frame_counter: u64 = 0;
+        let mut consecutive_readback_skips: u8 = 0;
         let mut running = true;
 
         #[cfg(target_os = "windows")]
@@ -642,6 +659,15 @@ pub(super) fn run_core_thread(
             let target_fps = (current_fps() * fast_forward as f64).max(1.0);
             let frame_duration = Duration::from_secs_f64(1.0 / target_fps);
             let elapsed = frame_start.elapsed();
+            if cfg!(target_os = "android") && crate::PROBE.get().is_none() {
+                let (skip_next, next_skips) = next_readback_skip_state(
+                    elapsed,
+                    frame_duration,
+                    consecutive_readback_skips,
+                );
+                consecutive_readback_skips = next_skips;
+                set_skip_next_video_readback(skip_next);
+            }
             if elapsed < frame_duration {
                 #[cfg(target_os = "android")]
                 {

@@ -8,6 +8,7 @@ use crate::audio::AudioRing;
 use crate::ffi_types::*;
 use crate::video::{FrameBuffer, PixelFormat};
 
+use super::core_defaults::lookup_hardcoded_core_var_for_platform;
 use super::env_cb::{resolve_hw_render_profile, RETRO_HW_CONTEXT_OPENGLES_VERSION};
 use super::input_cb::{RetroSensorInterface, POINTER_PRESSED};
 use super::*;
@@ -617,4 +618,154 @@ fn software_video_refresh_marks_top_left_origin() {
     assert_eq!(guard.pixels_rgba, vec![0x11, 0x22, 0x33, 255]);
     drop(guard);
     clear_context();
+}
+
+#[test]
+fn citra_3ds_and_android_core_defaults_eliminate_stutters_and_create_cache_dirs() {
+    let _guard = lock_callback_tests();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("ue_citra_dirs_{nanos}"));
+    let sys_dir = root.join("system");
+    let sav_dir = root.join("saves");
+    std::fs::create_dir_all(&sys_dir).unwrap();
+    std::fs::create_dir_all(&sav_dir).unwrap();
+
+    install_context(CallbackContext {
+        pixel_format: PixelFormat::ZeroRgb1555,
+        system_dir: CString::new(sys_dir.to_string_lossy().as_ref()).unwrap(),
+        ps2_bios: None,
+        save_dir: CString::new(sav_dir.to_string_lossy().as_ref()).unwrap(),
+        framebuffer: Arc::new(RwLock::new(FrameBuffer::default())),
+        audio: AudioRing::new_silent(48_000.0),
+        av_info: retro_system_av_info::default(),
+        input_bitmasks: [0; 4],
+        analog_axes: [[0; 4]; 4],
+        disk_control: None,
+        hw_render: None,
+        gl_ctx: None,
+        memory_map: Vec::new(),
+        switch_docked: false,
+        switch_controller_profile: 0,
+        vars_dirty: false,
+        shake_frames_remaining: 0,
+        touch_frames_remaining: 0,
+        touch_x: 0,
+        touch_y: 0,
+        core_id: "citra".to_string(),
+        var_value_cache: HashMap::new(),
+    });
+
+    for base in [&sys_dir, &sav_dir] {
+        assert!(base.join("Citra").join("shaders").is_dir());
+        assert!(base.join("Citra").join("cache").join("shaders").is_dir());
+        assert!(base.join("Citra").join("sysdata").is_dir());
+    }
+
+    let expected_android = [
+        // 3DS (Citra)
+        (b"citra_is_new_3ds".as_slice(), "enabled"),
+        (b"citra_use_disk_shader_cache".as_slice(), "enabled"),
+        (b"citra_use_async_shader_compilation".as_slice(), "enabled"),
+        (b"citra_use_async_presentation".as_slice(), "enabled"),
+        (b"citra_render_3d".as_slice(), "off"),
+        (b"citra_factor_3d".as_slice(), "0"),
+        (b"citra_filter_mode".as_slice(), "disabled"),
+        (b"citra_texture_filter".as_slice(), "none"),
+        (b"citra_custom_textures".as_slice(), "disabled"),
+        // PSP / N64 / PS1 / SNES on Android
+        (b"ppsspp_block_transfer_gpu".as_slice(), "enabled"),
+        (b"ppsspp_spline_quality".as_slice(), "low"),
+        (b"ppsspp_duplicate_frames".as_slice(), "disabled"),
+        (b"mupen64plus-MultiSampling".as_slice(), "0"),
+        (b"mupen64plus-FXAA".as_slice(), "0"),
+        (b"mupen64plus-HybridFilter".as_slice(), "False"),
+        (b"pcsx_rearmed_async_cd".as_slice(), "enabled"),
+        (b"snes9x_blargg".as_slice(), "disabled"),
+    ];
+
+    ACTIVE_CTX.with(|cell| {
+        let borrow = cell.borrow();
+        let ctx = borrow.as_ref().unwrap();
+        for (key, want) in expected_android {
+            let ptr = lookup_hardcoded_core_var_for_platform(ctx, key, true);
+            assert!(
+                !ptr.is_null(),
+                "expected Android default for {}",
+                String::from_utf8_lossy(key)
+            );
+            let got = unsafe { CStr::from_ptr(ptr).to_str().unwrap() };
+            assert_eq!(got, want, "mismatch for {}", String::from_utf8_lossy(key));
+        }
+
+        // Android-only overrides leave desktop defaults untouched where specified
+        for android_only in [
+            b"ppsspp_spline_quality".as_slice(),
+            b"ppsspp_duplicate_frames".as_slice(),
+            b"mupen64plus-MultiSampling".as_slice(),
+            b"mupen64plus-FXAA".as_slice(),
+            b"mupen64plus-HybridFilter".as_slice(),
+            b"snes9x_blargg".as_slice(),
+        ] {
+            let desktop_ptr = lookup_hardcoded_core_var_for_platform(ctx, android_only, false);
+            assert!(
+                desktop_ptr.is_null(),
+                "expected null on desktop for {}",
+                String::from_utf8_lossy(android_only)
+            );
+        }
+    });
+
+    clear_context();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn skip_next_video_readback_drops_single_frame_copy_and_resets_cleanly() {
+    let _guard = lock_callback_tests();
+    let fb = Arc::new(RwLock::new(FrameBuffer::default()));
+    install_context(CallbackContext {
+        pixel_format: PixelFormat::Xrgb8888,
+        system_dir: CString::new(".").unwrap(),
+        ps2_bios: None,
+        save_dir: CString::new(".").unwrap(),
+        framebuffer: Arc::clone(&fb),
+        audio: AudioRing::new_silent(48_000.0),
+        av_info: retro_system_av_info::default(),
+        input_bitmasks: [0; 4],
+        analog_axes: [[0; 4]; 4],
+        disk_control: None,
+        hw_render: None,
+        gl_ctx: None,
+        memory_map: Vec::new(),
+        switch_docked: false,
+        switch_controller_profile: 0,
+        vars_dirty: false,
+        shake_frames_remaining: 0,
+        touch_frames_remaining: 0,
+        touch_x: 0,
+        touch_y: 0,
+        core_id: String::new(),
+        var_value_cache: HashMap::new(),
+    });
+
+    set_skip_next_video_readback(true);
+    let px1 = 0x00112233u32.to_le_bytes();
+    let px2 = 0x00445566u32.to_le_bytes();
+    unsafe {
+        // First refresh is skipped before touching framebuffer
+        video_refresh_callback(px1.as_ptr().cast(), 1, 1, 4);
+        assert_eq!(fb.read().unwrap().frame_id, 0);
+
+        // Next refresh runs normally without extra intervention
+        video_refresh_callback(px2.as_ptr().cast(), 1, 1, 4);
+    }
+    assert_eq!(fb.read().unwrap().frame_id, 1);
+    assert_eq!(fb.read().unwrap().pixels_rgba, vec![0x44, 0x55, 0x66, 255]);
+
+    set_skip_next_video_readback(true);
+    clear_context();
+    assert!(!take_skip_video_readback());
 }

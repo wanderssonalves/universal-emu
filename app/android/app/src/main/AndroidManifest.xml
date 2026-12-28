@@ -7,6 +7,7 @@
     <application
         android:label="Universal Emu"
         android:name="${applicationName}"
+        android:appCategory="game"
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
         android:requestLegacyExternalStorage="true"
@@ -85,5 +86,10 @@
         <package android:name="aenu.aps3e" />
         <!-- Optional external PS2 emulator -->
         <package android:name="xyz.aethersx2.android" />
+        <!-- Optional external 3DS emulators (Vulkan + Async Shaders) -->
+        <package android:name="org.azahar_emu.azahar" />
+        <package android:name="io.github.azahar_emu.azahar" />
+        <package android:name="io.github.lime3ds.android" />
+        <package android:name="io.github.mandarine3ds.mandarine" />
     </queries>
 </manifest>

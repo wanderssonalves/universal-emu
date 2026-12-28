@@ -37,11 +37,20 @@ pub use video_audio_cb::{
 };
 
 pub(super) static VARS_DIRTY_GLOBAL: AtomicBool = AtomicBool::new(false);
+static SKIP_NEXT_VIDEO_READBACK: AtomicBool = AtomicBool::new(false);
 
 // QA owns a single core per process. Some cores use audio/input threads
 // without the emulation thread's ACTIVE_CTX.
 pub(super) static PROBE_PAD: AtomicU16 = AtomicU16::new(0);
 pub(super) static PROBE_RATE: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_skip_next_video_readback(skip: bool) {
+    SKIP_NEXT_VIDEO_READBACK.store(skip, Ordering::Relaxed);
+}
+
+pub fn take_skip_video_readback() -> bool {
+    SKIP_NEXT_VIDEO_READBACK.swap(false, Ordering::Relaxed)
+}
 
 fn ensure_shader_cache_dirs(system_dir: &CStr, save_dir: &CStr) {
     if let Ok(sys) = system_dir.to_str() {
@@ -61,10 +70,15 @@ fn ensure_shader_cache_dirs(system_dir: &CStr, save_dir: &CStr) {
                 .join("CACHE"),
         );
         let _ = std::fs::create_dir_all(sys_path.join("dc").join("data"));
+        let _ = std::fs::create_dir_all(sys_path.join("Citra").join("shaders"));
+        let _ = std::fs::create_dir_all(sys_path.join("Citra").join("cache").join("shaders"));
+        let _ = std::fs::create_dir_all(sys_path.join("Citra").join("sysdata"));
     }
     if let Ok(sav) = save_dir.to_str() {
         let sav_path = std::path::Path::new(sav);
         let _ = std::fs::create_dir_all(sav_path.join("Citra").join("shaders"));
+        let _ = std::fs::create_dir_all(sav_path.join("Citra").join("cache").join("shaders"));
+        let _ = std::fs::create_dir_all(sav_path.join("Citra").join("sysdata"));
         let _ = std::fs::create_dir_all(sav_path.join("Mupen64plus").join("cache"));
     }
 }
@@ -110,6 +124,7 @@ thread_local! {
 
 pub fn install_context(ctx: CallbackContext) {
     clear_pointer();
+    set_skip_next_video_readback(false);
     ensure_shader_cache_dirs(&ctx.system_dir, &ctx.save_dir);
     core_options::init_core_options_session(&ctx.core_id, &ctx.system_dir);
     ACTIVE_CTX.with(|cell| {
@@ -119,6 +134,7 @@ pub fn install_context(ctx: CallbackContext) {
 
 pub fn clear_context() {
     clear_pointer();
+    set_skip_next_video_readback(false);
     core_options::clear_core_options_session();
     ACTIVE_CTX.with(|cell| {
         *cell.borrow_mut() = None;

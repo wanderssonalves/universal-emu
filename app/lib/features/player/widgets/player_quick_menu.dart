@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
 import '../../../core/theme/tokens.dart';
+import '../../../l10n/app_localizations.dart';
 import '../player_screen.dart';
 import 'dual_screen_viewport.dart';
 
@@ -58,6 +59,9 @@ class PlayerQuickMenu extends StatelessWidget {
   final VoidCallback? onDualScreenToggleSide;
   final VoidCallback? onDualScreenEditCustom;
   final VoidCallback? onDualScreenSavePerGame;
+  final bool showCloudSyncAction;
+  final bool isCloudSyncing;
+  final VoidCallback? onSyncCloudSave;
 
   const PlayerQuickMenu({
     super.key,
@@ -108,6 +112,9 @@ class PlayerQuickMenu extends StatelessWidget {
     this.onDualScreenToggleSide,
     this.onDualScreenEditCustom,
     this.onDualScreenSavePerGame,
+    this.showCloudSyncAction = false,
+    this.isCloudSyncing = false,
+    this.onSyncCloudSave,
   });
 
   String _formatSlotTimestamp(DateTime dt) {
@@ -385,6 +392,36 @@ class PlayerQuickMenu extends StatelessWidget {
                           color: AppColors.accent,
                         ),
                         label: const Text('Configurações deste Jogo'),
+                      ),
+                    ),
+                  ],
+                  if (showCloudSyncAction && onSyncCloudSave != null) ...[
+                    const SizedBox(height: Spacing.sm),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        key: const ValueKey<String>(
+                          'player-quick-sync-cloud-btn',
+                        ),
+                        onPressed: isCloudSyncing ? null : onSyncCloudSave,
+                        icon: isCloudSyncing
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppColors.accent,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.cloud_upload_outlined,
+                                size: 18,
+                                color: AppColors.accent,
+                              ),
+                        label: Text(
+                          AppLocalizations.of(context)?.playerSyncCloudSave ??
+                              'Sincronizar Save na Nuvem',
+                        ),
                       ),
                     ),
                   ],

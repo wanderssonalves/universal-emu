@@ -16,6 +16,8 @@ class GameDetailActionsBar extends StatelessWidget {
   final VoidCallback onOpenPerGameSettings;
   final VoidCallback? onPickCustomCover;
   final VoidCallback? onRemoveGame;
+  final bool checkingCloud;
+  final Widget? cloudStatusStrip;
 
   const GameDetailActionsBar({
     super.key,
@@ -30,6 +32,8 @@ class GameDetailActionsBar extends StatelessWidget {
     required this.onOpenPerGameSettings,
     this.onPickCustomCover,
     this.onRemoveGame,
+    this.checkingCloud = false,
+    this.cloudStatusStrip,
   });
 
   @override
@@ -43,7 +47,7 @@ class GameDetailActionsBar extends StatelessWidget {
           child: FilledButton.icon(
             focusNode: playFocusNode,
             autofocus: true,
-            onPressed: onPlay,
+            onPressed: checkingCloud ? null : onPlay,
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.accent,
               foregroundColor: AppColors.bg,
@@ -52,7 +56,16 @@ class GameDetailActionsBar extends StatelessWidget {
                 borderRadius: Radii.smAll,
               ),
             ),
-            icon: const Icon(Icons.play_arrow_rounded, size: 22),
+            icon: checkingCloud
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.bg,
+                    ),
+                  )
+                : const Icon(Icons.play_arrow_rounded, size: 22),
             label: Text(
               'Jogar',
               style: AppTypography.title.copyWith(
@@ -137,6 +150,10 @@ class GameDetailActionsBar extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [playButton, ...actionButtons],
                 ),
+                if (cloudStatusStrip != null) ...[
+                  const SizedBox(height: Spacing.sm),
+                  cloudStatusStrip!,
+                ],
                 const SizedBox(height: Spacing.md),
                 Wrap(
                   spacing: Spacing.lg,
@@ -155,21 +172,30 @@ class GameDetailActionsBar extends StatelessWidget {
             hPad,
             Spacing.lg,
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              playButton,
-              const SizedBox(width: Spacing.xxl),
-              metaWidgets[0],
-              const SizedBox(width: Spacing.xl),
-              metaWidgets[1],
-              const SizedBox(width: Spacing.xl),
-              metaWidgets[2],
-              const SizedBox(width: Spacing.xl),
-              metaWidgets[3],
-              const Spacer(),
-              for (var i = 0; i < actionButtons.length; i++) ...[
-                if (i > 0) const SizedBox(width: Spacing.sm),
-                actionButtons[i],
+              Row(
+                children: [
+                  playButton,
+                  const SizedBox(width: Spacing.xxl),
+                  metaWidgets[0],
+                  const SizedBox(width: Spacing.xl),
+                  metaWidgets[1],
+                  const SizedBox(width: Spacing.xl),
+                  metaWidgets[2],
+                  const SizedBox(width: Spacing.xl),
+                  metaWidgets[3],
+                  const Spacer(),
+                  for (var i = 0; i < actionButtons.length; i++) ...[
+                    if (i > 0) const SizedBox(width: Spacing.sm),
+                    actionButtons[i],
+                  ],
+                ],
+              ),
+              if (cloudStatusStrip != null) ...[
+                const SizedBox(height: Spacing.sm),
+                cloudStatusStrip!,
               ],
             ],
           ),

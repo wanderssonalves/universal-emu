@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -5,11 +6,14 @@ import 'package:flutter/material.dart';
 
 import '../../core/bridge/android_external_launcher.dart';
 import '../../core/bridge/native_bridge.dart';
+import '../../core/cloud/cloud_sync_service.dart';
 import '../../core/controllers/external_session_tracker.dart';
 import '../../core/models/game_item.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
 import '../../core/theme/tokens.dart';
+import '../../core/widgets/cloud/cloud_conflict_dialog.dart';
+import '../../core/widgets/cloud/cloud_status_sheet.dart';
 import '../../l10n/app_localizations.dart';
 import '../player/player_screen.dart';
 import 'game_detail_screen.dart';
@@ -64,8 +68,32 @@ class LibraryScreen extends StatefulWidget {
     void Function(String gameId, int elapsedSeconds)? onSessionFinished,
     int selectedDiscIndex = 0,
     int? selectedSaveSlot,
+    bool skipPreLaunchSync = false,
   }) async {
     final brand = ConsoleBranding.of(game.coreId);
+    final gameStem = CloudSyncHooksExtension.extractGameStem(
+      game.romPath,
+      fallbackTitle: game.title,
+    );
+
+    if (!skipPreLaunchSync && game.romPath != null) {
+      final preSync = await CloudSyncService.instance.syncBeforeGameLaunch(
+        coreId: game.coreId,
+        gameStem: gameStem,
+        gameTitle: game.title,
+        timeout: const Duration(seconds: 3),
+      );
+      if (preSync.hasConflict && context.mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => CloudConflictDialog(
+            service: CloudSyncService.instance,
+            filterRelativePaths:
+                preSync.gameConflicts.map((c) => c.relativePath).toSet(),
+          ),
+        );
+      }
+    }
 
     if (!kIsWeb && Platform.isAndroid) {
       final isExternalCore =
@@ -104,7 +132,16 @@ class LibraryScreen extends StatefulWidget {
         if (chosen != null) {
           ExternalSessionTracker.instance.beginSession(
             game.id,
-            onFinished: onSessionFinished,
+            onFinished: (gameId, elapsed) {
+              onSessionFinished?.call(gameId, elapsed);
+              unawaited(
+                CloudSyncService.instance.syncAfterGameSaveOrExit(
+                  coreId: game.coreId,
+                  gameStem: gameStem,
+                  gameTitle: game.title,
+                ),
+              );
+            },
           );
           final result = await AndroidExternalLauncher.launch(
             packageName: chosen.packageName,
@@ -177,6 +214,13 @@ class LibraryScreen extends StatefulWidget {
         if (elapsedSeconds != null && elapsedSeconds > 0) {
           onSessionFinished?.call(game.id, elapsedSeconds);
         }
+        unawaited(
+          CloudSyncService.instance.syncAfterGameSaveOrExit(
+            coreId: game.coreId,
+            gameStem: gameStem,
+            gameTitle: game.title,
+          ),
+        );
       }
       return;
     }
@@ -261,6 +305,7 @@ class LibraryScreen extends StatefulWidget {
               onSessionFinished: onSessionFinished,
               selectedDiscIndex: discIdx,
               selectedSaveSlot: slot,
+              skipPreLaunchSync: true,
             ),
             onToggleFavorite: onToggleFavorite,
             onPickCustomCover: onPickCustomCover,
@@ -368,13 +413,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
           orElse: () => filtered.isNotEmpty ? filtered.first : null,
         );
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(
-        Spacing.xl,
-        Spacing.md,
-        Spacing.xl,
-        Spacing.xl,
-      ),
+    return RefreshIndicator(
+      color: AppColors.accent,
+      backgroundColor: AppColors.surface,
+      onRefresh: () => triggerPullToRefreshCloudSync(context),
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(
+          Spacing.xl,
+          Spacing.md,
+          Spacing.xl,
+          Spacing.xl,
+        ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -438,6 +488,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             onDetails: _openGameMenu,
           ),
         ],
+      ),
       ),
     );
   }

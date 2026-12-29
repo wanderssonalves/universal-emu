@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -5,12 +6,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/bridge/native_bridge.dart';
+import '../../core/cloud/cloud_sync_service.dart';
 import '../../core/controllers/gamepad_navigation_controller.dart';
 import '../../core/profile/player_profile.dart';
 import '../../core/settings/per_game_settings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
 import '../../core/theme/tokens.dart';
+import '../../core/widgets/cloud/cloud_conflict_dialog.dart';
+import '../../core/widgets/cloud/cloud_status_sheet.dart';
+import '../../core/widgets/cloud/cloud_sync_formatters.dart';
+import '../../l10n/app_localizations.dart';
 import '../player/cheats_manager.dart';
 import '../player/widgets/per_game_settings_sheet.dart';
 import 'library_screen.dart';
@@ -55,6 +61,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
   int _selectedDiscIndex = 0;
   late bool _favorite;
   bool _loadingRa = false;
+  bool _checkingCloudBeforePlay = false;
   Map<String, dynamic>? _raSummary;
   String? _raError;
 
@@ -69,8 +76,8 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
       setState(() => _tab = (_tab + delta + 4) % 4);
     };
     GameDetailScreen.activeStartPlay = () {
-      if (!mounted || !widget.coreReady) return;
-      widget.onPlay(_selectedDiscIndex, null);
+      if (!mounted || !widget.coreReady || _checkingCloudBeforePlay) return;
+      unawaited(_handlePlayWithCloudCheck(null));
     };
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _playFocusNode.requestFocus();
@@ -110,6 +117,187 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
 
   String get _gameId =>
       CheatsManager.safeGameSlug(widget.game.romPath ?? widget.game.title);
+
+  String get _gameStem => CloudSyncHooksExtension.extractGameStem(
+        widget.game.romPath,
+        fallbackTitle: widget.game.title,
+      );
+
+  Future<void> _handlePlayWithCloudCheck(int? slot) async {
+    if (_checkingCloudBeforePlay) return;
+    if (widget.game.romPath != null &&
+        CloudSyncService.instance.isConnected &&
+        CloudSyncService.instance.autoSync) {
+      setState(() => _checkingCloudBeforePlay = true);
+      final preSync = await CloudSyncService.instance.syncBeforeGameLaunch(
+        coreId: widget.game.coreId,
+        gameStem: _gameStem,
+        gameTitle: widget.game.title,
+        timeout: const Duration(seconds: 3),
+      );
+      if (!mounted) return;
+      setState(() => _checkingCloudBeforePlay = false);
+      if (preSync.hasConflict) {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => CloudConflictDialog(
+            service: CloudSyncService.instance,
+            filterRelativePaths:
+                preSync.gameConflicts.map((c) => c.relativePath).toSet(),
+          ),
+        );
+        if (!mounted) return;
+      }
+    }
+    if (!mounted) return;
+    final selectedDisc = _selectedDiscIndex;
+    final playCallback = widget.onPlay;
+    Navigator.of(context).pop();
+    playCallback(selectedDisc, slot);
+  }
+
+  Widget _buildSteamCloudStrip(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final isEnglish = Localizations.localeOf(context).languageCode == 'en';
+    final svc = CloudSyncService.instance;
+
+    return ListenableBuilder(
+      listenable: svc,
+      builder: (context, _) {
+        final status = svc.getGameCloudStatus(
+          widget.game.coreId,
+          _gameStem,
+          gameTitle: widget.game.title,
+        );
+        final checking = _checkingCloudBeforePlay || status.isSyncing;
+
+        final (IconData icon, Color color, String text, VoidCallback? onTap) =
+            switch (status.state) {
+          _ when checking => (
+              Icons.sync_rounded,
+              AppColors.accent,
+              l10n?.cloudGameChecking ?? 'Verificando save na nuvem...',
+              null,
+            ),
+          GameCloudState.conflict => (
+              Icons.warning_amber_rounded,
+              AppColors.warning,
+              l10n?.cloudGameConflict ?? 'Conflito de save na nuvem',
+              () => showDialog<void>(
+                    context: context,
+                    builder: (_) => CloudConflictDialog(
+                      service: svc,
+                      filterRelativePaths: status.conflicts
+                          .map((c) => c.relativePath)
+                          .toSet(),
+                    ),
+                  ),
+            ),
+          GameCloudState.pendingOffline => (
+              Icons.cloud_upload_outlined,
+              AppColors.warning,
+              l10n?.cloudGamePendingOffline ?? 'Envio pendente (offline)',
+              () => showCloudStatusSheet(context, service: svc),
+            ),
+          GameCloudState.synced => (
+              Icons.cloud_done_rounded,
+              AppColors.success,
+              status.lastModifiedUtc != null
+                  ? '${l10n?.cloudGameSynced ?? 'Save na nuvem atualizado'} · ${CloudSyncFormatters.formatRelativeTime(status.lastModifiedUtc, english: isEnglish, neverLabel: l10n?.cloudSheetNeverSynced, justNowLabel: l10n?.cloudSheetJustNow)}'
+                  : (l10n?.cloudGameSynced ?? 'Save na nuvem atualizado'),
+              () => showCloudStatusSheet(context, service: svc),
+            ),
+          GameCloudState.syncing => (
+              Icons.sync_rounded,
+              AppColors.accent,
+              l10n?.cloudGameChecking ?? 'Verificando save na nuvem...',
+              null,
+            ),
+          GameCloudState.disconnected => (
+              Icons.cloud_off_rounded,
+              AppColors.textMuted,
+              l10n?.cloudGameDisconnected ?? 'Nuvem desconectada',
+              () => showCloudStatusSheet(context, service: svc),
+            ),
+        };
+
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: InkWell(
+                key: const ValueKey<String>('game-detail-cloud-status'),
+                borderRadius: Radii.xsAll,
+                onTap: onTap,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 3,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (checking)
+                        SizedBox(
+                          width: 13,
+                          height: 13,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.8,
+                            color: color,
+                          ),
+                        )
+                      else
+                        Icon(icon, size: 15, color: color),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.caption.copyWith(
+                            fontSize: 12,
+                            color: status.hasConflict || status.isPendingOffline
+                                ? color
+                                : AppColors.textMuted,
+                            fontWeight: status.hasConflict
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (svc.isConnected && !checking)
+              IconButton(
+                key: const ValueKey<String>('game-detail-cloud-sync-btn'),
+                visualDensity: VisualDensity.compact,
+                iconSize: 15,
+                padding: const EdgeInsets.all(4),
+                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                tooltip: l10n?.cloudGameSyncNowTooltip ??
+                    'Sincronizar save deste jogo agora',
+                onPressed: () => unawaited(
+                  svc.syncAfterGameSaveOrExit(
+                    coreId: widget.game.coreId,
+                    gameStem: _gameStem,
+                    gameTitle: widget.game.title,
+                    debounce: Duration.zero,
+                    forceWhenManual: true,
+                  ),
+                ),
+                icon: const Icon(
+                  Icons.sync_rounded,
+                  color: AppColors.textMuted,
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
 
   Future<void> _openPerGameSettings() async {
     await PerGameSettingsSheet.show(
@@ -180,10 +368,9 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
               hasPerGameOverride: hasOverride,
               romSizeLabel: _formatRomSize(),
               playFocusNode: _playFocusNode,
-              onPlay: () {
-                Navigator.of(context).pop();
-                widget.onPlay(_selectedDiscIndex, null);
-              },
+              checkingCloud: _checkingCloudBeforePlay,
+              cloudStatusStrip: _buildSteamCloudStrip(context),
+              onPlay: () => unawaited(_handlePlayWithCloudCheck(null)),
               onToggleFavorite: () {
                 setState(() => _favorite = !_favorite);
                 widget.onToggleFavorite?.call();
@@ -228,10 +415,8 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                     1 => GameDetailSavesTab(
                         statePathForSlot: _statePath,
                         thumbPathForSlot: _thumbPath,
-                        onSelectSlot: (slot) {
-                          Navigator.of(context).pop();
-                          widget.onPlay(_selectedDiscIndex, slot);
-                        },
+                        onSelectSlot: (slot) =>
+                            unawaited(_handlePlayWithCloudCheck(slot)),
                       ),
                     2 => GameDetailAchievementsTab(
                         raConnected: PlayerProfileStore.instance.raConnected,

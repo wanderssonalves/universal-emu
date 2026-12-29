@@ -30,6 +30,15 @@ extension PlayerSessionSavesExtension on PlayerSessionController {
         romPath != null) {
       NativeBridge.instance.saveState(statePath(0));
     }
+    if (_emulationStarted && romPath != null) {
+      unawaited(
+        CloudSyncService.instance.syncAfterGameSaveOrExit(
+          coreId: coreId,
+          gameStem: gameStem,
+          gameTitle: gameTitle,
+        ),
+      );
+    }
   }
 
   void autoSaveQuickResume() {
@@ -127,6 +136,15 @@ extension PlayerSessionSavesExtension on PlayerSessionController {
     }
     if (!_disposed && _sessionId == expectedSessionId) {
       showToast('Save state salvo no Slot $slot');
+      if (romPath != null && CloudSyncService.instance.includeSaveStates) {
+        unawaited(
+          CloudSyncService.instance.syncAfterGameSaveOrExit(
+            coreId: coreId,
+            gameStem: gameStem,
+            gameTitle: gameTitle,
+          ),
+        );
+      }
     }
   }
 

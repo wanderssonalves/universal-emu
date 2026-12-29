@@ -444,6 +444,98 @@ class AppLocalizationsPt extends AppLocalizations {
   String get cloudSyncError => 'Falha ao sincronizar com a nuvem.';
 
   @override
+  String get cloudStatusConnectedTooltip => 'Nuvem sincronizada (Google Drive)';
+
+  @override
+  String get cloudStatusSyncingTooltip =>
+      'Sincronizando saves com o Google Drive...';
+
+  @override
+  String get cloudStatusAlertTooltip =>
+      'Atenção na nuvem: conflito ou envio pendente';
+
+  @override
+  String get cloudStatusDisconnectedTooltip =>
+      'Google Drive desconectado (toque para configurar)';
+
+  @override
+  String get cloudSheetTitle => 'Google Drive Cloud';
+
+  @override
+  String get cloudSheetSubtitleConnected =>
+      'Seus saves sincronizam automaticamente entre PC e Android.';
+
+  @override
+  String get cloudSheetSubtitleDisconnected =>
+      'Conecte sua conta Google para sincronizar saves automaticamente estilo Steam Cloud.';
+
+  @override
+  String get cloudSheetConnectButton => 'Conectar Google Drive';
+
+  @override
+  String get cloudSheetResolveConflicts => 'Resolver Conflito(s)';
+
+  @override
+  String get cloudSheetAutoSyncTitle => 'Sincronização Automática';
+
+  @override
+  String get cloudSheetAutoSyncSubtitle =>
+      'Baixa ao abrir jogos e envia ao salvar ou sair';
+
+  @override
+  String get cloudSheetPendingQueue => 'Envios pendentes na fila offline';
+
+  @override
+  String get cloudSheetNeverSynced => 'Nunca sincronizado';
+
+  @override
+  String get cloudSheetJustNow => 'agora mesmo';
+
+  @override
+  String cloudPullUpdated(int downloaded, int uploaded) {
+    return 'Nuvem atualizada: $downloaded baixado(s), $uploaded enviado(s)';
+  }
+
+  @override
+  String get cloudPullUpToDate => 'Tudo já está sincronizado com a nuvem';
+
+  @override
+  String get cloudPullOfflineQueued =>
+      'Sem conexão — saves mantidos na fila offline';
+
+  @override
+  String get cloudPullDisconnected =>
+      'Conecte o Google Drive no ícone de nuvem no topo para sincronizar.';
+
+  @override
+  String get cloudGameSynced => 'Save na nuvem atualizado';
+
+  @override
+  String get cloudGameChecking => 'Verificando save na nuvem...';
+
+  @override
+  String get cloudGamePendingOffline => 'Envio pendente (offline)';
+
+  @override
+  String get cloudGameConflict => 'Conflito de save na nuvem';
+
+  @override
+  String get cloudGameDisconnected => 'Nuvem desconectada';
+
+  @override
+  String get cloudGameSyncNowTooltip => 'Sincronizar save deste jogo agora';
+
+  @override
+  String get playerSyncCloudSave => 'Sincronizar Save na Nuvem';
+
+  @override
+  String get playerCloudSaveSentToast => 'Save enviado para o Google Drive ✓';
+
+  @override
+  String get playerCloudSaveQueuedToast =>
+      'Sem internet: save salvo na fila offline da nuvem';
+
+  @override
   String get errorGeneric => 'Ocorreu um erro inesperado.';
 
   @override

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/bridge/native_bridge.dart';
+import '../../core/cloud/cloud_sync_service.dart';
 import '../../core/input/console_bindings.dart';
 import '../../core/profile/player_profile.dart';
 import '../../core/theme/console_branding.dart';
@@ -156,6 +157,10 @@ class PlayerSessionController extends ChangeNotifier {
   }
 
   ConsoleBrand get brand => ConsoleBranding.of(coreId);
+  String get gameStem => CloudSyncHooksExtension.extractGameStem(
+        romPath,
+        fallbackTitle: gameTitle,
+      );
   ui.Image? get currentFrame => _currentFrame;
   int get frameWidth => _frameWidth;
   int get frameHeight => _frameHeight;
@@ -559,12 +564,54 @@ class PlayerSessionController extends ChangeNotifier {
     showToast('${discs[index]} inserido');
   }
 
+  /// Manually persists current state (when supported) and triggers an immediate
+  /// Google Drive upload for this game from the in-game Quick Menu.
+  Future<void> syncCurrentSaveToCloud({
+    String sentToast = 'Save enviado para o Google Drive ✓',
+    String queuedToast = 'Sem internet: save salvo na fila offline da nuvem',
+  }) async {
+    if (_emulationStarted && _canSaveState && romPath != null) {
+      await NativeBridge.instance.saveStateConfirmed(
+        statePath(0),
+        expectedSessionId: _sessionId,
+      );
+    }
+    final res = await CloudSyncService.instance.syncAfterGameSaveOrExit(
+      coreId: coreId,
+      gameStem: gameStem,
+      gameTitle: gameTitle,
+      debounce: Duration.zero,
+      forceWhenManual: true,
+    );
+    if (_disposed) return;
+    if (res.hasErrors || res.queued > 0) {
+      showToast(queuedToast);
+    } else {
+      showToast(sentToast);
+    }
+  }
+
   @override
   void dispose() {
+    final shouldSyncOnExit = _emulationStarted && romPath != null;
+    final exitCoreId = coreId;
+    final exitStem = gameStem;
+    final exitTitle = gameTitle;
     _disposed = true;
     _raTimer?.cancel();
     autoSaveQuickResume();
     NativeBridge.instance.stop();
+    if (shouldSyncOnExit) {
+      unawaited(
+        NativeBridge.instance.waitPendingSessionOps().then((_) {
+          return CloudSyncService.instance.syncAfterGameSaveOrExit(
+            coreId: exitCoreId,
+            gameStem: exitStem,
+            gameTitle: exitTitle,
+          );
+        }),
+      );
+    }
     _currentFrame?.dispose();
     _currentFrame = null;
     unawaited(videoTexture.dispose());

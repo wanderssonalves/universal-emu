@@ -3,42 +3,10 @@ import 'package:flutter/material.dart';
 import '../../../core/cloud/cloud_sync_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/tokens.dart';
+import '../../../core/widgets/cloud/cloud_sync_formatters.dart';
 import '../../../core/widgets/status_badge.dart';
 
-/// Shared formatting utilities for Cloud Sync cards and dialogs.
-class CloudSyncFormatters {
-  CloudSyncFormatters._();
-
-  static String formatBytes(int bytes) {
-    if (bytes <= 0) return '0 B';
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    }
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
-  }
-
-  static String formatTimestamp(DateTime? utc) {
-    if (utc == null) return 'Nunca sincronizado';
-    final local = utc.toLocal();
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(local.day)}/${two(local.month)}/${local.year} '
-        '${two(local.hour)}:${two(local.minute)}';
-  }
-
-  static String formatDateTime(DateTime utc) {
-    final local = utc.toLocal();
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(local.day)}/${two(local.month)}/${local.year} '
-        '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
-  }
-
-  static String formatEventTime(DateTime utc) {
-    final local = utc.toLocal();
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
-  }
-}
+export '../../../core/widgets/cloud/cloud_sync_formatters.dart';
 
 /// Compact metric chip for Cloud Sync status summaries.
 class CloudSyncMetricChip extends StatelessWidget {

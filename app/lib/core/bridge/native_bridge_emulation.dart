@@ -33,6 +33,10 @@ extension NativeBridgeEmulation on NativeBridge {
     _lastFrameId = 0;
   }
 
+  /// Aguarda a conclusão de operações pendentes da fila de sessão (ex.: flush
+  /// de SRAM `.srm` durante `_stopCore`) antes de disparar upload na nuvem.
+  Future<void> waitPendingSessionOps() => _sessionQueue;
+
   void pause() {
     _ensureLoaded();
     _pause?.call();

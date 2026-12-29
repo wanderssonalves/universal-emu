@@ -77,6 +77,7 @@ class NativeBridge {
   String biosFilePath(String fileName) => 'bios/$fileName';
 
   void stop() {}
+  Future<void> waitPendingSessionOps() async {}
   void pause() {}
   void resume() {}
   void reset() {}

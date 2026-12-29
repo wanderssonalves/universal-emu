@@ -59,7 +59,7 @@ class _PlayStoreMobileHeader extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             Material(
               color: AppColors.accent,
               shape: const CircleBorder(),
@@ -67,23 +67,25 @@ class _PlayStoreMobileHeader extends StatelessWidget {
                 customBorder: const CircleBorder(),
                 onTap: onAddGame,
                 child: const SizedBox(
-                  width: 42,
-                  height: 42,
+                  width: 38,
+                  height: 38,
                   child: Icon(
                     Icons.add_rounded,
                     color: AppColors.onAccent,
-                    size: 22,
+                    size: 21,
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 5),
+            const CloudStatusButton(compactMobile: true),
+            const SizedBox(width: 5),
             InkWell(
               customBorder: const CircleBorder(),
               onTap: onOpenProfile,
               child: Container(
-                width: 40,
-                height: 40,
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
                   color: AppColors.surfaceAlt,
                   shape: BoxShape.circle,
@@ -91,7 +93,7 @@ class _PlayStoreMobileHeader extends StatelessWidget {
                 ),
                 child: const Icon(
                   Icons.person_rounded,
-                  size: 20,
+                  size: 19,
                   color: AppColors.accent,
                 ),
               ),
@@ -182,7 +184,9 @@ class _BigPictureHeader extends StatelessWidget {
             ],
             const SizedBox(width: Spacing.sm),
           ],
-          // Status Icons (Controller, Fullscreen, Clock)
+          // Status Icons (Cloud Sync, Controller, Fullscreen, Clock)
+          const CloudStatusButton(),
+          const SizedBox(width: Spacing.xs),
           _ControllerChip(connected: controllerConnected),
           if (onToggleFullscreen != null) ...[
             const SizedBox(width: Spacing.xs),

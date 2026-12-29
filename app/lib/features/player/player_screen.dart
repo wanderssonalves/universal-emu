@@ -8,11 +8,13 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/bridge/native_bridge.dart';
+import '../../core/cloud/cloud_sync_service.dart';
 import '../../core/controllers/gamepad_navigation_controller.dart';
 import '../../core/profile/player_profile.dart';
 import '../../core/settings/per_game_settings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/console_branding.dart';
+import '../../l10n/app_localizations.dart';
 import 'cheats_manager.dart';
 import 'mobile_touch_controls.dart';
 import 'player_session_controller.dart';
@@ -812,79 +814,96 @@ class _PlayerScreenState extends State<PlayerScreen>
                   ),
                 ),
                 if (_showMenu)
-                  PlayerQuickMenu(
-                    brand: brand,
-                    gameTitle: widget.gameTitle,
-                    isMobile: isMobile,
-                    menuFocusScope: _menuFocusScope,
-                    paused: _session.paused,
-                    canSaveState: _session.canSaveState,
-                    busySlots: _session.busySlots,
-                    slotSavedAt: _session.slotSavedAt,
-                    thumbVersion: _session.thumbVersion,
-                    thumbPathForSlot: _session.thumbPath,
-                    showVirtualControls: showVirtualControls,
-                    aspect: _session.aspect,
-                    filter: _session.filter,
-                    volume: _session.volume,
-                    speed: _session.speed,
-                    discs: widget.discs,
-                    activeDisc: _session.activeDisc,
-                    onClose: () => setState(() => _showMenu = false),
-                    onTogglePause: _togglePause,
-                    onReset: _session.resetConsole,
-                    onShakeOrTouch: _session.triggerShakeOrTouch,
-                    onOpenAchievements: _openAchievementsModal,
-                    onOpenCoreOptions: _openCoreOptionsModal,
-                    onOpenCheats: _openCheatsModal,
-                    onOpenPerGameSettings: _openPerGameSettingsModal,
-                    onEditTouchLayout: () {
-                      if (_touchHapticsEnabled) {
-                        HapticFeedback.selectionClick();
-                      }
-                      setState(() {
-                        _showMenu = false;
-                        _touchControlsOverride = true;
-                        _editingTouchLayout = true;
-                      });
+                  ListenableBuilder(
+                    listenable: CloudSyncService.instance,
+                    builder: (context, _) {
+                      final l10n = AppLocalizations.of(context);
+                      return PlayerQuickMenu(
+                        brand: brand,
+                        gameTitle: widget.gameTitle,
+                        isMobile: isMobile,
+                        menuFocusScope: _menuFocusScope,
+                        paused: _session.paused,
+                        canSaveState: _session.canSaveState,
+                        busySlots: _session.busySlots,
+                        slotSavedAt: _session.slotSavedAt,
+                        thumbVersion: _session.thumbVersion,
+                        thumbPathForSlot: _session.thumbPath,
+                        showVirtualControls: showVirtualControls,
+                        aspect: _session.aspect,
+                        filter: _session.filter,
+                        volume: _session.volume,
+                        speed: _session.speed,
+                        discs: widget.discs,
+                        activeDisc: _session.activeDisc,
+                        onClose: () => setState(() => _showMenu = false),
+                        onTogglePause: _togglePause,
+                        onReset: _session.resetConsole,
+                        onShakeOrTouch: _session.triggerShakeOrTouch,
+                        onOpenAchievements: _openAchievementsModal,
+                        onOpenCoreOptions: _openCoreOptionsModal,
+                        onOpenCheats: _openCheatsModal,
+                        onOpenPerGameSettings: _openPerGameSettingsModal,
+                        showCloudSyncAction:
+                            CloudSyncService.instance.isConnected,
+                        isCloudSyncing: CloudSyncService.instance.isSyncing,
+                        onSyncCloudSave: () => unawaited(
+                          _session.syncCurrentSaveToCloud(
+                            sentToast: l10n?.playerCloudSaveSentToast ??
+                                'Save enviado para o Google Drive ✓',
+                            queuedToast: l10n?.playerCloudSaveQueuedToast ??
+                                'Sem internet: save salvo na fila offline da nuvem',
+                          ),
+                        ),
+                        onEditTouchLayout: () {
+                          if (_touchHapticsEnabled) {
+                            HapticFeedback.selectionClick();
+                          }
+                          setState(() {
+                            _showMenu = false;
+                            _touchControlsOverride = true;
+                            _editingTouchLayout = true;
+                          });
+                        },
+                        onToggleVirtualControls: () {
+                          if (_touchHapticsEnabled) {
+                            HapticFeedback.selectionClick();
+                          }
+                          setState(() {
+                            final currentlyVisible =
+                                _touchControlsOverride ?? autoShowVirtual;
+                            _touchControlsOverride = !currentlyVisible;
+                          });
+                        },
+                        onSaveSlot: _session.saveStateSlot,
+                        onLoadSlot: _session.loadStateSlot,
+                        onAspectChanged: _session.setAspect,
+                        onFilterChanged: _session.setFilter,
+                        onVolumeChanged: _session.setVolume,
+                        onVolumeChangeEnd: _session.savePlayerPreferences,
+                        onSpeedChanged: _session.setSpeed,
+                        onSelectDisc: _session.selectDisc,
+                        onExitPlayer: _exitPlayer,
+                        isDualScreen: dualProfile != null,
+                        dualScreenLayout: activeDualLayout,
+                        dualScreenSwapped: _dualSwapped,
+                        dualScreenPrimaryRatio: _dualPrimaryRatio,
+                        dualScreenPrimaryOnRight: _dualPrimaryOnRight,
+                        onDualScreenLayoutChanged: (mode) =>
+                            _setDualLayoutForOrientation(mode, screenSize),
+                        onDualScreenSwap: _swapDualScreens,
+                        onDualScreenRatioChanged: _setDualPrimaryRatio,
+                        onDualScreenToggleSide: _toggleDualPrimarySide,
+                        onDualScreenEditCustom: () {
+                          setState(() {
+                            _showMenu = false;
+                            _editingDualCustomLayout = true;
+                          });
+                        },
+                        onDualScreenSavePerGame: () =>
+                            unawaited(_saveDualScreenForGame(screenSize)),
+                      );
                     },
-                    onToggleVirtualControls: () {
-                      if (_touchHapticsEnabled) {
-                        HapticFeedback.selectionClick();
-                      }
-                      setState(() {
-                        final currentlyVisible =
-                            _touchControlsOverride ?? autoShowVirtual;
-                        _touchControlsOverride = !currentlyVisible;
-                      });
-                    },
-                    onSaveSlot: _session.saveStateSlot,
-                    onLoadSlot: _session.loadStateSlot,
-                    onAspectChanged: _session.setAspect,
-                    onFilterChanged: _session.setFilter,
-                    onVolumeChanged: _session.setVolume,
-                    onVolumeChangeEnd: _session.savePlayerPreferences,
-                    onSpeedChanged: _session.setSpeed,
-                    onSelectDisc: _session.selectDisc,
-                    onExitPlayer: _exitPlayer,
-                    isDualScreen: dualProfile != null,
-                    dualScreenLayout: activeDualLayout,
-                    dualScreenSwapped: _dualSwapped,
-                    dualScreenPrimaryRatio: _dualPrimaryRatio,
-                    dualScreenPrimaryOnRight: _dualPrimaryOnRight,
-                    onDualScreenLayoutChanged: (mode) =>
-                        _setDualLayoutForOrientation(mode, screenSize),
-                    onDualScreenSwap: _swapDualScreens,
-                    onDualScreenRatioChanged: _setDualPrimaryRatio,
-                    onDualScreenToggleSide: _toggleDualPrimarySide,
-                    onDualScreenEditCustom: () {
-                      setState(() {
-                        _showMenu = false;
-                        _editingDualCustomLayout = true;
-                      });
-                    },
-                    onDualScreenSavePerGame: () =>
-                        unawaited(_saveDualScreenForGame(screenSize)),
                   ),
               ],
             ),

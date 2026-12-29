@@ -442,6 +442,98 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cloudSyncError => 'Failed to sync with the cloud.';
 
   @override
+  String get cloudStatusConnectedTooltip => 'Cloud synced (Google Drive)';
+
+  @override
+  String get cloudStatusSyncingTooltip => 'Syncing saves with Google Drive...';
+
+  @override
+  String get cloudStatusAlertTooltip =>
+      'Cloud alert: conflict or pending upload';
+
+  @override
+  String get cloudStatusDisconnectedTooltip =>
+      'Google Drive disconnected (tap to set up)';
+
+  @override
+  String get cloudSheetTitle => 'Google Drive Cloud';
+
+  @override
+  String get cloudSheetSubtitleConnected =>
+      'Your saves sync automatically across PC and Android.';
+
+  @override
+  String get cloudSheetSubtitleDisconnected =>
+      'Connect your Google account for automatic Steam Cloud-style save sync.';
+
+  @override
+  String get cloudSheetConnectButton => 'Connect Google Drive';
+
+  @override
+  String get cloudSheetResolveConflicts => 'Resolve Conflict(s)';
+
+  @override
+  String get cloudSheetAutoSyncTitle => 'Automatic Sync';
+
+  @override
+  String get cloudSheetAutoSyncSubtitle =>
+      'Downloads before launch and uploads on save or exit';
+
+  @override
+  String get cloudSheetPendingQueue => 'Pending uploads in offline queue';
+
+  @override
+  String get cloudSheetNeverSynced => 'Never synced';
+
+  @override
+  String get cloudSheetJustNow => 'just now';
+
+  @override
+  String cloudPullUpdated(int downloaded, int uploaded) {
+    return 'Cloud updated: $downloaded downloaded, $uploaded uploaded';
+  }
+
+  @override
+  String get cloudPullUpToDate =>
+      'Everything is already up to date with the cloud';
+
+  @override
+  String get cloudPullOfflineQueued =>
+      'Offline — saves kept in the upload queue';
+
+  @override
+  String get cloudPullDisconnected =>
+      'Connect Google Drive via the top cloud icon to sync.';
+
+  @override
+  String get cloudGameSynced => 'Cloud save up to date';
+
+  @override
+  String get cloudGameChecking => 'Checking cloud save...';
+
+  @override
+  String get cloudGamePendingOffline => 'Upload pending (offline)';
+
+  @override
+  String get cloudGameConflict => 'Cloud save conflict';
+
+  @override
+  String get cloudGameDisconnected => 'Cloud disconnected';
+
+  @override
+  String get cloudGameSyncNowTooltip => 'Sync this game\'s save now';
+
+  @override
+  String get playerSyncCloudSave => 'Sync Save to Cloud';
+
+  @override
+  String get playerCloudSaveSentToast => 'Save uploaded to Google Drive ✓';
+
+  @override
+  String get playerCloudSaveQueuedToast =>
+      'Offline: save queued for cloud upload';
+
+  @override
   String get errorGeneric => 'An unexpected error occurred.';
 
   @override

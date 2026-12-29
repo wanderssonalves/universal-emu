@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'core/cloud/cloud_sync_service.dart';
 import 'core/controllers/gamepad_navigation_controller.dart';
 import 'core/controllers/library_controller.dart';
 import 'core/l10n/locale_controller.dart';
@@ -65,7 +68,7 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   final TextEditingController _searchController = TextEditingController();
   late final LibraryController _library;
   late final GamepadNavigationController _gamepadNav;
@@ -87,6 +90,8 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(CloudSyncService.instance.syncOnAppStart());
     _library = LibraryController(
       contextProvider: () => mounted ? context : null,
     )..addListener(_onControllerChanged);
@@ -130,7 +135,15 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(CloudSyncService.instance.flushPendingOnResume());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _dropChannel.setMethodCallHandler(null);
     _gamepadNav
       ..removeListener(_onControllerChanged)

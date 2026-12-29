@@ -929,6 +929,168 @@ abstract class AppLocalizations {
   /// **'Falha ao sincronizar com a nuvem.'**
   String get cloudSyncError;
 
+  /// No description provided for @cloudStatusConnectedTooltip.
+  ///
+  /// In pt, this message translates to:
+  /// **'Nuvem sincronizada (Google Drive)'**
+  String get cloudStatusConnectedTooltip;
+
+  /// No description provided for @cloudStatusSyncingTooltip.
+  ///
+  /// In pt, this message translates to:
+  /// **'Sincronizando saves com o Google Drive...'**
+  String get cloudStatusSyncingTooltip;
+
+  /// No description provided for @cloudStatusAlertTooltip.
+  ///
+  /// In pt, this message translates to:
+  /// **'Atenção na nuvem: conflito ou envio pendente'**
+  String get cloudStatusAlertTooltip;
+
+  /// No description provided for @cloudStatusDisconnectedTooltip.
+  ///
+  /// In pt, this message translates to:
+  /// **'Google Drive desconectado (toque para configurar)'**
+  String get cloudStatusDisconnectedTooltip;
+
+  /// No description provided for @cloudSheetTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Google Drive Cloud'**
+  String get cloudSheetTitle;
+
+  /// No description provided for @cloudSheetSubtitleConnected.
+  ///
+  /// In pt, this message translates to:
+  /// **'Seus saves sincronizam automaticamente entre PC e Android.'**
+  String get cloudSheetSubtitleConnected;
+
+  /// No description provided for @cloudSheetSubtitleDisconnected.
+  ///
+  /// In pt, this message translates to:
+  /// **'Conecte sua conta Google para sincronizar saves automaticamente estilo Steam Cloud.'**
+  String get cloudSheetSubtitleDisconnected;
+
+  /// No description provided for @cloudSheetConnectButton.
+  ///
+  /// In pt, this message translates to:
+  /// **'Conectar Google Drive'**
+  String get cloudSheetConnectButton;
+
+  /// No description provided for @cloudSheetResolveConflicts.
+  ///
+  /// In pt, this message translates to:
+  /// **'Resolver Conflito(s)'**
+  String get cloudSheetResolveConflicts;
+
+  /// No description provided for @cloudSheetAutoSyncTitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Sincronização Automática'**
+  String get cloudSheetAutoSyncTitle;
+
+  /// No description provided for @cloudSheetAutoSyncSubtitle.
+  ///
+  /// In pt, this message translates to:
+  /// **'Baixa ao abrir jogos e envia ao salvar ou sair'**
+  String get cloudSheetAutoSyncSubtitle;
+
+  /// No description provided for @cloudSheetPendingQueue.
+  ///
+  /// In pt, this message translates to:
+  /// **'Envios pendentes na fila offline'**
+  String get cloudSheetPendingQueue;
+
+  /// No description provided for @cloudSheetNeverSynced.
+  ///
+  /// In pt, this message translates to:
+  /// **'Nunca sincronizado'**
+  String get cloudSheetNeverSynced;
+
+  /// No description provided for @cloudSheetJustNow.
+  ///
+  /// In pt, this message translates to:
+  /// **'agora mesmo'**
+  String get cloudSheetJustNow;
+
+  /// No description provided for @cloudPullUpdated.
+  ///
+  /// In pt, this message translates to:
+  /// **'Nuvem atualizada: {downloaded} baixado(s), {uploaded} enviado(s)'**
+  String cloudPullUpdated(int downloaded, int uploaded);
+
+  /// No description provided for @cloudPullUpToDate.
+  ///
+  /// In pt, this message translates to:
+  /// **'Tudo já está sincronizado com a nuvem'**
+  String get cloudPullUpToDate;
+
+  /// No description provided for @cloudPullOfflineQueued.
+  ///
+  /// In pt, this message translates to:
+  /// **'Sem conexão — saves mantidos na fila offline'**
+  String get cloudPullOfflineQueued;
+
+  /// No description provided for @cloudPullDisconnected.
+  ///
+  /// In pt, this message translates to:
+  /// **'Conecte o Google Drive no ícone de nuvem no topo para sincronizar.'**
+  String get cloudPullDisconnected;
+
+  /// No description provided for @cloudGameSynced.
+  ///
+  /// In pt, this message translates to:
+  /// **'Save na nuvem atualizado'**
+  String get cloudGameSynced;
+
+  /// No description provided for @cloudGameChecking.
+  ///
+  /// In pt, this message translates to:
+  /// **'Verificando save na nuvem...'**
+  String get cloudGameChecking;
+
+  /// No description provided for @cloudGamePendingOffline.
+  ///
+  /// In pt, this message translates to:
+  /// **'Envio pendente (offline)'**
+  String get cloudGamePendingOffline;
+
+  /// No description provided for @cloudGameConflict.
+  ///
+  /// In pt, this message translates to:
+  /// **'Conflito de save na nuvem'**
+  String get cloudGameConflict;
+
+  /// No description provided for @cloudGameDisconnected.
+  ///
+  /// In pt, this message translates to:
+  /// **'Nuvem desconectada'**
+  String get cloudGameDisconnected;
+
+  /// No description provided for @cloudGameSyncNowTooltip.
+  ///
+  /// In pt, this message translates to:
+  /// **'Sincronizar save deste jogo agora'**
+  String get cloudGameSyncNowTooltip;
+
+  /// No description provided for @playerSyncCloudSave.
+  ///
+  /// In pt, this message translates to:
+  /// **'Sincronizar Save na Nuvem'**
+  String get playerSyncCloudSave;
+
+  /// No description provided for @playerCloudSaveSentToast.
+  ///
+  /// In pt, this message translates to:
+  /// **'Save enviado para o Google Drive ✓'**
+  String get playerCloudSaveSentToast;
+
+  /// No description provided for @playerCloudSaveQueuedToast.
+  ///
+  /// In pt, this message translates to:
+  /// **'Sem internet: save salvo na fila offline da nuvem'**
+  String get playerCloudSaveQueuedToast;
+
   /// No description provided for @errorGeneric.
   ///
   /// In pt, this message translates to:

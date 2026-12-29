@@ -8,6 +8,8 @@ import 'cloud_sync_manifest.dart';
 import 'google_drive_auth.dart';
 import 'google_drive_client.dart';
 
+part 'cloud_sync_hooks.dart';
+
 /// Resolution choices when both local and remote copies diverged since last sync.
 enum CloudConflictResolution {
   keepLocal,
@@ -97,6 +99,7 @@ class CloudSyncService extends ChangeNotifier {
 
   static final RegExp _saveStateExtPattern = RegExp(r'^\.state[0-9]?$');
   static const String backupsDirName = '.cloud_backups';
+  static const String rootSavesBucket = '_root';
   static const int _maxEventLogSize = 20;
 
   static final CloudSyncService instance = CloudSyncService._singleton();
@@ -115,6 +118,9 @@ class CloudSyncService extends ChangeNotifier {
   String? _lastError;
   final List<CloudSyncConflict> _conflicts = <CloudSyncConflict>[];
   final List<CloudSyncEvent> _recentEvents = <CloudSyncEvent>[];
+  final Map<String, Timer> _debounceTimers = <String, Timer>{};
+  final Map<String, Completer<CloudSyncSummary>> _debounceCompleters =
+      <String, Completer<CloudSyncSummary>>{};
 
   CloudSyncService._singleton()
       : _savesDir = NativeBridge.instance.savesDir,
@@ -348,9 +354,10 @@ class CloudSyncService extends ChangeNotifier {
 
       final coreIds = <String>{};
 
-      // 1. Local core directories inside savesDir.
+      // 1. Local core directories (and direct root save files) inside savesDir.
       final savesRoot = Directory(_savesDir);
       if (savesRoot.existsSync()) {
+        var hasRootEligibleFile = false;
         await for (final entity in savesRoot.list(followLinks: false)) {
           if (entity is Directory) {
             final name = _baseName(entity.path);
@@ -358,7 +365,18 @@ class CloudSyncService extends ChangeNotifier {
               continue;
             }
             coreIds.add(name);
+          } else if (entity is File && !hasRootEligibleFile) {
+            final name = _baseName(entity.path);
+            if (!name.startsWith('.') && !name.contains('.conflict_')) {
+              final stat = await entity.stat();
+              if (isEligibleFile(name, stat.size)) {
+                hasRootEligibleFile = true;
+              }
+            }
           }
+        }
+        if (hasRootEligibleFile) {
+          coreIds.add(rootSavesBucket);
         }
       }
 
@@ -526,7 +544,7 @@ class CloudSyncService extends ChangeNotifier {
     var queued = 0;
     final errors = <String>[];
 
-    final coreDir = Directory('$_savesDir${Platform.pathSeparator}$coreId');
+    final coreDir = _coreDirectoryFor(coreId);
     final localFiles = await _scanEligibleLocalFiles(coreDir, coreId);
 
     String remoteFolderId;
@@ -544,7 +562,10 @@ class CloudSyncService extends ChangeNotifier {
       errors.add(e.toString());
       _lastError = e.toString();
       if (queueOnFailure) {
-        queued += _queueChangedLocalFilesForCore(localFiles);
+        queued += _queueChangedLocalFilesForCore(
+          localFiles,
+          coreIdOverride: coreId,
+        );
         await _manifest.save(_dataRootDir);
         _recordEvent(
           'Offline ao sincronizar $coreId; $queued arquivo(s) na fila.',
@@ -741,11 +762,18 @@ class CloudSyncService extends ChangeNotifier {
     return result;
   }
 
-  int _queueChangedLocalFilesForCore(Map<String, _LocalSaveFile> localFiles) {
+  Directory _coreDirectoryFor(String coreId) => coreId == rootSavesBucket
+      ? Directory(_savesDir)
+      : Directory('$_savesDir${Platform.pathSeparator}$coreId');
+
+  int _queueChangedLocalFilesForCore(
+    Map<String, _LocalSaveFile> localFiles, {
+    String? coreIdOverride,
+  }) {
     var count = 0;
     for (final local in localFiles.values) {
-      final parentName = _baseName(local.file.parent.path);
-      final relPath = '$parentName/${local.name}';
+      final bucket = coreIdOverride ?? _baseName(local.file.parent.path);
+      final relPath = '$bucket/${local.name}';
       final entry = _manifest.entries[relPath];
       if (entry == null || entry.lastSyncedSha256 != local.sha256) {
         if (_manifest.pendingUploads.add(relPath)) {
@@ -759,9 +787,12 @@ class CloudSyncService extends ChangeNotifier {
   Future<int> _queueAllLocalChangedFiles(Set<String> coreIds) async {
     var count = 0;
     for (final coreId in coreIds) {
-      final coreDir = Directory('$_savesDir${Platform.pathSeparator}$coreId');
+      final coreDir = _coreDirectoryFor(coreId);
       final locals = await _scanEligibleLocalFiles(coreDir, coreId);
-      count += _queueChangedLocalFilesForCore(locals);
+      count += _queueChangedLocalFilesForCore(
+        locals,
+        coreIdOverride: coreId,
+      );
     }
     return count;
   }
@@ -834,6 +865,8 @@ class CloudSyncService extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  void _notify() => notifyListeners();
 
   String _baseName(String path) {
     final normalized = path.replaceAll('\\', '/');

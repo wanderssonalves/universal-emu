@@ -73,7 +73,7 @@ class AppSettings {
     this.hideTouchWithGamepad = true,
     this.touchHapticsEnabled = true,
     this.autoSaveLoad = true,
-    this.hwAccelN64Psp = false,
+    this.hwAccelN64Psp = true,
     this.coreResolutions = defaultCoreResolutions,
     this.globalAspect = 'original',
     this.globalFilter = 'crisp',
@@ -168,7 +168,7 @@ class AppSettings {
       touchHapticsEnabled:
           (map[AppSettingsKeys.touchHapticsEnabled] as bool?) ?? true,
       autoSaveLoad: (map[AppSettingsKeys.autoSaveLoad] as bool?) ?? true,
-      hwAccelN64Psp: (map[AppSettingsKeys.hwAccelN64Psp] as bool?) ?? false,
+      hwAccelN64Psp: (map[AppSettingsKeys.hwAccelN64Psp] as bool?) ?? true,
       coreResolutions: Map<String, int>.unmodifiable(mergedResolutions),
       globalAspect: normalizeAspect(map[AppSettingsKeys.globalAspect] as String?),
       globalFilter: normalizeFilter(map[AppSettingsKeys.globalFilter] as String?),

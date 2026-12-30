@@ -9,8 +9,28 @@ import 'package:flutter/services.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/tokens.dart';
 
+/// Optional adaptive telemetry details forwarded from [PlayerSessionController].
+class PlayerPerfTelemetry {
+  final double frametimeP95Ms;
+  final double emulationSpeedPercent;
+  final int audioUnderruns;
+  final String profileLabel;
+  final String tierLabel;
+  final String? lastAdaptiveAction;
+
+  const PlayerPerfTelemetry({
+    this.frametimeP95Ms = 0.0,
+    this.emulationSpeedPercent = 100.0,
+    this.audioUnderruns = 0,
+    this.profileLabel = 'Automático',
+    this.tierLabel = '',
+    this.lastAdaptiveAction,
+  });
+}
+
 /// Compact, non-intrusive live performance telemetry overlay driven exclusively
-/// by real frame timestamps, active backend state, and Android PowerManager/Debug PSS.
+/// by real frame timestamps, Rust perf counters, active adaptive profile, and
+/// Android PowerManager/Debug PSS.
 class PerformanceHudOverlay extends StatefulWidget {
   final String coreId;
   final String backendLabel;
@@ -19,7 +39,13 @@ class PerformanceHudOverlay extends StatefulWidget {
   final double speed;
   final double fps;
   final double frametimeMs;
+  final double frametimeP95Ms;
+  final double emulationSpeedPercent;
   final int droppedFrames;
+  final int audioUnderruns;
+  final String profileLabel;
+  final String tierLabel;
+  final String? lastAdaptiveAction;
   final VoidCallback? onExportSnapshot;
 
   const PerformanceHudOverlay({
@@ -31,7 +57,13 @@ class PerformanceHudOverlay extends StatefulWidget {
     required this.speed,
     required this.fps,
     required this.frametimeMs,
+    this.frametimeP95Ms = 0.0,
+    this.emulationSpeedPercent = 100.0,
     required this.droppedFrames,
+    this.audioUnderruns = 0,
+    this.profileLabel = 'Automático',
+    this.tierLabel = '',
+    this.lastAdaptiveAction,
     this.onExportSnapshot,
   });
 
@@ -115,9 +147,17 @@ class _PerformanceHudOverlayState extends State<PerformanceHudOverlay> {
       'backend': widget.backendLabel,
       'resolution': '${widget.frameWidth}x${widget.frameHeight}',
       'fps': double.parse(widget.fps.toStringAsFixed(1)),
+      'emulationSpeedPercent':
+          double.parse(widget.emulationSpeedPercent.toStringAsFixed(1)),
       'frametimeMs': double.parse(widget.frametimeMs.toStringAsFixed(2)),
+      'frametimeP95Ms': double.parse(widget.frametimeP95Ms.toStringAsFixed(2)),
       'speed': widget.speed,
       'droppedFrames': widget.droppedFrames,
+      'audioUnderruns': widget.audioUnderruns,
+      'profile': widget.profileLabel,
+      'tier': widget.tierLabel,
+      if (widget.lastAdaptiveAction != null)
+        'lastAdaptiveAction': widget.lastAdaptiveAction,
       if (_pssMb != null) 'ramMb': double.parse(_pssMb!.toStringAsFixed(1)),
       'thermalStatus': _thermalStatus,
       'thermalLabel': _thermalLabel(_thermalStatus),
@@ -131,6 +171,11 @@ class _PerformanceHudOverlayState extends State<PerformanceHudOverlay> {
         : '--';
     final ramText = _pssMb != null ? '${_pssMb!.round()} MB' : '--';
     final tColor = _thermalColor(_thermalStatus);
+    final p95Text = widget.frametimeP95Ms > 0
+        ? ' (p95 ${widget.frametimeP95Ms.toStringAsFixed(1)}ms)'
+        : '';
+    final tierSuffix =
+        widget.tierLabel.isNotEmpty ? ' · ${widget.tierLabel}' : '';
 
     return Positioned(
       top: 48,
@@ -160,7 +205,7 @@ class _PerformanceHudOverlayState extends State<PerformanceHudOverlay> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        '${widget.fps.toStringAsFixed(1)} FPS  •  ${widget.frametimeMs.toStringAsFixed(1)} ms',
+                        '${widget.fps.toStringAsFixed(1)} FPS (${widget.emulationSpeedPercent.round()}%) • ${widget.frametimeMs.toStringAsFixed(1)}ms$p95Text',
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,
                           color: AppColors.accent,
@@ -185,16 +230,31 @@ class _PerformanceHudOverlayState extends State<PerformanceHudOverlay> {
                     ],
                   ),
                   Text('${widget.coreId} ($resText) · ${widget.backendLabel}'),
+                  Text('Perfil: ${widget.profileLabel}$tierSuffix'),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('RAM: $ramText  •  Drop: ${widget.droppedFrames}  •  '),
+                      Text(
+                        'RAM: $ramText • Drop: ${widget.droppedFrames} • Áudio: ${widget.audioUnderruns} • ',
+                      ),
                       Text(
                         'Térmico: ${_thermalLabel(_thermalStatus)}',
-                        style: TextStyle(color: tColor, fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                          color: tColor,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ],
                   ),
+                  if (widget.lastAdaptiveAction != null &&
+                      widget.lastAdaptiveAction!.isNotEmpty)
+                    Text(
+                      'Auto: ${widget.lastAdaptiveAction}',
+                      style: const TextStyle(
+                        color: AppColors.accentBright,
+                        fontSize: 9.5,
+                      ),
+                    ),
                 ],
               ),
             ),

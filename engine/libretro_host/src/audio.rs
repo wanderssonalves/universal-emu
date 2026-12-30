@@ -1,7 +1,7 @@
 //! Pipeline de áudio: resampler linear estéreo (`core_rate -> device_rate`) +
 //! lock-free ring buffer com saída real via `cpal`.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
@@ -14,6 +14,29 @@ const FAST_FORWARD_ACTIVE_GAIN: f32 = 0.88;
 const FF_GAIN_RAMP_STEP: f32 = 1.0 / 128.0;
 
 static FAST_FORWARD_MULT_BITS: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
+static AUDIO_UNDERRUNS: AtomicU64 = AtomicU64::new(0);
+static AUDIO_BUFFER_TARGET_MS: AtomicU32 =
+    AtomicU32::new(if cfg!(target_os = "android") { 80 } else { 64 });
+
+/// Define o alvo dinâmico do buffer de áudio em milissegundos (`32..=180`).
+/// Em dispositivos de entrada, buffers maiores reduzem estalos sem silenciar o som.
+pub fn set_audio_buffer_ms(ms: u32) {
+    AUDIO_BUFFER_TARGET_MS.store(ms.clamp(32, 180), Ordering::Relaxed);
+}
+
+#[inline]
+pub fn audio_buffer_ms() -> u32 {
+    AUDIO_BUFFER_TARGET_MS.load(Ordering::Relaxed)
+}
+
+#[inline]
+pub fn audio_underruns() -> u64 {
+    AUDIO_UNDERRUNS.load(Ordering::Relaxed)
+}
+
+pub fn reset_audio_telemetry() {
+    AUDIO_UNDERRUNS.store(0, Ordering::Relaxed);
+}
 
 /// Atualiza o multiplicador atual de fast-forward observado pelo pipeline de áudio.
 pub fn set_fast_forward_multiplier(mult: f32) {
@@ -135,16 +158,22 @@ impl AudioRing {
                 let ch = channels.max(1);
                 let mut last_l = 0.0f32;
                 let mut last_r = 0.0f32;
+                let mut in_underrun = false;
                 Self::spawn_output_stream(device, config, move |out: &mut [f32]| {
                     let frames = out.len() / ch;
                     for f in 0..frames {
                         let (l, r) = if consumer.occupied_len() >= 2 {
+                            in_underrun = false;
                             let lv = consumer.try_pop().unwrap_or(0) as f32 / i16::MAX as f32;
                             let rv = consumer.try_pop().unwrap_or(0) as f32 / i16::MAX as f32;
                             last_l = lv;
                             last_r = rv;
                             (lv, rv)
                         } else {
+                            if !in_underrun {
+                                in_underrun = true;
+                                AUDIO_UNDERRUNS.fetch_add(1, Ordering::Relaxed);
+                            }
                             // Decaimento suave em underrun para evitar estalos (pops)
                             last_l *= 0.992;
                             last_r *= 0.992;
@@ -293,16 +322,17 @@ impl AudioRing {
         let occ = self.producer.occupied_len() as f64;
         let fill = occ / cap;
 
+        let target_fill = ((audio_buffer_ms() as f64) / 500.0).clamp(0.08, 0.45);
         // Em 1.0x: DRC sutil (~±0.5%) mantendo pitch fiel.
         // Em fast-forward (>1.05x): reamostra na razão `ff` com DRC adaptativo mais forte
         // para absorver variações caso o core rode abaixo do multiplicador alvo (ex.: 3D pesado).
         let (ff_scale, drc) = if ff > 1.05 {
-            let adaptive = 1.0 + ((fill - 0.25).clamp(-0.25, 0.50)) * 0.45;
+            let adaptive = 1.0 + ((fill - target_fill).clamp(-0.25, 0.50)) * 0.45;
             ((ff as f64) * adaptive, 1.0)
         } else {
             (
                 (ff as f64).max(0.5),
-                1.0 + ((fill - 0.22).clamp(-0.25, 0.25)) * 0.02,
+                1.0 + ((fill - target_fill).clamp(-0.25, 0.25)) * 0.02,
             )
         };
 

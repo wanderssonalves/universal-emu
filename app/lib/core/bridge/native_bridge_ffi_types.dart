@@ -38,6 +38,20 @@ typedef _EmuSetPlayerAssignmentNative = Int32 Function(Uint32, Pointer<Utf8>);
 typedef _EmuSetPlayerAssignmentDart = int Function(int, Pointer<Utf8>);
 typedef _EmuSetCoreResolutionNative = Int32 Function(Pointer<Utf8>, Uint32);
 typedef _EmuSetCoreResolutionDart = int Function(Pointer<Utf8>, int);
+typedef _EmuSetU32IntNative = Int32 Function(Uint32);
+typedef _EmuSetU32IntDart = int Function(int);
+typedef _EmuGetPerfCountersNative = Int32 Function(
+  Pointer<Uint64>,
+  Pointer<Uint64>,
+  Pointer<Uint64>,
+  Pointer<Uint32>,
+);
+typedef _EmuGetPerfCountersDart = int Function(
+  Pointer<Uint64>,
+  Pointer<Uint64>,
+  Pointer<Uint64>,
+  Pointer<Uint32>,
+);
 
 typedef _EmuStartNative = Int32 Function(
   Pointer<Utf8> corePath,

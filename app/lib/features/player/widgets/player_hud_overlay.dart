@@ -45,6 +45,7 @@ class PlayerHudOverlay extends StatelessWidget {
   final double fps;
   final double frametimeMs;
   final int droppedFrames;
+  final PlayerPerfTelemetry? perfTelemetry;
   final VoidCallback? onPerfSnapshotCopied;
 
   const PlayerHudOverlay({
@@ -83,6 +84,7 @@ class PlayerHudOverlay extends StatelessWidget {
     this.fps = 0.0,
     this.frametimeMs = 0.0,
     this.droppedFrames = 0,
+    this.perfTelemetry,
     this.onPerfSnapshotCopied,
   });
 
@@ -179,14 +181,16 @@ class PlayerHudOverlay extends StatelessWidget {
             speed: speed,
             fps: fps,
             frametimeMs: frametimeMs,
+            frametimeP95Ms: perfTelemetry?.frametimeP95Ms ?? 0.0,
+            emulationSpeedPercent: perfTelemetry?.emulationSpeedPercent ?? 100.0,
             droppedFrames: droppedFrames,
+            audioUnderruns: perfTelemetry?.audioUnderruns ?? 0,
+            profileLabel: perfTelemetry?.profileLabel ?? 'Automático',
+            tierLabel: perfTelemetry?.tierLabel ?? '',
+            lastAdaptiveAction: perfTelemetry?.lastAdaptiveAction,
             onExportSnapshot: onPerfSnapshotCopied,
           ),
-        if (toastMessage != null)
-          PlayerToastBanner(
-            brand: brand,
-            message: toastMessage!,
-          ),
+        if (toastMessage != null) PlayerToastBanner(brand: brand, message: toastMessage!),
       ],
     );
   }
@@ -876,15 +880,12 @@ class PlayerAchievementsDialog extends StatelessWidget {
                               (a['title'] as String?) ?? '',
                               style: AppTypography.title.copyWith(
                                 fontSize: 13.5,
-                                color: unlocked
-                                    ? AppColors.text
-                                    : AppColors.textMuted,
+                                color: unlocked ? AppColors.text : AppColors.textMuted,
                               ),
                             ),
                             Text(
                               (a['description'] as String?) ?? '',
-                              style: AppTypography.caption
-                                  .copyWith(color: AppColors.textMuted),
+                              style: AppTypography.caption.copyWith(color: AppColors.textMuted),
                             ),
                           ],
                         ),
@@ -893,9 +894,7 @@ class PlayerAchievementsDialog extends StatelessWidget {
                         '$pts pts',
                         style: AppTypography.mono.copyWith(
                           fontWeight: FontWeight.w700,
-                          color: unlocked
-                              ? AppColors.success
-                              : AppColors.textDisabled,
+                          color: unlocked ? AppColors.success : AppColors.textDisabled,
                         ),
                       ),
                     ],
@@ -904,10 +903,7 @@ class PlayerAchievementsDialog extends StatelessWidget {
               ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Fechar'),
-        ),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fechar')),
       ],
     );
   }

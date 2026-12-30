@@ -25,20 +25,35 @@ extension _SettingsGraphicsTab on _SettingsScreenState {
           onChanged: (v) async {
             if (v == null) return;
             final spec = PerformanceProfiles.specFor(v);
-            final isAndroid = !kIsWeb && Platform.isAndroid;
-            final scale = spec.scaleForPlatform(isAndroid: isAndroid);
+            final caps =
+                _detectedHardware ?? await HardwareDetector.instance.detect();
             _updateState(() {
               _performanceProfile = v;
               _hardwareAccel = spec.hwAccel;
-              for (final c in _SettingsScreenState._res3dConsoles) {
-                _coreResolutions[c.coreId] = scale;
-                NativeBridge.instance.setCoreResolution(c.coreId, scale);
+              _hwAccelN64Psp = spec.hwAccel;
+              if (v != PerformanceProfileId.personalizado) {
+                for (final c in _SettingsScreenState._res3dConsoles) {
+                  final resolved = PerformanceProfiles.resolveForCore(
+                    profile: v,
+                    coreId: c.coreId,
+                    capabilities: caps,
+                  );
+                  _coreResolutions[c.coreId] = resolved.scale;
+                  NativeBridge.instance.setCoreResolution(
+                    c.coreId,
+                    resolved.scale,
+                  );
+                }
               }
               if (spec.preferredFilter != null) {
                 _globalFilter = spec.preferredFilter!;
               }
             });
             NativeBridge.instance.setHwAccel(spec.hwAccel);
+            LowResourceUiMode.evaluate(
+              capabilities: caps,
+              forceLowResourceProfile: spec.lowResourceUi,
+            );
             await _saveSettings();
           },
         ),
@@ -47,6 +62,62 @@ extension _SettingsGraphicsTab on _SettingsScreenState {
           PerformanceProfiles.specFor(_performanceProfile).description,
           style: AppTypography.caption.copyWith(color: AppColors.textMuted),
         ),
+        if (_detectedHardware != null) ...[
+          const SizedBox(height: Spacing.md),
+          Container(
+            padding: const EdgeInsets.all(Spacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.borderSubtle),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Hardware Detectado — Perfil ${_detectedHardware!.classifyTier().label}',
+                  style: AppTypography.body.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.text,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'CPU: ${_detectedHardware!.cpuCores} núcleos '
+                  '(${_detectedHardware!.supportedAbis.isNotEmpty ? _detectedHardware!.supportedAbis.first : _detectedHardware!.platform}) • '
+                  'RAM: ${(_detectedHardware!.totalRamMb / 1024).toStringAsFixed(1)} GB • '
+                  'GPU: ${_detectedHardware!.hasVulkan ? 'Vulkan + ' : ''}GLES ${_detectedHardware!.glEsMajor}.${_detectedHardware!.glEsMinor}'
+                  '${_detectedHardware!.calibrationScore != null ? ' • Calibração: ${_detectedHardware!.calibrationScore!.toStringAsFixed(0)}/100' : ''}',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(height: Spacing.sm),
+                Wrap(
+                  spacing: Spacing.sm,
+                  runSpacing: Spacing.xs,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed:
+                          _recalibratingHardware ? null : _recalibrateHardware,
+                      icon: const Icon(Icons.speed_rounded, size: 16),
+                      label: Text(
+                        _recalibratingHardware
+                            ? 'Calibrando...'
+                            : 'Recalibrar Hardware',
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _restoreAutomaticPerformanceDefaults,
+                      icon: const Icon(Icons.restore_rounded, size: 16),
+                      label: const Text('Restaurar Padrão Automático'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: Spacing.md),
         _EdenCheckRow(
           label: 'Painel de Desempenho ao Vivo (FPS, RAM e Térmico)',

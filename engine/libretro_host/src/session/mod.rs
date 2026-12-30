@@ -23,6 +23,10 @@ use crate::video::FrameBuffer;
 pub use rom_prep::{
     core_requires_mandatory_bios, core_supports_realtime_rewind, prepare_rom_for_core,
 };
+pub use worker_loop::{
+    auto_frameskip_mode, last_frame_time_us, readback_skip_total, reset_perf_counters,
+    set_auto_frameskip_mode,
+};
 
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_OP_ID: AtomicU64 = AtomicU64::new(1);

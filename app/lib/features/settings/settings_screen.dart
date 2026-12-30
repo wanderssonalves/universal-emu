@@ -8,6 +8,9 @@ import '../../../core/bios/bios_catalog.dart';
 import '../../../core/bridge/native_bridge.dart';
 import '../../../core/input/console_bindings.dart';
 import '../../../core/l10n/locale_controller.dart';
+import '../../../core/performance/device_capabilities.dart';
+import '../../../core/performance/memory_thermal_managers.dart';
+import '../../../core/performance/performance_profiler.dart';
 import '../../../core/profile/player_profile.dart';
 import '../../../core/settings/performance_profile.dart';
 import '../../../core/theme/app_theme.dart';
@@ -56,7 +59,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _hideTouchWithGamepad = true;
   bool _touchHapticsEnabled = true;
   bool _autoSaveLoad = true;
-  bool _hwAccelN64Psp = false;
+  bool _hwAccelN64Psp = true;
   final Map<String, int> _coreResolutions = <String, int>{
     'dolphin': 2,
     'ppsspp': 2,
@@ -83,7 +86,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _rewindEnabled = false;
   bool _hardwareAccel = true;
   bool _showPerformanceHud = false;
-  PerformanceProfileId _performanceProfile = PerformanceProfileId.equilibrado;
+  PerformanceProfileId _performanceProfile = PerformanceProfileId.automatico;
+  DeviceCapabilities? _detectedHardware;
+  bool _recalibratingHardware = false;
   String _logLevel = 'info';
   final TextEditingController _raUserCtrl = TextEditingController();
   final TextEditingController _raPassCtrl = TextEditingController();
@@ -231,6 +236,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     _bindings = Map<String, String>.from(_defaultBindings);
     _loadSettings();
+    _loadHardwareCapabilities();
     _refreshBiosStatuses();
     if (!_isAndroid) {
       _loadSwitchConfigAndStatus();
@@ -244,6 +250,81 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _raPassCtrl.dispose();
     _displayNameCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadHardwareCapabilities() async {
+    try {
+      final caps = await HardwareDetector.instance.detect();
+      if (mounted) {
+        setState(() => _detectedHardware = caps);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _recalibrateHardware() async {
+    if (_recalibratingHardware) return;
+    setState(() => _recalibratingHardware = true);
+    try {
+      final caps = await HardwareDetector.instance.detect(forceRefresh: true);
+      final profiler = PerformanceProfiler(
+        dataRootDir: NativeBridge.instance.dataRootDir,
+      );
+      final cal = await profiler.calibrate(caps, force: true);
+      if (cal != null) {
+        HardwareDetector.instance.updateCalibrationScore(cal.score);
+      }
+      final updated = HardwareDetector.instance.current;
+      MemoryPressureManager.instance.applyBudgetForCapabilities(updated);
+      LowResourceUiMode.evaluate(
+        capabilities: updated,
+        forceLowResourceProfile:
+            _performanceProfile == PerformanceProfileId.celularFraco ||
+                _performanceProfile == PerformanceProfileId.economico,
+      );
+      if (mounted) {
+        setState(() => _detectedHardware = updated);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              'Hardware calibrado: ${updated.classifyTier().label}'
+              '${cal != null ? ' (score ${cal.score.toStringAsFixed(0)}/100)' : ''}',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _recalibratingHardware = false);
+      }
+    }
+  }
+
+  Future<void> _restoreAutomaticPerformanceDefaults() async {
+    final caps = _detectedHardware ?? await HardwareDetector.instance.detect();
+    const profile = PerformanceProfileId.automatico;
+    final spec = PerformanceProfiles.specFor(profile);
+    setState(() {
+      _performanceProfile = profile;
+      _hardwareAccel = spec.hwAccel;
+      _hwAccelN64Psp = spec.hwAccel;
+      _globalFilter = 'crisp';
+      for (final c in _SettingsScreenState._res3dConsoles) {
+        final resolved = PerformanceProfiles.resolveForCore(
+          profile: profile,
+          coreId: c.coreId,
+          capabilities: caps,
+        );
+        _coreResolutions[c.coreId] = resolved.scale;
+        NativeBridge.instance.setCoreResolution(c.coreId, resolved.scale);
+      }
+    });
+    NativeBridge.instance.setHwAccel(spec.hwAccel);
+    LowResourceUiMode.evaluate(
+      capabilities: caps,
+      forceLowResourceProfile: false,
+    );
+    await _saveSettings();
   }
 
   Future<void> _loadSettings() async {
@@ -318,7 +399,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _performanceProfile = PerformanceProfiles.fromWire(
             map['performanceProfile'] as String?,
           );
-          _hwAccelN64Psp = (map['hwAccelN64Psp'] as bool?) ?? false;
+          _hwAccelN64Psp = (map['hwAccelN64Psp'] as bool?) ?? true;
           NativeBridge.instance.setHwAccel(_hwAccelN64Psp);
           final savedRes = map['coreResolutions'];
           if (savedRes is Map) {

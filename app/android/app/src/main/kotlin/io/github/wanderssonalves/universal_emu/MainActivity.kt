@@ -64,6 +64,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     private val raKeystoreHelper = RaKeystoreHelper()
     private val videoTextureHandler = VideoTextureHandler()
+    private val hardwareDetector: DeviceHardwareDetector by lazy {
+        DeviceHardwareDetector(applicationContext)
+    }
     private val gamepadHandler: AndroidGamepadHandler by lazy {
         AndroidGamepadHandler(applicationContext)
     }
@@ -91,6 +94,8 @@ class MainActivity : FlutterFragmentActivity() {
 
         EventChannel(messenger, SafRomImporter.IMPORT_PROGRESS_CHANNEL)
             .setStreamHandler(safRomImporter.progressStreamHandler)
+        EventChannel(messenger, DeviceHardwareDetector.MEMORY_PRESSURE_CHANNEL)
+            .setStreamHandler(hardwareDetector.memoryPressureStreamHandler)
 
         MethodChannel(messenger, channelName).setMethodCallHandler { call, result ->
             when (call.method) {
@@ -145,21 +150,8 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     result.success(true)
                 }
-                "getRuntimeTelemetry" -> {
-                    val pssKb = Debug.getPss()
-                    val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-                        pm?.currentThermalStatus ?: 0
-                    } else {
-                        0
-                    }
-                    result.success(
-                        mapOf(
-                            "pssMb" to (pssKb / 1024.0),
-                            "thermalStatus" to thermalStatus,
-                        ),
-                    )
-                }
+                "getDeviceCapabilities" -> result.success(hardwareDetector.collectCapabilities())
+                "getRuntimeTelemetry" -> result.success(hardwareDetector.collectRuntimeTelemetry())
                 else -> result.notImplemented()
             }
         }
@@ -215,6 +207,11 @@ class MainActivity : FlutterFragmentActivity() {
             pendingOAuthResult?.success(data.toString())
             pendingOAuthResult = null
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        hardwareDetector.onTrimMemory(level)
     }
 
     override fun onDestroy() {

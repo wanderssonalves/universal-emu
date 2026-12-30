@@ -240,6 +240,53 @@ pub unsafe extern "C" fn emu_set_core_resolution(core_id: *const c_char, scale: 
     })
 }
 
+/// Define o modo de Smart Readback / Auto-Frameskip (`0=off`, `1=smart`, `2=aggressive`).
+#[no_mangle]
+pub extern "C" fn emu_set_auto_frameskip(mode: u32) -> i32 {
+    ffi_catch(-1, || {
+        libretro_host::session::set_auto_frameskip_mode(mode);
+        0
+    })
+}
+
+/// Define o alvo dinâmico do buffer de áudio em ms (`32..=180`).
+#[no_mangle]
+pub extern "C" fn emu_set_audio_buffer_ms(ms: u32) -> i32 {
+    ffi_catch(-1, || {
+        libretro_host::audio::set_audio_buffer_ms(ms);
+        0
+    })
+}
+
+/// Lê contadores numéricos lock-free de desempenho do motor (sem JSON nem alocações).
+///
+/// # Safety
+/// Ponteiros não nulos devem apontar para locais válidos e graváveis.
+#[no_mangle]
+pub unsafe extern "C" fn emu_get_perf_counters(
+    out_underruns: *mut u64,
+    out_readback_skips: *mut u64,
+    out_frame_us: *mut u64,
+    out_target_fps_milli: *mut u32,
+) -> i32 {
+    ffi_catch(-1, || {
+        if !out_underruns.is_null() {
+            *out_underruns = libretro_host::audio::audio_underruns();
+        }
+        if !out_readback_skips.is_null() {
+            *out_readback_skips = libretro_host::session::readback_skip_total();
+        }
+        if !out_frame_us.is_null() {
+            *out_frame_us = libretro_host::session::last_frame_time_us();
+        }
+        if !out_target_fps_milli.is_null() {
+            let fps = libretro_host::callbacks::current_fps();
+            *out_target_fps_milli = (fps * 1000.0).round().clamp(1000.0, 240000.0) as u32;
+        }
+        0
+    })
+}
+
 /// Retorna as atribuições de controles por porta em JSON.
 ///
 /// # Safety

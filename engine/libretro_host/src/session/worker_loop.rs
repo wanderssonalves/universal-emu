@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::ffi::{c_uint, CString};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -30,19 +30,63 @@ use super::rom_prep::{
 };
 use super::{is_ra_hardcore_active, EmuCommand, HostError, SessionConfig};
 
+static AUTO_FRAMESKIP_MODE: AtomicU32 =
+    AtomicU32::new(if cfg!(target_os = "android") { 1 } else { 0 });
+static READBACK_SKIP_TOTAL: AtomicU64 = AtomicU64::new(0);
+static LAST_FRAME_TIME_US: AtomicU64 = AtomicU64::new(0);
+
+/// Define o modo de Auto-Frameskip / Readback Skip (`0=off`, `1=smart max 1`, `2=aggressive max 2`).
+pub fn set_auto_frameskip_mode(mode: u32) {
+    AUTO_FRAMESKIP_MODE.store(mode.min(2), Ordering::Relaxed);
+}
+
+#[inline]
+pub fn auto_frameskip_mode() -> u32 {
+    AUTO_FRAMESKIP_MODE.load(Ordering::Relaxed)
+}
+
+#[inline]
+pub fn readback_skip_total() -> u64 {
+    READBACK_SKIP_TOTAL.load(Ordering::Relaxed)
+}
+
+#[inline]
+pub fn last_frame_time_us() -> u64 {
+    LAST_FRAME_TIME_US.load(Ordering::Relaxed)
+}
+
+pub fn reset_perf_counters() {
+    READBACK_SKIP_TOTAL.store(0, Ordering::Relaxed);
+    LAST_FRAME_TIME_US.store(0, Ordering::Relaxed);
+    crate::audio::reset_audio_telemetry();
+}
+
 /// Decide se a leitura de pixels (`glReadPixels` / cópia RGBA) do próximo quadro deve ser
 /// pulada quando o frame atual estourou `1.15x` do orçamento de tempo, limitando a no máximo
-/// 2 skips consecutivos para preservar fluidez visual e áudio em 100% da velocidade real.
+/// `max_skips` consecutivos para preservar fluidez visual e áudio em 100% da velocidade real.
+pub(crate) fn next_readback_skip_state_with_limit(
+    elapsed: Duration,
+    frame_duration: Duration,
+    consecutive_skips: u8,
+    max_skips: u8,
+) -> (bool, u8) {
+    if max_skips == 0 {
+        return (false, 0);
+    }
+    if elapsed > frame_duration.mul_f64(1.15) && consecutive_skips < max_skips {
+        (true, consecutive_skips + 1)
+    } else {
+        (false, 0)
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn next_readback_skip_state(
     elapsed: Duration,
     frame_duration: Duration,
     consecutive_skips: u8,
 ) -> (bool, u8) {
-    if elapsed > frame_duration.mul_f64(1.15) && consecutive_skips < 2 {
-        (true, consecutive_skips + 1)
-    } else {
-        (false, 0)
-    }
+    next_readback_skip_state_with_limit(elapsed, frame_duration, consecutive_skips, 2)
 }
 
 pub(super) fn try_capture_rewind_frame<FSz, FSer>(
@@ -669,12 +713,22 @@ pub(super) fn run_core_thread(
             let target_fps = (current_fps() * fast_forward as f64).max(1.0);
             let frame_duration = Duration::from_secs_f64(1.0 / target_fps);
             let elapsed = frame_start.elapsed();
-            if cfg!(target_os = "android") && crate::PROBE.get().is_none() {
-                let (skip_next, next_skips) = next_readback_skip_state(
+            LAST_FRAME_TIME_US.store(elapsed.as_micros() as u64, Ordering::Relaxed);
+            if crate::PROBE.get().is_none() {
+                let max_skips = match auto_frameskip_mode() {
+                    0 => 0u8,
+                    1 => 1u8,
+                    _ => 2u8,
+                };
+                let (skip_next, next_skips) = next_readback_skip_state_with_limit(
                     elapsed,
                     frame_duration,
                     consecutive_readback_skips,
+                    max_skips,
                 );
+                if skip_next {
+                    READBACK_SKIP_TOTAL.fetch_add(1, Ordering::Relaxed);
+                }
                 consecutive_readback_skips = next_skips;
                 set_skip_next_video_readback(skip_next);
             }

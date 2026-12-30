@@ -158,6 +158,47 @@ extension NativeBridgeEmulation on NativeBridge {
     return _pollUiGamepad?.call() ?? 0;
   }
 
+  /// Define modo de Auto-Frameskip / Readback Skip (`0=off`, `1=smart`, `2=aggressive`).
+  bool setAutoFrameskip(int mode) {
+    _ensureLoaded();
+    final fn = _setAutoFrameskip;
+    if (fn == null) return false;
+    return fn(mode.clamp(0, 2)) == 0;
+  }
+
+  /// Define o alvo dinâmico do buffer de áudio em ms (`32..180`).
+  bool setAudioBufferMs(int ms) {
+    _ensureLoaded();
+    final fn = _setAudioBufferMs;
+    if (fn == null) return false;
+    return fn(ms.clamp(32, 180)) == 0;
+  }
+
+  /// Lê contadores numéricos lock-free do motor Rust (sem JSON nem alocações).
+  ({
+    int audioUnderruns,
+    int readbackSkips,
+    int frameTimeUs,
+    double targetFps,
+  })? getPerfCounters() {
+    _ensureLoaded();
+    final fn = _getPerfCounters;
+    final uPtr = _perfUnderrunsBuf;
+    final sPtr = _perfReadbackSkipsBuf;
+    final fPtr = _perfFrameUsBuf;
+    final tPtr = _perfTargetFpsMilliBuf;
+    if (fn == null || uPtr == null || sPtr == null || fPtr == null || tPtr == null) {
+      return null;
+    }
+    if (fn(uPtr, sPtr, fPtr, tPtr) != 0) return null;
+    return (
+      audioUnderruns: uPtr.value,
+      readbackSkips: sPtr.value,
+      frameTimeUs: fPtr.value,
+      targetFps: tPtr.value / 1000.0,
+    );
+  }
+
   (double lx, double ly, double rx, double ry) pollUiSticks() {
     _ensureLoaded();
     final fn = _pollUiSticks;

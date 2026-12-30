@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/performance/memory_thermal_managers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
 import '../../../core/theme/tokens.dart';
@@ -49,6 +50,11 @@ class HeroBanner extends StatelessWidget {
             Image.file(
               File(game.coverPath!),
               fit: BoxFit.cover,
+              cacheWidth: (MemoryPressureManager.instance.coverDecodeWidth * 2)
+                  .clamp(240, 720),
+              filterQuality: LowResourceUiMode.enabled.value
+                  ? FilterQuality.low
+                  : FilterQuality.medium,
               alignment: Alignment.centerRight,
             )
           else
@@ -541,6 +547,11 @@ class _ContinueRowCardState extends State<_ContinueRowCard> {
                         ? Image.file(
                             File(widget.game.coverPath!),
                             fit: BoxFit.cover,
+                            cacheWidth:
+                                MemoryPressureManager.instance.coverDecodeWidth,
+                            filterQuality: LowResourceUiMode.enabled.value
+                                ? FilterQuality.low
+                                : FilterQuality.medium,
                           )
                         : Container(
                             decoration: BoxDecoration(

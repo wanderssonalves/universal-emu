@@ -97,6 +97,14 @@ class NativeBridge {
   }) async =>
       false;
   int pollUiGamepad() => 0;
+  bool setAutoFrameskip(int mode) => false;
+  bool setAudioBufferMs(int ms) => false;
+  ({
+    int audioUnderruns,
+    int readbackSkips,
+    int frameTimeUs,
+    double targetFps,
+  })? getPerfCounters() => null;
   (double lx, double ly, double rx, double ry) pollUiSticks() =>
       (0.0, 0.0, 0.0, 0.0);
   void setVolume(double volume) {}

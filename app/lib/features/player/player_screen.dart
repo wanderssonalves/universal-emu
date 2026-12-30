@@ -23,6 +23,7 @@ import 'widgets/cheats_sheet.dart';
 import 'widgets/core_options_sheet.dart';
 import 'widgets/dual_screen_viewport.dart';
 import 'widgets/per_game_settings_sheet.dart';
+import 'widgets/performance_hud.dart';
 import 'widgets/player_hud_overlay.dart';
 import 'widgets/player_quick_menu.dart';
 
@@ -816,6 +817,14 @@ class _PlayerScreenState extends State<PlayerScreen>
                     fps: _session.measuredFps,
                     frametimeMs: _session.measuredFrametimeMs,
                     droppedFrames: _session.droppedFrames,
+                    perfTelemetry: PlayerPerfTelemetry(
+                      frametimeP95Ms: _session.frametimeP95Ms,
+                      emulationSpeedPercent: _session.emulationSpeedPercent,
+                      audioUnderruns: _session.audioUnderruns,
+                      profileLabel: _session.activeProfileLabel,
+                      tierLabel: _session.adaptiveTierLabel,
+                      lastAdaptiveAction: _session.lastAdaptiveAction,
+                    ),
                     onPerfSnapshotCopied: () =>
                         _session.showToast('Telemetria copiada (JSON)'),
                   ),

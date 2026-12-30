@@ -10,6 +10,10 @@ import 'package:flutter/services.dart';
 import '../../core/bridge/native_bridge.dart';
 import '../../core/cloud/cloud_sync_service.dart';
 import '../../core/input/console_bindings.dart';
+import '../../core/performance/adaptive_performance_manager.dart';
+import '../../core/performance/core_performance_policy.dart';
+import '../../core/performance/device_capabilities.dart';
+import '../../core/performance/memory_thermal_managers.dart';
 import '../../core/profile/player_profile.dart';
 import '../../core/settings/per_game_settings.dart';
 import '../../core/settings/performance_profile.dart';
@@ -136,13 +140,17 @@ class PlayerSessionController extends ChangeNotifier {
   int _controllerPollCounter = 0;
   bool _physicalControllerConnected = false;
 
-  // Real live telemetry (measured from actual rendered frameIds)
+  // Real live telemetry (measured from actual rendered frameIds + Rust counters)
   int _fpsWindowStartUs = 0;
   int _fpsWindowFrames = 0;
   int _lastNewFrameUs = 0;
   double _measuredFps = 0.0;
   double _measuredFrametimeMs = 0.0;
   int _droppedFrames = 0;
+  int _audioUnderruns = 0;
+  AdaptivePerformanceManager? _adaptiveManager;
+  Timer? _adaptiveTimer;
+  PerformanceProfileId _activeProfile = PerformanceProfileId.automatico;
 
   PlayerSessionController({
     required this.gameTitle,
@@ -195,7 +203,18 @@ class PlayerSessionController extends ChangeNotifier {
   bool get physicalControllerConnected => _physicalControllerConnected;
   double get measuredFps => _measuredFps;
   double get measuredFrametimeMs => _measuredFrametimeMs;
+  double get frametimeP95Ms => _adaptiveManager?.frametimeP95Ms ?? 0.0;
+  double get emulationSpeedPercent =>
+      _adaptiveManager?.averageSpeedPercent ??
+      (_measuredFps > 0 ? (_measuredFps / 60.0 * 100.0).clamp(0.0, 200.0) : 100.0);
   int get droppedFrames => _droppedFrames;
+  int get audioUnderruns => _audioUnderruns;
+  String get activeProfileLabel =>
+      PerformanceProfiles.specFor(_activeProfile).label;
+  String get adaptiveTierLabel =>
+      HardwareDetector.instance.currentTier.label;
+  String? get lastAdaptiveAction =>
+      _adaptiveManager?.lastAdjustment?.description;
   String get backendLabel {
     if (_canUseNativeZeroCopyPull) {
       return (!kIsWeb && Platform.isAndroid)
@@ -470,6 +489,7 @@ class PlayerSessionController extends ChangeNotifier {
     final sid = NativeBridge.instance.currentSessionId();
     _sessionId = sid;
     _canSaveState = initialCanSaveState ?? NativeBridge.instance.canSaveState();
+    _startAdaptiveTelemetryLoop();
     _safeNotify();
 
     syncRaTimerWithProfile();
@@ -510,6 +530,7 @@ class PlayerSessionController extends ChangeNotifier {
       final profile = PerformanceProfiles.fromWire(
         perGame?.performanceProfile ?? (map['performanceProfile'] as String?),
       );
+      _activeProfile = profile;
       final savedRes = map['coreResolutions'];
       int? explicitScale;
       if (perGame?.performanceProfile == null &&
@@ -517,13 +538,95 @@ class PlayerSessionController extends ChangeNotifier {
           savedRes[coreId] is num) {
         explicitScale = (savedRes[coreId] as num).toInt();
       }
+      final caps = await HardwareDetector.instance.detect();
+      final policy = CorePerformancePolicies.of(coreId);
+      final tier = caps.classifyTier();
+
+      // Free invisible Flutter image caches before heavy 3D cores on low-RAM phones.
+      if (caps.isAndroid && (policy.is3d || tier.isLowEnd)) {
+        MemoryPressureManager.instance.releaseNonEssentialCaches(
+          aggressive: tier == PerformanceTier.muitoBaixo,
+        );
+      }
+
+      final resolved = PerformanceProfiles.resolveForCore(
+        profile: profile,
+        coreId: coreId,
+        capabilities: caps,
+        explicitScaleOverride: explicitScale,
+      );
       PerformanceProfiles.applyToBridge(
         profile: profile,
         coreId: coreId,
         isAndroid: !kIsWeb && Platform.isAndroid,
+        capabilities: caps,
         explicitScaleOverride: explicitScale,
       );
+      final spec = PerformanceProfiles.specFor(profile);
+      _adaptiveManager = AdaptivePerformanceManager(
+        policy: policy,
+        tier: tier,
+        initialScale: resolved.scale,
+        maxAllowedScale: policy.recommendedAndroidScale(tier).clamp(1, 2),
+        initialFrameskipMode: resolved.frameskipMode,
+        initialAudioBufferMs: resolved.audioBufferMs,
+        initialOptionalShaderActive: _filter != FilterMode.crisp,
+        enabled: spec.enableRealTimeAdaptation,
+        callbacks: AdaptiveActionCallbacks(
+          onDisableOptionalShader: () {
+            if (_filter != FilterMode.crisp) {
+              _filter = FilterMode.crisp;
+              _safeNotify();
+            }
+          },
+          onSetInternalScale: (s) {
+            NativeBridge.instance.setCoreResolution(coreId, s);
+          },
+          onSetFrameskipMode: (m) {
+            NativeBridge.instance.setAutoFrameskip(m);
+          },
+          onSetAudioBufferMs: (ms) {
+            NativeBridge.instance.setAudioBufferMs(ms);
+          },
+        ),
+      );
     } catch (_) {}
+  }
+
+  void _startAdaptiveTelemetryLoop() {
+    _adaptiveTimer?.cancel();
+    _adaptiveTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_disposed || _paused || !_emulationStarted) return;
+      final counters = NativeBridge.instance.getPerfCounters();
+      final underruns = counters?.audioUnderruns ?? 0;
+      final skips = counters?.readbackSkips ?? 0;
+      final lastFrameUs = counters?.frameTimeUs ?? 0;
+      final targetFps =
+          (counters != null && counters.targetFps > 0) ? counters.targetFps : 60.0;
+      _audioUnderruns = underruns;
+      final mgr = _adaptiveManager;
+      if (mgr == null) return;
+      final ftMs = _measuredFrametimeMs > 0
+          ? _measuredFrametimeMs
+          : (lastFrameUs / 1000.0);
+      if (ftMs <= 0 && _measuredFps <= 0) return;
+      final caps = HardwareDetector.instance.current;
+      final adj = mgr.recordSample(
+        PerformanceSample(
+          fps: _measuredFps > 0 ? _measuredFps : targetFps,
+          targetFps: targetFps,
+          frametimeMs: ftMs,
+          droppedFrames: _droppedFrames + skips,
+          audioUnderruns: underruns,
+          thermalStatus: caps.thermalStatus,
+          thermalHeadroom: caps.thermalHeadroom,
+          powerSaveMode: caps.isPowerSaveMode,
+        ),
+      );
+      if (adj != null) {
+        _safeNotify();
+      }
+    });
   }
 
   void showToast(String msg) {
@@ -681,6 +784,7 @@ class PlayerSessionController extends ChangeNotifier {
     final exitTitle = gameTitle;
     _disposed = true;
     _raTimer?.cancel();
+    _adaptiveTimer?.cancel();
     autoSaveQuickResume();
     NativeBridge.instance.stop();
     if (shouldSyncOnExit) {

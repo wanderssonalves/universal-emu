@@ -8,6 +8,9 @@ import 'core/cloud/cloud_sync_service.dart';
 import 'core/controllers/gamepad_navigation_controller.dart';
 import 'core/controllers/library_controller.dart';
 import 'core/l10n/locale_controller.dart';
+import 'core/performance/device_capabilities.dart';
+import 'core/performance/memory_thermal_managers.dart';
+import 'core/performance/performance_profiler.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/app_layout.dart';
 import 'features/cores/cores_screen.dart';
@@ -95,6 +98,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(CloudSyncService.instance.syncOnAppStart());
+    unawaited(_initHardwareAndMemory());
     _library = LibraryController(
       contextProvider: () => mounted ? context : null,
     )..addListener(_onControllerChanged);
@@ -135,6 +139,31 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _onControllerChanged() {
     if (mounted) setState(() {});
+  }
+
+  Future<void> _initHardwareAndMemory() async {
+    try {
+      MemoryPressureManager.instance.startListening();
+      final caps = await HardwareDetector.instance.detect();
+      MemoryPressureManager.instance.applyBudgetForCapabilities(caps);
+      LowResourceUiMode.evaluate(
+        capabilities: caps,
+        forceLowResourceProfile: false,
+      );
+      final dataRoot = NativeBridge.instance.dataRootDir;
+      if (dataRoot.isEmpty) return;
+      final profiler = PerformanceProfiler(dataRootDir: dataRoot);
+      final cal = await profiler.calibrate(caps);
+      if (cal != null) {
+        HardwareDetector.instance.updateCalibrationScore(cal.score);
+        final updated = HardwareDetector.instance.current;
+        MemoryPressureManager.instance.applyBudgetForCapabilities(updated);
+        LowResourceUiMode.evaluate(
+          capabilities: updated,
+          forceLowResourceProfile: false,
+        );
+      }
+    } catch (_) {}
   }
 
   @override

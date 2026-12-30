@@ -79,6 +79,13 @@ class NativeBridge {
   Pointer<Float>? _stickBuf;
   Pointer<Uint16>? _rumbleStrongBuf;
   Pointer<Uint16>? _rumbleWeakBuf;
+  _EmuSetU32IntDart? _setAutoFrameskip;
+  _EmuSetU32IntDart? _setAudioBufferMs;
+  _EmuGetPerfCountersDart? _getPerfCounters;
+  Pointer<Uint64>? _perfUnderrunsBuf;
+  Pointer<Uint64>? _perfReadbackSkipsBuf;
+  Pointer<Uint64>? _perfFrameUsBuf;
+  Pointer<Uint32>? _perfTargetFpsMilliBuf;
 
   static const MethodChannel _kAndroidGamepadChannel =
       MethodChannel('universal_emu/android_gamepad');
@@ -259,6 +266,41 @@ class NativeBridge {
           _EmuSetCoreResolutionDart>('emu_set_core_resolution');
     } catch (_) {
       _setCoreResolution = null;
+    }
+
+    try {
+      if (lib.providesSymbol('emu_set_auto_frameskip')) {
+        _setAutoFrameskip =
+            lib.lookupFunction<_EmuSetU32IntNative, _EmuSetU32IntDart>(
+          'emu_set_auto_frameskip',
+        );
+      }
+    } catch (_) {
+      _setAutoFrameskip = null;
+    }
+
+    try {
+      if (lib.providesSymbol('emu_set_audio_buffer_ms')) {
+        _setAudioBufferMs =
+            lib.lookupFunction<_EmuSetU32IntNative, _EmuSetU32IntDart>(
+          'emu_set_audio_buffer_ms',
+        );
+      }
+    } catch (_) {
+      _setAudioBufferMs = null;
+    }
+
+    try {
+      if (lib.providesSymbol('emu_get_perf_counters')) {
+        _getPerfCounters = lib.lookupFunction<_EmuGetPerfCountersNative,
+            _EmuGetPerfCountersDart>('emu_get_perf_counters');
+        _perfUnderrunsBuf ??= calloc<Uint64>();
+        _perfReadbackSkipsBuf ??= calloc<Uint64>();
+        _perfFrameUsBuf ??= calloc<Uint64>();
+        _perfTargetFpsMilliBuf ??= calloc<Uint32>();
+      }
+    } catch (_) {
+      _getPerfCounters = null;
     }
 
     try {

@@ -29,11 +29,17 @@ class MainActivity : FlutterFragmentActivity() {
             safRomImporter.handlePickRomFolderResult(treeUri)
         }
 
+    private val createDocumentLauncher: ActivityResultLauncher<String> =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { destUri ->
+            safRomImporter.handleCreateDocumentResult(destUri)
+        }
+
     private val safRomImporter: SafRomImporter by lazy {
         SafRomImporter(
             activity = this,
             openMultipleDocumentsLauncher = openMultipleDocumentsLauncher,
             openDocumentTreeLauncher = openDocumentTreeLauncher,
+            createDocumentLauncher = createDocumentLauncher,
         )
     }
 
@@ -93,6 +99,12 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 "pickRomFiles" -> safRomImporter.pickRomFiles(result)
                 "pickBiosFiles" -> safRomImporter.pickBiosFiles(result)
+                "pickSingleFile" -> safRomImporter.pickSingleFile(result)
+                "exportFile" -> safRomImporter.exportFileToUser(
+                    call.argument<String>("sourcePath"),
+                    call.argument<String>("suggestedName"),
+                    result,
+                )
                 "pickRomFolder" -> safRomImporter.pickRomFolder(
                     call.argument<List<String>>("extensions"),
                     result,

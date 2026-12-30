@@ -3,10 +3,12 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/cloud/game_save_porter.dart';
 import '../../../core/models/game_item.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
 import '../../../core/theme/tokens.dart';
+import '../../../core/widgets/cloud/cloud_sync_formatters.dart';
 import '../../../core/widgets/status_badge.dart';
 
 class GameDetailTabBar extends StatelessWidget {
@@ -190,88 +192,237 @@ class GameDetailSavesTab extends StatelessWidget {
   final String Function(int slot) statePathForSlot;
   final String Function(int slot) thumbPathForSlot;
   final ValueChanged<int> onSelectSlot;
+  final List<DiscoveredGameSave> gameSaves;
+  final VoidCallback? onImportSave;
+  final ValueChanged<DiscoveredGameSave>? onExportSave;
+  final bool busy;
 
   const GameDetailSavesTab({
     super.key,
     required this.statePathForSlot,
     required this.thumbPathForSlot,
     required this.onSelectSlot,
+    this.gameSaves = const <DiscoveredGameSave>[],
+    this.onImportSave,
+    this.onExportSave,
+    this.busy = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 4,
-        crossAxisSpacing: Spacing.md,
-        mainAxisSpacing: Spacing.md,
-        childAspectRatio: 1.45,
-      ),
-      itemCount: 4,
-      itemBuilder: (context, i) {
-        final slot = i + 1;
-        final stateExists = !kIsWeb && File(statePathForSlot(slot)).existsSync();
-        final thumbFile = File(thumbPathForSlot(slot));
-        final thumbExists = !kIsWeb && thumbFile.existsSync();
-
-        return InkWell(
-          borderRadius: Radii.mdAll,
-          onTap: () => onSelectSlot(slot),
-          child: Container(
-            padding: const EdgeInsets.all(Spacing.md),
-            decoration: AppTheme.cardDecoration(
-              focused: stateExists,
-              radius: Radii.md,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Slot $slot',
-                      style: AppTypography.title.copyWith(fontSize: 14),
+    final isMobile = MediaQuery.sizeOf(context).width < 680;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(Spacing.lg),
+          decoration: AppTheme.cardDecoration(radius: Radii.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: Spacing.md,
+                runSpacing: Spacing.sm,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Importar & Exportar Saves do Jogo',
+                        style: AppTypography.title.copyWith(fontSize: 14.5),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Aceita .srm, .sav, .mcr, .eep, .fla, .dsv ou .state (com backup automático).',
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (onImportSave != null)
+                    FilledButton.icon(
+                      key: const ValueKey<String>('game-detail-import-save-btn'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.accent,
+                        foregroundColor: AppColors.onAccent,
+                      ),
+                      onPressed: busy ? null : onImportSave,
+                      icon: busy
+                          ? const SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.onAccent,
+                              ),
+                            )
+                          : const Icon(Icons.file_download_outlined, size: 17),
+                      label: const Text('Importar Save'),
                     ),
-                    Icon(
-                      stateExists
-                          ? Icons.bookmark_added_rounded
-                          : Icons.bookmark_border_rounded,
-                      size: 16,
-                      color: stateExists ? AppColors.accent : AppColors.textMuted,
+                ],
+              ),
+              const SizedBox(height: Spacing.md),
+              if (gameSaves.isEmpty)
+                Text(
+                  'Nenhum arquivo de save encontrado ainda para este jogo.',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.textMuted,
+                  ),
+                )
+              else
+                Column(
+                  children: [
+                    for (final save in gameSaves) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: Spacing.xs),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Spacing.md,
+                          vertical: Spacing.sm,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceAlt,
+                          borderRadius: Radii.smAll,
+                          border: Border.all(color: AppColors.borderSubtle),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              save.isSaveState
+                                  ? Icons.bookmarks_outlined
+                                  : Icons.save_outlined,
+                              size: 16,
+                              color: save.isSaveState
+                                  ? AppColors.textMuted
+                                  : AppColors.accent,
+                            ),
+                            const SizedBox(width: Spacing.sm),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    save.fileName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.body.copyWith(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${save.isSaveState ? 'Save State' : 'Save Interno'} · ${CloudSyncFormatters.formatBytes(save.sizeBytes)}',
+                                    style: AppTypography.mono.copyWith(
+                                      fontSize: 11,
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (onExportSave != null)
+                              OutlinedButton.icon(
+                                key: ValueKey<String>(
+                                  'game-detail-export-${save.fileName}',
+                                ),
+                                onPressed:
+                                    busy ? null : () => onExportSave!(save),
+                                icon: const Icon(
+                                  Icons.file_upload_outlined,
+                                  size: 15,
+                                ),
+                                label: const Text('Exportar'),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: Spacing.lg),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: isMobile ? 2 : 4,
+            crossAxisSpacing: Spacing.md,
+            mainAxisSpacing: Spacing.md,
+            childAspectRatio: isMobile ? 1.35 : 1.45,
+          ),
+          itemCount: 4,
+          itemBuilder: (context, i) {
+            final slot = i + 1;
+            final stateExists =
+                !kIsWeb && File(statePathForSlot(slot)).existsSync();
+            final thumbFile = File(thumbPathForSlot(slot));
+            final thumbExists = !kIsWeb && thumbFile.existsSync();
+
+            return InkWell(
+              borderRadius: Radii.mdAll,
+              onTap: () => onSelectSlot(slot),
+              child: Container(
+                padding: const EdgeInsets.all(Spacing.md),
+                decoration: AppTheme.cardDecoration(
+                  focused: stateExists,
+                  radius: Radii.md,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Slot $slot',
+                          style: AppTypography.title.copyWith(fontSize: 14),
+                        ),
+                        Icon(
+                          stateExists
+                              ? Icons.bookmark_added_rounded
+                              : Icons.bookmark_border_rounded,
+                          size: 16,
+                          color: stateExists
+                              ? AppColors.accent
+                              : AppColors.textMuted,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: Spacing.sm),
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: Radii.xsAll,
+                        child: thumbExists
+                            ? Image.file(
+                                thumbFile,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                              )
+                            : Container(
+                                width: double.infinity,
+                                color: AppColors.surfaceAlt,
+                                alignment: Alignment.center,
+                                child: Text(
+                                  stateExists ? 'Save salvo' : 'Vazio',
+                                  style: AppTypography.caption.copyWith(
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                              ),
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: Spacing.sm),
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: Radii.xsAll,
-                    child: thumbExists
-                        ? Image.file(
-                            thumbFile,
-                            width: double.infinity,
-                            fit: BoxFit.cover,
-                          )
-                        : Container(
-                            width: double.infinity,
-                            color: AppColors.surfaceAlt,
-                            alignment: Alignment.center,
-                            child: Text(
-                              stateExists ? 'Save salvo' : 'Vazio',
-                              style: AppTypography.caption.copyWith(
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                          ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+              ),
+            );
+          },
+        ),
+      ],
     );
   }
 }

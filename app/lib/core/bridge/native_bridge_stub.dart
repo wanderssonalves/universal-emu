@@ -157,7 +157,21 @@ class NativeBridge {
       const Stream<Map<String, dynamic>>.empty();
   Future<void> cancelAndroidImport() async {}
   Future<String?> pickFolder() async => null;
-  Future<String?> pickSingleFile({String title = 'Selecionar arquivo'}) async => null;
+  Future<String?> pickSingleFile({
+    String title = 'Selecionar arquivo',
+    String? windowsFilter,
+  }) async =>
+      null;
+  Future<String?> exportUserFile({
+    required String sourcePath,
+    required String suggestedName,
+    String title = 'Exportar arquivo - Universal Emu',
+  }) async =>
+      null;
+  Future<bool> exportDirectoryToZip(String sourceDir, String destZipPath) async =>
+      false;
+  Future<bool> extractZipIntoDir(String zipPath, String targetDir) async =>
+      false;
   Future<List<String>> scanFolderForRoms(String folderPath, Set<String> extensions) async =>
       const <String>[];
   Future<int> importBiosFile(String sourcePath, String targetFileName, String expectedMd5) async =>

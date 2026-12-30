@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/bridge/native_bridge.dart';
 import '../../core/cloud/cloud_sync_service.dart';
+import '../../core/cloud/game_save_porter.dart';
 import '../../core/controllers/gamepad_navigation_controller.dart';
 import '../../core/profile/player_profile.dart';
 import '../../core/settings/per_game_settings.dart';
@@ -62,6 +63,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
   late bool _favorite;
   bool _loadingRa = false;
   bool _checkingCloudBeforePlay = false;
+  bool _portingSave = false;
   Map<String, dynamic>? _raSummary;
   String? _raError;
 
@@ -329,12 +331,82 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
 
   String _statePath(int slot) {
     final safeName = widget.game.title.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    return '${NativeBridge.instance.savesDir}\\${safeName}_slot$slot.state';
+    return '${NativeBridge.instance.savesDir}${Platform.pathSeparator}${safeName}_slot$slot.state';
   }
 
   String _thumbPath(int slot) {
     final safeName = widget.game.title.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    return '${NativeBridge.instance.savesDir}\\${safeName}_slot$slot.png';
+    return '${NativeBridge.instance.savesDir}${Platform.pathSeparator}${safeName}_slot$slot.png';
+  }
+
+  List<DiscoveredGameSave> _discoverSaves() {
+    if (kIsWeb) return const <DiscoveredGameSave>[];
+    return GameSavePorter.listGameSaves(
+      savesDir: NativeBridge.instance.savesDir,
+      coreId: widget.game.coreId,
+      gameStem: _gameStem,
+      gameTitle: widget.game.title,
+    );
+  }
+
+  Future<void> _importSave() async {
+    if (_portingSave) return;
+    final pickedPath = await NativeBridge.instance.pickSingleFile(
+      title: 'Importar Save para ${widget.game.title}',
+      windowsFilter:
+          'Saves (*.srm;*.sav;*.mcr;*.eep;*.fla;*.dsv;*.state;*.state0;*.state1)|*.srm;*.sav;*.mcr;*.eep;*.fla;*.dsv;*.state;*.state0;*.state1|Todos os Arquivos (*.*)|*.*',
+    );
+    if (pickedPath == null || pickedPath.isEmpty || !mounted) return;
+
+    setState(() => _portingSave = true);
+    try {
+      final res = await GameSavePorter.importSaveForGame(
+        savesDir: NativeBridge.instance.savesDir,
+        coreId: widget.game.coreId,
+        gameStem: _gameStem,
+        gameTitle: widget.game.title,
+        sourcePath: pickedPath,
+      );
+      if (res.ok &&
+          CloudSyncService.instance.isConnected &&
+          CloudSyncService.instance.autoSync) {
+        unawaited(
+          CloudSyncService.instance.syncAfterGameSaveOrExit(
+            coreId: widget.game.coreId,
+            gameStem: _gameStem,
+            gameTitle: widget.game.title,
+            debounce: Duration.zero,
+          ),
+        );
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(res.message),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _portingSave = false);
+    }
+  }
+
+  Future<void> _exportSave(DiscoveredGameSave save) async {
+    if (_portingSave) return;
+    setState(() => _portingSave = true);
+    try {
+      final dest = await GameSavePorter.exportSave(save);
+      if (!mounted) return;
+      if (dest == null || dest.isEmpty) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Save exportado: $dest'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _portingSave = false);
+    }
   }
 
   @override
@@ -417,6 +489,10 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                         thumbPathForSlot: _thumbPath,
                         onSelectSlot: (slot) =>
                             unawaited(_handlePlayWithCloudCheck(slot)),
+                        gameSaves: _discoverSaves(),
+                        onImportSave: _importSave,
+                        onExportSave: _exportSave,
+                        busy: _portingSave,
                       ),
                     2 => GameDetailAchievementsTab(
                         raConnected: PlayerProfileStore.instance.raConnected,

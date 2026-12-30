@@ -362,14 +362,24 @@ pub(super) fn run_core_thread(
             });
         }
 
-        // Carregar SRAM existente (.srm)
+  // Carregar SRAM existente (.srm com fallback para .sav importado de outros emuladores)
         let sram_path = sram_path_for(&config.save_dir, &config.rom_path);
+        let alt_sav_path = sram_path.with_extension("sav");
         let sram_size = retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
         let sram_ptr = retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
-        if !sram_ptr.is_null() && sram_size > 0 && sram_path.exists() {
-            if let Ok(saved) = std::fs::read(&sram_path) {
-                let len = saved.len().min(sram_size);
-                std::ptr::copy_nonoverlapping(saved.as_ptr(), sram_ptr as *mut u8, len);
+        if !sram_ptr.is_null() && sram_size > 0 {
+            let load_candidate = if sram_path.exists() {
+                Some(&sram_path)
+            } else if alt_sav_path.exists() {
+                Some(&alt_sav_path)
+            } else {
+                None
+            };
+            if let Some(candidate) = load_candidate {
+                if let Ok(saved) = std::fs::read(candidate) {
+                    let len = saved.len().min(sram_size);
+                    std::ptr::copy_nonoverlapping(saved.as_ptr(), sram_ptr as *mut u8, len);
+                }
             }
         }
 

@@ -18,16 +18,19 @@ class SafRomImporter(
     private val activity: Activity,
     private val openMultipleDocumentsLauncher: ActivityResultLauncher<Array<String>>,
     private val openDocumentTreeLauncher: ActivityResultLauncher<Uri?>,
+    private val createDocumentLauncher: ActivityResultLauncher<String>,
 ) {
     private val copyBufferSize = 256 * 1024
     private val minFreeStorageMarginBytes = 200L * 1024L * 1024L
 
-    private enum class PickMode { ROMS, BIOS }
+    private enum class PickMode { ROMS, BIOS, SINGLE_FILE }
 
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingPickMode: PickMode = PickMode.ROMS
     private var pendingFolderResult: MethodChannel.Result? = null
     private var pendingFolderExtensions: Set<String> = defaultRomExtensions
+    private var pendingExportResult: MethodChannel.Result? = null
+    private var pendingExportSourcePath: String? = null
 
     private val importCancelled = AtomicBoolean(false)
 
@@ -94,6 +97,87 @@ class SafRomImporter(
         }
     }
 
+    fun pickSingleFile(result: MethodChannel.Result) {
+        if (pendingPickResult != null) {
+            result.success(null)
+            return
+        }
+        pendingPickMode = PickMode.SINGLE_FILE
+        pendingPickResult = result
+        try {
+            openMultipleDocumentsLauncher.launch(arrayOf("*/*"))
+        } catch (e: Exception) {
+            pendingPickResult = null
+            result.error("PICK_ERROR", e.message ?: "Failed to open file picker", null)
+        }
+    }
+
+    fun exportFileToUser(sourcePath: String?, suggestedName: String?, result: MethodChannel.Result) {
+        if (sourcePath.isNullOrBlank()) {
+            result.error("INVALID_ARG", "Missing sourcePath", null)
+            return
+        }
+        val srcFile = File(sourcePath)
+        if (!srcFile.exists() || !srcFile.isFile) {
+            result.error("NOT_FOUND", "Source file does not exist: $sourcePath", null)
+            return
+        }
+        if (pendingExportResult != null) {
+            result.success(null)
+            return
+        }
+        pendingExportSourcePath = sourcePath
+        pendingExportResult = result
+        val safeSuggested = sanitizePathSegment(
+            if (!suggestedName.isNullOrBlank()) suggestedName else srcFile.name,
+        )
+        try {
+            createDocumentLauncher.launch(safeSuggested)
+        } catch (e: Exception) {
+            pendingExportSourcePath = null
+            pendingExportResult = null
+            result.error("EXPORT_ERROR", e.message ?: "Failed to open save dialog", null)
+        }
+    }
+
+    fun handleCreateDocumentResult(destUri: Uri?) {
+        val callback = pendingExportResult ?: return
+        val srcPath = pendingExportSourcePath
+        pendingExportResult = null
+        pendingExportSourcePath = null
+
+        if (destUri == null || srcPath.isNullOrBlank()) {
+            callback.success(null)
+            return
+        }
+
+        Thread {
+            try {
+                val srcFile = File(srcPath)
+                srcFile.inputStream().use { input ->
+                    val outStream = activity.contentResolver.openOutputStream(destUri, "wt")
+                        ?: activity.contentResolver.openOutputStream(destUri)
+                        ?: throw IOException("Unable to open destination URI for writing")
+                    outStream.use { output ->
+                        val buffer = ByteArray(copyBufferSize)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                        }
+                        output.flush()
+                    }
+                }
+                val label = queryFileMeta(destUri).first ?: srcFile.name
+                activity.runOnUiThread { callback.success(label) }
+            } catch (e: Exception) {
+                activity.runOnUiThread {
+                    callback.error("EXPORT_WRITE_ERROR", e.message ?: "Failed to export file", null)
+                }
+            }
+        }.start()
+    }
+
     fun pickRomFolder(rawExts: List<String>?, result: MethodChannel.Result) {
         if (pendingFolderResult != null) {
             result.success(emptyList<String>())
@@ -122,12 +206,21 @@ class SafRomImporter(
         pendingPickMode = PickMode.ROMS
 
         if (uris.isEmpty()) {
-            callback.success(emptyList<String>())
+            if (mode == PickMode.SINGLE_FILE) {
+                callback.success(null)
+            } else {
+                callback.success(emptyList<String>())
+            }
             return
         }
 
         if (mode == PickMode.BIOS) {
             handlePickBiosFilesResult(uris, callback)
+            return
+        }
+
+        if (mode == PickMode.SINGLE_FILE) {
+            handlePickSingleFileResult(uris.first(), callback)
             return
         }
 
@@ -606,6 +699,40 @@ class SafRomImporter(
             } catch (e: Exception) {
                 activity.runOnUiThread {
                     callback.error("BIOS_PICK_ERROR", e.message ?: "Failed to import BIOS files", null)
+                }
+            }
+        }.start()
+    }
+
+    private fun handlePickSingleFileResult(
+        uri: Uri,
+        callback: MethodChannel.Result,
+    ) {
+        Thread {
+            val stagingDir = File(activity.applicationContext.cacheDir, "UniversalEmu/import_staging")
+            if (!stagingDir.exists()) stagingDir.mkdirs()
+
+            try {
+                val meta = queryFileMeta(uri)
+                val rawName = meta.first ?: "import_${System.currentTimeMillis()}.bin"
+                val safeName = sanitizePathSegment(rawName)
+                val destFile = File(stagingDir, safeName)
+                activity.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(destFile).use { output ->
+                        val buffer = ByteArray(copyBufferSize)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                        }
+                        output.flush()
+                    }
+                }
+                val path = if (destFile.exists() && destFile.length() > 0L) destFile.absolutePath else null
+                activity.runOnUiThread { callback.success(path) }
+            } catch (e: Exception) {
+                activity.runOnUiThread {
+                    callback.error("SINGLE_PICK_ERROR", e.message ?: "Failed to import selected file", null)
                 }
             }
         }.start()

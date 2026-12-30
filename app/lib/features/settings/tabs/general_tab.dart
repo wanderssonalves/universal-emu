@@ -343,7 +343,9 @@ extension _SettingsGeneralTab on _SettingsScreenState {
                         ),
                         const SizedBox(height: Spacing.xxs),
                         Text(
-                          'Compacta todos os saves em um .zip na pasta Downloads.',
+                          _isAndroid
+                              ? 'Compacta ou restaura todos os seus saves em um arquivo .zip.'
+                              : 'Compacta todos os saves em um .zip na pasta Downloads.',
                           style: AppTypography.caption
                               .copyWith(color: AppColors.textMuted),
                         ),
@@ -375,15 +377,16 @@ extension _SettingsGeneralTab on _SettingsScreenState {
                     borderRadius: Radii.sm,
                     child: const Text('Restaurar (.zip)'),
                   ),
-                  FocusableButton(
-                    onPressed: () => NativeBridge.instance
-                        .openFolderInExplorer(NativeBridge.instance.savesDir),
-                    backgroundColor: AppColors.surfaceAlt,
-                    borderColor: AppColors.border,
-                    foregroundColor: AppColors.text,
-                    borderRadius: Radii.sm,
-                    child: const Text('Abrir Pasta de Saves'),
-                  ),
+                  if (!_isAndroid)
+                    FocusableButton(
+                      onPressed: () => NativeBridge.instance
+                          .openFolderInExplorer(NativeBridge.instance.savesDir),
+                      backgroundColor: AppColors.surfaceAlt,
+                      borderColor: AppColors.border,
+                      foregroundColor: AppColors.text,
+                      borderRadius: Radii.sm,
+                      child: const Text('Abrir Pasta de Saves'),
+                    ),
                 ],
               );
               if (constraints.maxWidth < 560) {

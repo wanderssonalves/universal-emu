@@ -324,14 +324,30 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     }
   }
 
-  Future<String?> pickSingleFile({String title = 'Selecionar arquivo'}) async {
+  Future<String?> pickSingleFile({
+    String title = 'Selecionar arquivo',
+    String? windowsFilter,
+  }) async {
+    if (Platform.isAndroid) {
+      try {
+        final path =
+            await _kAndroidChannel.invokeMethod<String>('pickSingleFile');
+        return (path != null && path.trim().isNotEmpty) ? path.trim() : null;
+      } catch (_) {
+        return null;
+      }
+    }
     if (!Platform.isWindows) return null;
     final safeTitle = title.replaceAll('"', '');
+    final filterLine = windowsFilter != null && windowsFilter.isNotEmpty
+        ? '\$dlg.Filter = "${windowsFilter.replaceAll('"', '')}"'
+        : '';
     final script = '''
 Add-Type -AssemblyName System.Windows.Forms
 \$dlg = New-Object System.Windows.Forms.OpenFileDialog
 \$dlg.Title = "$safeTitle"
 \$dlg.Multiselect = \$false
+$filterLine
 if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
   Write-Output \$dlg.FileName
 }
@@ -347,6 +363,155 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Exporta um arquivo local para um destino escolhido pelo usuário
+  /// (SAF `CreateDocument` no Android ou `SaveFileDialog` no Windows).
+  Future<String?> exportUserFile({
+    required String sourcePath,
+    required String suggestedName,
+    String title = 'Exportar arquivo - Universal Emu',
+  }) async {
+    final src = File(sourcePath);
+    if (!src.existsSync()) return null;
+
+    if (Platform.isAndroid) {
+      try {
+        return await _kAndroidChannel.invokeMethod<String>(
+          'exportFile',
+          <String, dynamic>{
+            'sourcePath': sourcePath,
+            'suggestedName': suggestedName,
+          },
+        );
+      } catch (_) {
+        return null;
+      }
+    }
+
+    if (Platform.isWindows) {
+      final safeTitle = title.replaceAll('"', '');
+      final safeSuggested =
+          suggestedName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+      final dot = safeSuggested.lastIndexOf('.');
+      final ext = dot > 0 ? safeSuggested.substring(dot + 1) : '';
+      final filter = ext.isNotEmpty
+          ? 'Arquivo (${ext.toUpperCase()}) (*.$ext)|*.$ext|Todos os Arquivos (*.*)|*.*'
+          : 'Todos os Arquivos (*.*)|*.*';
+      final profile = Platform.environment['USERPROFILE'] ?? dataRootDir;
+      final downloads = '$profile${Platform.pathSeparator}Downloads';
+      final script = '''
+Add-Type -AssemblyName System.Windows.Forms
+\$dlg = New-Object System.Windows.Forms.SaveFileDialog
+\$dlg.Title = "$safeTitle"
+\$dlg.FileName = "$safeSuggested"
+\$dlg.Filter = "$filter"
+if (Test-Path "$downloads") { \$dlg.InitialDirectory = "$downloads" }
+if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+  Write-Output \$dlg.FileName
+}
+''';
+      try {
+        final result = await Process.run(
+          'powershell',
+          ['-NoProfile', '-STA', '-Command', script],
+        );
+        if (result.exitCode != 0) return null;
+        final destPath = result.stdout.toString().trim();
+        if (destPath.isEmpty) return null;
+        final destFile = File(destPath);
+        await destFile.parent.create(recursive: true);
+        await src.copy(destFile.path);
+        return destFile.path;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    try {
+      final home = Platform.environment['HOME'] ?? dataRootDir;
+      final dest = File(
+        '$home${Platform.pathSeparator}Downloads${Platform.pathSeparator}$suggestedName',
+      );
+      await dest.parent.create(recursive: true);
+      await src.copy(dest.path);
+      return dest.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Compacta uma pasta em um arquivo `.zip` usando `emu_export_saves_zip` (Rust FFI).
+  Future<bool> exportDirectoryToZip(String sourceDir, String destZipPath) async {
+    _ensureLoaded();
+    if (_lib != null) {
+      final ok = await Isolate.run(() {
+        try {
+          final lib = NativeBridge._openLibrary();
+          if (lib == null || !lib.providesSymbol('emu_export_saves_zip')) {
+            return false;
+          }
+          final fn = lib.lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>(
+            'emu_export_saves_zip',
+          );
+          final srcPtr = sourceDir.toNativeUtf8();
+          final dstPtr = destZipPath.toNativeUtf8();
+          try {
+            return fn(srcPtr, dstPtr) >= 0;
+          } finally {
+            calloc.free(srcPtr);
+            calloc.free(dstPtr);
+          }
+        } catch (_) {
+          return false;
+        }
+      });
+      if (ok && File(destZipPath).existsSync()) return true;
+    }
+
+    if (Platform.isWindows) {
+      try {
+        final escapedSrc = sourceDir.replaceAll("'", "''");
+        final escapedDest = destZipPath.replaceAll("'", "''");
+        final cmd =
+            "Compress-Archive -Path '$escapedSrc\\*' -DestinationPath '$escapedDest' -Force";
+        final result = await Process.run(
+          'powershell',
+          ['-NoProfile', '-Command', cmd],
+        );
+        return result.exitCode == 0 && File(destZipPath).existsSync();
+      } catch (_) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  /// Extrai um arquivo `.zip` para `targetDir` com proteção contra Zip Slip via FFI.
+  Future<bool> extractZipIntoDir(String zipPath, String targetDir) async {
+    _ensureLoaded();
+    if (_lib == null) return false;
+    return Isolate.run(() {
+      try {
+        final lib = NativeBridge._openLibrary();
+        if (lib == null || !lib.providesSymbol('emu_import_saves_zip')) {
+          return false;
+        }
+        final fn = lib.lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>(
+          'emu_import_saves_zip',
+        );
+        final dirPtr = targetDir.toNativeUtf8();
+        final zipPtr = zipPath.toNativeUtf8();
+        try {
+          return fn(dirPtr, zipPtr) >= 0;
+        } finally {
+          calloc.free(dirPtr);
+          calloc.free(zipPtr);
+        }
+      } catch (_) {
+        return false;
+      }
+    });
   }
 
   Future<List<String>> scanFolderForRoms(
@@ -542,66 +707,54 @@ if (\$dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
   }
 
   Future<String?> backupSavesZip() async {
-    if (!Platform.isWindows) return null;
     try {
       final src = savesDir;
       final srcDir = Directory(src);
       if (!srcDir.existsSync()) return null;
-      final profile = Platform.environment['USERPROFILE'] ?? dataRootDir;
-      final downloads = Directory('$profile${Platform.pathSeparator}Downloads');
-      if (!downloads.existsSync()) {
-        downloads.createSync(recursive: true);
-      }
       final now = DateTime.now();
       String two(int n) => n.toString().padLeft(2, '0');
       final ts =
           '${now.year}${two(now.month)}${two(now.day)}_${two(now.hour)}${two(now.minute)}${two(now.second)}';
-      final zipPath =
-          '${downloads.path}${Platform.pathSeparator}UniversalEmu_Saves_Backup_$ts.zip';
-      final escapedSrc = src.replaceAll("'", "''");
-      final escapedDest = zipPath.replaceAll("'", "''");
-      final cmd =
-          "Compress-Archive -Path '$escapedSrc\\*' -DestinationPath '$escapedDest' -Force";
-      final result = await Process.run(
-        'powershell',
-        ['-NoProfile', '-Command', cmd],
-      );
-      if (result.exitCode == 0 && File(zipPath).existsSync()) {
-        return zipPath;
+      final fileName = 'UniversalEmu_Saves_Backup_$ts.zip';
+
+      if (Platform.isAndroid) {
+        final tmpZip = File(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}$fileName',
+        );
+        try {
+          final zipped = await exportDirectoryToZip(src, tmpZip.path);
+          if (!zipped || !tmpZip.existsSync()) return null;
+          return await exportUserFile(
+            sourcePath: tmpZip.path,
+            suggestedName: fileName,
+          );
+        } finally {
+          if (tmpZip.existsSync()) {
+            try {
+              await tmpZip.delete();
+            } catch (_) {}
+          }
+        }
       }
-      return null;
+
+      final profile = Platform.environment['USERPROFILE'] ??
+          Platform.environment['HOME'] ??
+          dataRootDir;
+      final downloads = Directory('$profile${Platform.pathSeparator}Downloads');
+      if (!downloads.existsSync()) {
+        downloads.createSync(recursive: true);
+      }
+      final zipPath = '${downloads.path}${Platform.pathSeparator}$fileName';
+      final ok = await exportDirectoryToZip(src, zipPath);
+      return ok ? zipPath : null;
     } catch (_) {
       return null;
     }
   }
 
   /// Restaura saves a partir de um backup `.zip` validado contra Zip Slip via bridge nativa.
-  Future<bool> importSavesZip(String zipPath) async {
-    _ensureLoaded();
-    if (_lib == null) return false;
-    final destDir = savesDir;
-    return Isolate.run(() {
-      try {
-        final lib = NativeBridge._openLibrary();
-        if (lib == null || !lib.providesSymbol('emu_import_saves_zip')) {
-          return false;
-        }
-        final fn = lib.lookupFunction<_EmuTwoStrIntNative, _EmuTwoStrIntDart>(
-          'emu_import_saves_zip',
-        );
-        final dirPtr = destDir.toNativeUtf8();
-        final zipPtr = zipPath.toNativeUtf8();
-        try {
-          return fn(dirPtr, zipPtr) >= 0;
-        } finally {
-          calloc.free(dirPtr);
-          calloc.free(zipPtr);
-        }
-      } catch (_) {
-        return false;
-      }
-    });
-  }
+  Future<bool> importSavesZip(String zipPath) =>
+      extractZipIntoDir(zipPath, savesDir);
 
   Future<void> openFolderInExplorer(String path) async {
     if (!Platform.isWindows) return;

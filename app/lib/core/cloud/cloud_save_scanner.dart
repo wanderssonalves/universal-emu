@@ -72,6 +72,28 @@ class CloudSaveScanner {
     '.cer',
   };
 
+  /// Normalizes Drive folder bucket names across case-insensitive (Windows)
+  /// and case-sensitive (Android/Linux) filesystems so PC and Mobile share the
+  /// exact same canonical Google Drive folder (`UniversalEmu/Saves/Citra`, etc.).
+  static String canonicalRemoteBucket(String bucket) {
+    switch (bucket.trim().toLowerCase()) {
+      case 'citra':
+        return 'Citra';
+      case 'psp':
+        return 'PSP';
+      case 'ppsspp':
+        return 'PPSSPP';
+      case 'user':
+        return 'User';
+      case 'mupen64plus':
+        return 'Mupen64plus';
+      case 'play data files':
+        return 'Play Data Files';
+      default:
+        return bucket.trim();
+    }
+  }
+
   /// Maps a Libretro `coreId` to additional directory names that the core
   /// actually creates inside `savesDir` (e.g. `citra` -> `Citra`,
   /// `ppsspp` -> `PSP`, `dolphin` -> `User` / `dolphin-emu`).

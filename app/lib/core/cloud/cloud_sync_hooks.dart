@@ -415,9 +415,26 @@ extension CloudSyncHooksExtension on CloudSyncService {
       errors.addAll(res.errors);
     }
 
-    final syncedBucketsLower = <String>{coreId.toLowerCase()};
+    // Linux/Android filesystems are case-sensitive (`citra` != `Citra`), whereas
+    // Windows NTFS / macOS APFS resolve `saves/citra` and `saves/Citra` to the
+    // same physical directory. Only fold case on case-insensitive OSes!
+    final caseSensitiveFs = !Platform.isWindows && !Platform.isMacOS;
+    String bucketKey(String b) => caseSensitiveFs ? b : b.toLowerCase();
+
+    final syncedBuckets = <String>{};
+
+    // If `coreId` has a canonical directory casing created by the core on
+    // case-sensitive Android/Linux (e.g. `citra` -> `Citra`), prefer that
+    // canonical bucket when `saves/<coreId>` does not exist as a distinct dir.
+    var primaryBucket = coreId;
+    final canonicalPrimary = CloudSaveScanner.canonicalRemoteBucket(coreId);
+    if (canonicalPrimary != coreId && !_coreDirectoryFor(coreId).existsSync()) {
+      primaryBucket = canonicalPrimary;
+    }
+
+    syncedBuckets.add(bucketKey(primaryBucket));
     final primary = await _syncCoreInternal(
-      coreId,
+      primaryBucket,
       queueOnFailure: queueOnFailure,
     );
     accumulate(primary);
@@ -446,13 +463,14 @@ extension CloudSyncHooksExtension on CloudSyncService {
 
     for (final extra in extraBuckets) {
       if (!_isConnected) break;
-      if (!syncedBucketsLower.add(extra.toLowerCase())) continue;
+      if (!syncedBuckets.add(bucketKey(extra))) continue;
       final localExtraDir = _coreDirectoryFor(extra);
       var shouldSyncExtra = localExtraDir.existsSync();
       if (!shouldSyncExtra && checkRemoteRoot && errors.isEmpty) {
         final remoteFolders = await getRemoteFolders();
-        shouldSyncExtra =
-            remoteFolders.any((r) => r.toLowerCase() == extra.toLowerCase());
+        shouldSyncExtra = caseSensitiveFs
+            ? remoteFolders.contains(extra)
+            : remoteFolders.any((r) => r.toLowerCase() == extra.toLowerCase());
       }
       if (shouldSyncExtra) {
         accumulate(
@@ -483,7 +501,7 @@ extension CloudSyncHooksExtension on CloudSyncService {
     }
 
     if (shouldSyncRoot &&
-        syncedBucketsLower.add(CloudSyncService.rootSavesBucket.toLowerCase())) {
+        syncedBuckets.add(bucketKey(CloudSyncService.rootSavesBucket))) {
       accumulate(
         await _syncCoreInternal(
           CloudSyncService.rootSavesBucket,

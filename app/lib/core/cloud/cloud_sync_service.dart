@@ -361,7 +361,15 @@ class CloudSyncService extends ChangeNotifier {
       final errors = <String>[];
 
       final coreIdsByLower = <String, String>{};
-      void addBucket(String name) {
+
+      // 1. Local directories (and direct root save files) inside savesDir.
+      // Note: Linux/Android ext4/f2fs is case-sensitive (`citra` != `Citra`),
+      // whereas Windows NTFS is case-insensitive (`citra` == `Citra`).
+      final caseSensitiveFs = !Platform.isWindows && !Platform.isMacOS;
+      String bucketKey(String name) =>
+          caseSensitiveFs ? name : name.toLowerCase();
+
+      void addCaseAwareBucket(String name) {
         final trimmed = name.trim();
         if (trimmed.isEmpty ||
             trimmed.startsWith('.') ||
@@ -369,16 +377,15 @@ class CloudSyncService extends ChangeNotifier {
             trimmed.toLowerCase() == 'cheats') {
           return;
         }
-        coreIdsByLower.putIfAbsent(trimmed.toLowerCase(), () => trimmed);
+        coreIdsByLower.putIfAbsent(bucketKey(trimmed), () => trimmed);
       }
 
-      // 1. Local directories (and direct root save files) inside savesDir.
       final savesRoot = Directory(_savesDir);
       if (savesRoot.existsSync()) {
         var hasRootEligibleFile = false;
         await for (final entity in savesRoot.list(followLinks: false)) {
           if (entity is Directory) {
-            addBucket(_baseName(entity.path));
+            addCaseAwareBucket(_baseName(entity.path));
           } else if (entity is File && !hasRootEligibleFile) {
             final name = _baseName(entity.path);
             final stat = await entity.stat();
@@ -388,7 +395,7 @@ class CloudSyncService extends ChangeNotifier {
           }
         }
         if (hasRootEligibleFile) {
-          addBucket(rootSavesBucket);
+          addCaseAwareBucket(rootSavesBucket);
         }
       }
 
@@ -396,7 +403,7 @@ class CloudSyncService extends ChangeNotifier {
       for (final rel in _manifest.pendingUploads) {
         final slash = rel.indexOf('/');
         if (slash > 0) {
-          addBucket(rel.substring(0, slash));
+          addCaseAwareBucket(rel.substring(0, slash));
         }
       }
 
@@ -407,7 +414,7 @@ class CloudSyncService extends ChangeNotifier {
         final remoteChildren = await _api.listFiles(remoteSavesFolderId);
         for (final child in remoteChildren) {
           if (child.isFolder) {
-            addBucket(child.name);
+            addCaseAwareBucket(child.name);
           }
         }
       } catch (e) {

@@ -10,6 +10,55 @@ extension _SettingsGraphicsTab on _SettingsScreenState {
         Spacing.xxl,
       ),
       children: [
+        const _EdenSectionHeader(title: 'Perfil de Desempenho (Mobile & PC)'),
+        const SizedBox(height: Spacing.sm),
+        _EdenDropdownRow<PerformanceProfileId>(
+          label: 'Perfil Global:',
+          value: _performanceProfile,
+          items: [
+            for (final spec in PerformanceProfiles.all.values)
+              DropdownMenuItem(
+                value: spec.id,
+                child: Text(spec.label),
+              ),
+          ],
+          onChanged: (v) async {
+            if (v == null) return;
+            final spec = PerformanceProfiles.specFor(v);
+            final isAndroid = !kIsWeb && Platform.isAndroid;
+            final scale = spec.scaleForPlatform(isAndroid: isAndroid);
+            _updateState(() {
+              _performanceProfile = v;
+              _hardwareAccel = spec.hwAccel;
+              for (final c in _SettingsScreenState._res3dConsoles) {
+                _coreResolutions[c.coreId] = scale;
+                NativeBridge.instance.setCoreResolution(c.coreId, scale);
+              }
+              if (spec.preferredFilter != null) {
+                _globalFilter = spec.preferredFilter!;
+              }
+            });
+            NativeBridge.instance.setHwAccel(spec.hwAccel);
+            await _saveSettings();
+          },
+        ),
+        const SizedBox(height: Spacing.xs),
+        Text(
+          PerformanceProfiles.specFor(_performanceProfile).description,
+          style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+        ),
+        const SizedBox(height: Spacing.md),
+        _EdenCheckRow(
+          label: 'Painel de Desempenho ao Vivo (FPS, RAM e Térmico)',
+          value: _showPerformanceHud,
+          onChanged: (v) async {
+            _updateState(() => _showPerformanceHud = v);
+            await _saveSettings();
+          },
+        ),
+        const SizedBox(height: Spacing.lg),
+        const Divider(color: AppColors.borderSubtle),
+        const SizedBox(height: Spacing.md),
         const _EdenSectionHeader(title: 'API Gráfica & Otimização'),
         const SizedBox(height: Spacing.md),
         _EdenDropdownRow<bool>(

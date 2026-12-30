@@ -17,6 +17,7 @@ class PerGameOverride {
   final String? dualScreenLayout;
   final bool? dualScreenSwapped;
   final double? dualScreenPrimaryRatio;
+  final String? performanceProfile;
   final Map<String, String> coreOptionsOverrides;
 
   const PerGameOverride({
@@ -27,6 +28,7 @@ class PerGameOverride {
     this.dualScreenLayout,
     this.dualScreenSwapped,
     this.dualScreenPrimaryRatio,
+    this.performanceProfile,
     this.coreOptionsOverrides = const <String, String>{},
   });
 
@@ -38,6 +40,7 @@ class PerGameOverride {
       (dualScreenLayout == null || dualScreenLayout!.isEmpty) &&
       dualScreenSwapped == null &&
       dualScreenPrimaryRatio == null &&
+      (performanceProfile == null || performanceProfile!.isEmpty) &&
       coreOptionsOverrides.isEmpty;
 
   bool get hasOverrides => !isEmpty;
@@ -57,6 +60,8 @@ class PerGameOverride {
     bool clearDualScreenSwapped = false,
     double? dualScreenPrimaryRatio,
     bool clearDualScreenPrimaryRatio = false,
+    String? performanceProfile,
+    bool clearPerformanceProfile = false,
     Map<String, String>? coreOptionsOverrides,
   }) {
     return PerGameOverride(
@@ -76,6 +81,9 @@ class PerGameOverride {
       dualScreenPrimaryRatio: clearDualScreenPrimaryRatio
           ? null
           : (dualScreenPrimaryRatio ?? this.dualScreenPrimaryRatio),
+      performanceProfile: clearPerformanceProfile
+          ? null
+          : (performanceProfile ?? this.performanceProfile),
       coreOptionsOverrides: coreOptionsOverrides != null
           ? Map<String, String>.unmodifiable(coreOptionsOverrides)
           : this.coreOptionsOverrides,
@@ -104,6 +112,9 @@ class PerGameOverride {
     }
     if (dualScreenPrimaryRatio != null) {
       map['dualScreenPrimaryRatio'] = dualScreenPrimaryRatio;
+    }
+    if (performanceProfile != null && performanceProfile!.isNotEmpty) {
+      map['performanceProfile'] = performanceProfile;
     }
     if (coreOptionsOverrides.isNotEmpty) {
       map['coreOptionsOverrides'] = Map<String, String>.from(
@@ -146,6 +157,7 @@ class PerGameOverride {
           ? json['dualScreenSwapped'] as bool
           : null,
       dualScreenPrimaryRatio: parsedRatio,
+      performanceProfile: nonEmptyStr(json['performanceProfile']),
       coreOptionsOverrides: Map<String, String>.unmodifiable(opts),
     );
   }
@@ -161,6 +173,7 @@ class PerGameOverride {
         other.dualScreenLayout == dualScreenLayout &&
         other.dualScreenSwapped == dualScreenSwapped &&
         other.dualScreenPrimaryRatio == dualScreenPrimaryRatio &&
+        other.performanceProfile == performanceProfile &&
         mapEquals(other.coreOptionsOverrides, coreOptionsOverrides);
   }
 

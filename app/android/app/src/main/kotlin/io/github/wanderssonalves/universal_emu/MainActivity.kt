@@ -3,7 +3,10 @@ package io.github.wanderssonalves.universal_emu
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Debug
+import android.os.PowerManager
 import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -141,6 +144,21 @@ class MainActivity : FlutterFragmentActivity() {
                         }
                     }
                     result.success(true)
+                }
+                "getRuntimeTelemetry" -> {
+                    val pssKb = Debug.getPss()
+                    val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                        pm?.currentThermalStatus ?: 0
+                    } else {
+                        0
+                    }
+                    result.success(
+                        mapOf(
+                            "pssMb" to (pssKb / 1024.0),
+                            "thermalStatus" to thermalStatus,
+                        ),
+                    )
                 }
                 else -> result.notImplemented()
             }

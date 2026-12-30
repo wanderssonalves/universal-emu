@@ -70,6 +70,7 @@ class LibraryScreen extends StatefulWidget {
     int? selectedSaveSlot,
     bool skipPreLaunchSync = false,
   }) async {
+    FocusManager.instance.primaryFocus?.unfocus();
     final brand = ConsoleBranding.of(game.coreId);
     final gameStem = CloudSyncHooksExtension.extractGameStem(
       game.romPath,

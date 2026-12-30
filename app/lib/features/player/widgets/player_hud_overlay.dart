@@ -5,6 +5,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
 import '../../../core/theme/tokens.dart';
 import '../../settings/widgets/log_viewer_dialog.dart';
+import 'performance_hud.dart';
 
 /// Isolated HUD compositing layer for [PlayerScreen], grouping top quick bars,
 /// speed badge, RetroAchievements unlock banner, and status toasts into a
@@ -36,6 +37,15 @@ class PlayerHudOverlay extends StatelessWidget {
   final VoidCallback onExit;
   final Map<String, dynamic>? raBanner;
   final String? toastMessage;
+  final bool showPerformanceHud;
+  final String coreId;
+  final String backendLabel;
+  final int frameWidth;
+  final int frameHeight;
+  final double fps;
+  final double frametimeMs;
+  final int droppedFrames;
+  final VoidCallback? onPerfSnapshotCopied;
 
   const PlayerHudOverlay({
     super.key,
@@ -65,6 +75,15 @@ class PlayerHudOverlay extends StatelessWidget {
     required this.onExit,
     this.raBanner,
     this.toastMessage,
+    this.showPerformanceHud = false,
+    this.coreId = '',
+    this.backendLabel = '',
+    this.frameWidth = 0,
+    this.frameHeight = 0,
+    this.fps = 0.0,
+    this.frametimeMs = 0.0,
+    this.droppedFrames = 0,
+    this.onPerfSnapshotCopied,
   });
 
   @override
@@ -151,6 +170,18 @@ class PlayerHudOverlay extends StatelessWidget {
             ),
           ),
         if (raBanner != null) PlayerAchievementBanner(banner: raBanner!),
+        if (showPerformanceHud)
+          PerformanceHudOverlay(
+            coreId: coreId,
+            backendLabel: backendLabel,
+            frameWidth: frameWidth,
+            frameHeight: frameHeight,
+            speed: speed,
+            fps: fps,
+            frametimeMs: frametimeMs,
+            droppedFrames: droppedFrames,
+            onExportSnapshot: onPerfSnapshotCopied,
+          ),
         if (toastMessage != null)
           PlayerToastBanner(
             brand: brand,

@@ -11,6 +11,8 @@ import '../../core/bridge/native_bridge.dart';
 import '../../core/cloud/cloud_sync_service.dart';
 import '../../core/input/console_bindings.dart';
 import '../../core/profile/player_profile.dart';
+import '../../core/settings/per_game_settings.dart';
+import '../../core/settings/performance_profile.dart';
 import '../../core/theme/console_branding.dart';
 import 'shader_pipeline.dart';
 import 'video_texture_controller.dart';
@@ -134,6 +136,14 @@ class PlayerSessionController extends ChangeNotifier {
   int _controllerPollCounter = 0;
   bool _physicalControllerConnected = false;
 
+  // Real live telemetry (measured from actual rendered frameIds)
+  int _fpsWindowStartUs = 0;
+  int _fpsWindowFrames = 0;
+  int _lastNewFrameUs = 0;
+  double _measuredFps = 0.0;
+  double _measuredFrametimeMs = 0.0;
+  int _droppedFrames = 0;
+
   PlayerSessionController({
     required this.gameTitle,
     required this.system,
@@ -183,6 +193,18 @@ class PlayerSessionController extends ChangeNotifier {
   String? get statusMessage => _statusMessage;
   int get thumbVersion => _thumbVersion;
   bool get physicalControllerConnected => _physicalControllerConnected;
+  double get measuredFps => _measuredFps;
+  double get measuredFrametimeMs => _measuredFrametimeMs;
+  int get droppedFrames => _droppedFrames;
+  String get backendLabel {
+    if (_canUseNativeZeroCopyPull) {
+      return (!kIsWeb && Platform.isAndroid)
+          ? 'ANativeWindow Zero-Copy'
+          : 'DXGI/PixelBuffer Zero-Copy';
+    }
+    if (useNativeTexture) return 'SurfaceTexture';
+    return 'Software Image';
+  }
   @visibleForTesting
   bool get isRaTimerActive => _raTimer?.isActive ?? false;
 
@@ -283,9 +305,35 @@ class PlayerSessionController extends ChangeNotifier {
     _pollAndDispatchFrame();
   }
 
+  void _recordRenderedFrame(int newFrameId, {bool countDropped = true}) {
+    final nowUs = DateTime.now().microsecondsSinceEpoch;
+    if (countDropped && _lastFrameId > 0 && newFrameId > _lastFrameId + 1) {
+      _droppedFrames += newFrameId - _lastFrameId - 1;
+    }
+    if (_lastNewFrameUs > 0) {
+      final dtMs = (nowUs - _lastNewFrameUs) / 1000.0;
+      _measuredFrametimeMs = _measuredFrametimeMs == 0.0
+          ? dtMs
+          : (_measuredFrametimeMs * 0.8 + dtMs * 0.2);
+    }
+    _lastNewFrameUs = nowUs;
+    if (_fpsWindowStartUs == 0) {
+      _fpsWindowStartUs = nowUs;
+    }
+    _fpsWindowFrames++;
+    final elapsedUs = nowUs - _fpsWindowStartUs;
+    if (elapsedUs >= 1000000) {
+      _measuredFps = (_fpsWindowFrames * 1000000.0) / elapsedUs;
+      _fpsWindowStartUs = nowUs;
+      _fpsWindowFrames = 0;
+      _safeNotify();
+    }
+  }
+
   void _pollAndDispatchFrame() {
     final frame = NativeBridge.instance.pollFrame();
     if (frame == null) return;
+    _recordRenderedFrame(frame.frameId);
     _lastFrameId = frame.frameId;
 
     if (useNativeTexture) {
@@ -307,6 +355,7 @@ class PlayerSessionController extends ChangeNotifier {
             _frameHeight != meta.height ||
             _bottomLeftOrigin != meta.bottomLeft ||
             !_hasTextureFrame;
+        _recordRenderedFrame(meta.frameId);
         _lastFrameId = meta.frameId;
         _frameWidth = meta.width;
         _frameHeight = meta.height;
@@ -395,6 +444,7 @@ class PlayerSessionController extends ChangeNotifier {
 
     _statusMessage = 'Iniciando ${brand.deviceCode}...';
     _safeNotify();
+    await _applyActivePerformanceProfile();
     if (system.isNotEmpty) {
       NativeBridge.instance.setNextSystem(system);
     }
@@ -442,6 +492,38 @@ class PlayerSessionController extends ChangeNotifier {
         }
       }
     });
+  }
+
+  Future<void> _applyActivePerformanceProfile() async {
+    try {
+      final raw = await NativeBridge.instance.loadSettingsJson();
+      final map = (raw != null && raw.isNotEmpty)
+          ? jsonDecode(raw) as Map<String, dynamic>
+          : const <String, dynamic>{};
+      final slug = (romPath ?? gameTitle).trim();
+      final gameId = slug.isEmpty
+          ? 'game'
+          : slug
+              .replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')
+              .toLowerCase();
+      final perGame = PerGameSettingsStore.instance.getOverride(gameId);
+      final profile = PerformanceProfiles.fromWire(
+        perGame?.performanceProfile ?? (map['performanceProfile'] as String?),
+      );
+      final savedRes = map['coreResolutions'];
+      int? explicitScale;
+      if (perGame?.performanceProfile == null &&
+          savedRes is Map &&
+          savedRes[coreId] is num) {
+        explicitScale = (savedRes[coreId] as num).toInt();
+      }
+      PerformanceProfiles.applyToBridge(
+        profile: profile,
+        coreId: coreId,
+        isAndroid: !kIsWeb && Platform.isAndroid,
+        explicitScaleOverride: explicitScale,
+      );
+    } catch (_) {}
   }
 
   void showToast(String msg) {

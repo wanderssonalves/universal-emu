@@ -62,6 +62,8 @@ class PlayerQuickMenu extends StatelessWidget {
   final bool showCloudSyncAction;
   final bool isCloudSyncing;
   final VoidCallback? onSyncCloudSave;
+  final bool showPerformanceHud;
+  final VoidCallback? onTogglePerformanceHud;
 
   const PlayerQuickMenu({
     super.key,
@@ -115,6 +117,8 @@ class PlayerQuickMenu extends StatelessWidget {
     this.showCloudSyncAction = false,
     this.isCloudSyncing = false,
     this.onSyncCloudSave,
+    this.showPerformanceHud = false,
+    this.onTogglePerformanceHud,
   });
 
   String _formatSlotTimestamp(DateTime dt) {
@@ -582,6 +586,28 @@ class PlayerQuickMenu extends StatelessWidget {
                     ],
                   ],
                   const SizedBox(height: Spacing.lg),
+                  if (onTogglePerformanceHud != null) ...[
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        'Painel de Desempenho',
+                        style: AppTypography.title.copyWith(
+                          fontSize: 13.5,
+                          color: AppColors.text,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'FPS, frametime, RAM e térmico na tela',
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                      value: showPerformanceHud,
+                      activeTrackColor: brand.primary,
+                      onChanged: (_) => onTogglePerformanceHud?.call(),
+                    ),
+                    const SizedBox(height: Spacing.sm),
+                  ],
                   Text(
                     'Proporção da Tela',
                     style: AppTypography.title.copyWith(

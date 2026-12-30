@@ -1,6 +1,6 @@
 part of '../app_layout.dart';
 
-class _PlayStoreMobileHeader extends StatelessWidget {
+class _PlayStoreMobileHeader extends StatefulWidget {
   final TextEditingController searchController;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onAddGame;
@@ -12,6 +12,19 @@ class _PlayStoreMobileHeader extends StatelessWidget {
     required this.onAddGame,
     required this.onOpenProfile,
   });
+
+  @override
+  State<_PlayStoreMobileHeader> createState() => _PlayStoreMobileHeaderState();
+}
+
+class _PlayStoreMobileHeaderState extends State<_PlayStoreMobileHeader> {
+  final FocusNode _searchFocusNode = FocusNode(skipTraversal: true);
+
+  @override
+  void dispose() {
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -36,8 +49,10 @@ class _PlayStoreMobileHeader extends StatelessWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: TextField(
-                        controller: searchController,
-                        onChanged: onSearchChanged,
+                        focusNode: _searchFocusNode,
+                        controller: widget.searchController,
+                        onChanged: widget.onSearchChanged,
+                        onTapOutside: (_) => _searchFocusNode.unfocus(),
                         style: AppTypography.body.copyWith(fontSize: 14),
                         decoration: InputDecoration(
                           isDense: true,
@@ -65,7 +80,7 @@ class _PlayStoreMobileHeader extends StatelessWidget {
               shape: const CircleBorder(),
               child: InkWell(
                 customBorder: const CircleBorder(),
-                onTap: onAddGame,
+                onTap: widget.onAddGame,
                 child: const SizedBox(
                   width: 38,
                   height: 38,
@@ -82,7 +97,7 @@ class _PlayStoreMobileHeader extends StatelessWidget {
             const SizedBox(width: 5),
             InkWell(
               customBorder: const CircleBorder(),
-              onTap: onOpenProfile,
+              onTap: widget.onOpenProfile,
               child: Container(
                 width: 38,
                 height: 38,

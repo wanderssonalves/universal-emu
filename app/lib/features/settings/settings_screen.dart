@@ -9,6 +9,7 @@ import '../../../core/bridge/native_bridge.dart';
 import '../../../core/input/console_bindings.dart';
 import '../../../core/l10n/locale_controller.dart';
 import '../../../core/profile/player_profile.dart';
+import '../../../core/settings/performance_profile.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/console_branding.dart';
 import '../../../core/theme/tokens.dart';
@@ -81,6 +82,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _vsyncEnabled = true;
   bool _rewindEnabled = false;
   bool _hardwareAccel = true;
+  bool _showPerformanceHud = false;
+  PerformanceProfileId _performanceProfile = PerformanceProfileId.equilibrado;
   String _logLevel = 'info';
   final TextEditingController _raUserCtrl = TextEditingController();
   final TextEditingController _raPassCtrl = TextEditingController();
@@ -311,6 +314,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _vsyncEnabled = (map['vsyncEnabled'] as bool?) ?? true;
           _rewindEnabled = (map['rewindEnabled'] as bool?) ?? false;
           _hardwareAccel = (map['hardwareAccel'] as bool?) ?? true;
+          _showPerformanceHud = (map['showPerformanceHud'] as bool?) ?? false;
+          _performanceProfile = PerformanceProfiles.fromWire(
+            map['performanceProfile'] as String?,
+          );
           _hwAccelN64Psp = (map['hwAccelN64Psp'] as bool?) ?? false;
           NativeBridge.instance.setHwAccel(_hwAccelN64Psp);
           final savedRes = map['coreResolutions'];
@@ -365,6 +372,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'vsyncEnabled': _vsyncEnabled,
       'rewindEnabled': _rewindEnabled,
       'hardwareAccel': _hardwareAccel,
+      'showPerformanceHud': _showPerformanceHud,
+      'performanceProfile': _performanceProfile.name,
       'logLevel': _logLevel,
     });
     await NativeBridge.instance.saveSettingsJson(jsonEncode(existing));

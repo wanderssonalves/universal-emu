@@ -29,6 +29,8 @@ import 'widgets/player_quick_menu.dart';
 export 'player_session_controller.dart'
     show AspectMode, FilterMode, JoypadBits, PlayerSessionController;
 
+part 'player_screen_modals.dart';
+
 /// Tela de emulação com Padrão de Aparência Unificado + loop real de vídeo sincronizado ao VSync via `Ticker`.
 class PlayerScreen extends StatefulWidget {
   /// Verdadeiro enquanto uma sessão de emulação (PlayerScreen) estiver ativa.
@@ -86,6 +88,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool? _touchControlsOverride; // null = auto, true = force show, false = force hide
   bool _touchHapticsEnabled = true;
   bool _autoHideTouchWithGamepad = true;
+  bool _showPerformanceHud = false;
   Offset? _touchPointerPos;
   DateTime _lastTouchDispatch = DateTime.fromMillisecondsSinceEpoch(0);
   double _shaderTime = 0.0;
@@ -156,6 +159,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       final map = jsonDecode(raw);
       if (map is! Map<String, dynamic>) return;
       final haptics = (map['touchHapticsEnabled'] as bool?) ?? true;
+      final showPerfHud = (map['showPerformanceHud'] as bool?) ?? false;
       final autoHide = (map['autoHideTouchWithGamepad'] as bool?) ??
           (map['hideTouchWithGamepad'] as bool?) ??
           true;
@@ -179,6 +183,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (mounted) {
         setState(() {
           _touchHapticsEnabled = haptics;
+          _showPerformanceHud = showPerfHud;
           _autoHideTouchWithGamepad = autoHide;
           _dualPortraitLayout = portraitLayout;
           _dualLandscapeLayout = landscapeLayout;
@@ -188,6 +193,17 @@ class _PlayerScreenState extends State<PlayerScreen>
           _dualCustomRects = customRects;
         });
       }
+    } catch (_) {}
+  }
+
+  Future<void> _saveBoolSetting(String key, bool value) async {
+    try {
+      final raw = await NativeBridge.instance.loadSettingsJson();
+      final map = (raw != null && raw.isNotEmpty)
+          ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+          : <String, dynamic>{};
+      map[key] = value;
+      await NativeBridge.instance.saveSettingsJson(jsonEncode(map));
     } catch (_) {}
   }
 
@@ -397,40 +413,6 @@ class _PlayerScreenState extends State<PlayerScreen>
     } catch (_) {
       // Ignore on platforms without the native desktop window channel.
     }
-  }
-
-  void _openAchievementsModal() {
-    showDialog<void>(
-      context: context,
-      builder: (_) => PlayerAchievementsDialog(
-        summary: _session.raGameSummary(),
-        raConnected: PlayerProfileStore.instance.raConnected,
-      ),
-    );
-  }
-
-  void _openCoreOptionsModal() {
-    CoreOptionsSheet.show(
-      context,
-      coreName: widget.coreId,
-    );
-  }
-
-  void _openCheatsModal() {
-    CheatsSheet.show(
-      context,
-      gameSlug: _gameId,
-      gameTitle: widget.gameTitle,
-    );
-  }
-
-  void _openPerGameSettingsModal() {
-    PerGameSettingsSheet.show(
-      context,
-      gameId: _gameId,
-      gameTitle: widget.gameTitle,
-      onChanged: _applyPerGameOverride,
-    );
   }
 
   bool _onHardwareKeyEvent(KeyEvent event) {
@@ -703,6 +685,21 @@ class _PlayerScreenState extends State<PlayerScreen>
                     ),
                   ));
 
+        final Widget framedViewport =
+            (showVirtualControls &&
+                    screenSize.height > screenSize.width &&
+                    !isWidescreenFill)
+                ? SafeArea(
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        top: 46,
+                        bottom: screenSize.height * 0.42,
+                      ),
+                      child: primaryViewport,
+                    ),
+                  )
+                : primaryViewport;
+
         return Focus(
           focusNode: _focusNode,
           autofocus: true,
@@ -714,7 +711,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                 Container(color: AppColors.bg),
                 RepaintBoundary(
                   key: const ValueKey('player-video-repaint-boundary'),
-                  child: primaryViewport,
+                  child: framedViewport,
                 ),
                 if (_editingDualCustomLayout)
                   Positioned(
@@ -811,6 +808,16 @@ class _PlayerScreenState extends State<PlayerScreen>
                     onExit: _exitPlayer,
                     raBanner: _session.raBanner,
                     toastMessage: _session.toastMessage,
+                    showPerformanceHud: _showPerformanceHud,
+                    coreId: widget.coreId,
+                    backendLabel: _session.backendLabel,
+                    frameWidth: _session.frameWidth,
+                    frameHeight: _session.frameHeight,
+                    fps: _session.measuredFps,
+                    frametimeMs: _session.measuredFrametimeMs,
+                    droppedFrames: _session.droppedFrames,
+                    onPerfSnapshotCopied: () =>
+                        _session.showToast('Telemetria copiada (JSON)'),
                   ),
                 ),
                 if (_showMenu)
@@ -855,6 +862,12 @@ class _PlayerScreenState extends State<PlayerScreen>
                                 'Sem internet: save salvo na fila offline da nuvem',
                           ),
                         ),
+                        showPerformanceHud: _showPerformanceHud,
+                        onTogglePerformanceHud: () {
+                          final next = !_showPerformanceHud;
+                          setState(() => _showPerformanceHud = next);
+                          unawaited(_saveBoolSetting('showPerformanceHud', next));
+                        },
                         onEditTouchLayout: () {
                           if (_touchHapticsEnabled) {
                             HapticFeedback.selectionClick();

@@ -258,9 +258,14 @@ class PlayerSessionController extends ChangeNotifier {
         FilterMode.crisp => VideoShaderPreset.none,
       };
 
+  /// Returns `true` only for genuine 2D pixel-art consoles.
+  /// 3D consoles (3DS, DS, PSP, PS1, N64, Dreamcast, GC/Wii, PS2) must NEVER
+  /// fall back to blocky nearest-neighbor scaling (`FilterQuality.none`) when
+  /// rendering at native 1x resolutions like 400x480 or 256x384.
   bool get isLowResPixelArt =>
-      (_frameWidth > 0 && _frameWidth < 480) ||
-      (_frameHeight > 0 && _frameHeight < 360);
+      !CorePerformancePolicies.of(coreId).is3d &&
+      ((_frameWidth > 0 && _frameWidth < 480) ||
+          (_frameHeight > 0 && _frameHeight < 360));
 
   double get aspectValue {
     switch (_aspect) {

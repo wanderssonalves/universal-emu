@@ -672,7 +672,7 @@ fn citra_3ds_and_android_core_defaults_eliminate_stutters_and_create_cache_dirs(
         (b"citra_use_async_presentation".as_slice(), "enabled"),
         (b"citra_render_3d".as_slice(), "off"),
         (b"citra_factor_3d".as_slice(), "0"),
-        (b"citra_filter_mode".as_slice(), "disabled"),
+        (b"citra_filter_mode".as_slice(), "enabled"),
         (b"citra_texture_filter".as_slice(), "none"),
         (b"citra_custom_textures".as_slice(), "disabled"),
         // PSP / N64 / PS1 / SNES on Android

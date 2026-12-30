@@ -22,6 +22,7 @@ class CorePerformancePolicy {
   final int maxScaleOnLowEnd;
   final int maxScaleOnMid;
   final int maxScaleOnHigh;
+  final int maxScaleOnVeryHigh;
   final bool isExternalOnlyOnAndroid;
 
   const CorePerformancePolicy({
@@ -37,10 +38,13 @@ class CorePerformancePolicy {
     this.maxScaleOnLowEnd = 1,
     this.maxScaleOnMid = 1,
     this.maxScaleOnHigh = 2,
+    this.maxScaleOnVeryHigh = 2,
     this.isExternalOnlyOnAndroid = false,
   });
 
   /// Recommended internal resolution scale for [tier] on Android.
+  /// Caps heavy 3D readback cores at 2x HD on `muitoAlto` so sharpness is 4x
+  /// higher than 1x without triggering the 3x `glReadPixels` bandwidth cliff.
   int recommendedAndroidScale(PerformanceTier tier) {
     if (!supportsInternalScale) return 1;
     switch (tier) {
@@ -52,7 +56,7 @@ class CorePerformancePolicy {
       case PerformanceTier.alto:
         return maxScaleOnHigh;
       case PerformanceTier.muitoAlto:
-        return (maxScaleOnHigh + 1).clamp(1, 3);
+        return maxScaleOnVeryHigh.clamp(1, 3);
     }
   }
 
@@ -262,10 +266,14 @@ class CorePerformancePolicies {
       minimumTier: PerformanceTier.muitoBaixo,
       is3d: true,
       supportsHwAccel: false,
-      supportsInternalScale: false,
+      supportsInternalScale: true,
       supportsControlledFrameskip: true,
       preferredAndroidBackend: CoreBackendPreference.software,
       fallbackAndroidBackend: CoreBackendPreference.software,
+      maxScaleOnLowEnd: 1,
+      maxScaleOnMid: 1,
+      maxScaleOnHigh: 2,
+      maxScaleOnVeryHigh: 2,
     ),
     'melonds': CorePerformancePolicy(
       coreId: 'melonds',

@@ -46,6 +46,7 @@ fn normalize_resolution_core_key(core_id: &str) -> String {
         | "mupen64plus"
         | "n64" => "mupen64plus".to_string(),
         "pcsx2" | "lrps2" | "ps2" => "pcsx2".to_string(),
+        "pcsx_rearmed" | "ps1" | "psx" => "pcsx_rearmed".to_string(),
         "play" | "play!" => "play".to_string(),
         other => other.to_string(),
     }
@@ -108,6 +109,14 @@ pub(crate) fn lookup_hardcoded_core_var_for_platform(
         b"ppsspp_fast_memory" => c"enabled".as_ptr(),
         b"ppsspp_auto_frameskip" => c"disabled".as_ptr(),
         b"ppsspp_block_transfer_gpu" => c"enabled".as_ptr(),
+        b"ppsspp_texture_filtering" => c"auto".as_ptr(),
+        b"ppsspp_anisotropic_filtering" => {
+            if get_core_resolution("ppsspp", default_3d_scale) >= 2 {
+                c"4x".as_ptr()
+            } else {
+                c"off".as_ptr()
+            }
+        }
         b"ppsspp_spline_quality" => {
             if is_android {
                 c"low".as_ptr()
@@ -181,11 +190,18 @@ pub(crate) fn lookup_hardcoded_core_var_for_platform(
                 std::ptr::null()
             }
         }
+        b"mupen64plus-BilinearMode" => c"standard".as_ptr(),
         // PS1 (PCSX ReARMed) & SNES (Snes9x)
         b"pcsx_rearmed_drc" => c"enabled".as_ptr(),
         b"pcsx_rearmed_async_cd" => c"enabled".as_ptr(),
         b"pcsx_rearmed_neon_interlace_enable" => c"enabled".as_ptr(),
-        b"pcsx_rearmed_neon_enhancement_enable" => c"disabled".as_ptr(),
+        b"pcsx_rearmed_neon_enhancement_enable" => {
+            if get_core_resolution("pcsx_rearmed", 1) >= 2 {
+                c"enabled".as_ptr()
+            } else {
+                c"disabled".as_ptr()
+            }
+        }
         b"snes9x_blargg" => {
             if is_android {
                 c"disabled".as_ptr()
@@ -224,7 +240,7 @@ pub(crate) fn lookup_hardcoded_core_var_for_platform(
         b"citra_use_acc_geo_shaders" => c"disabled".as_ptr(),
         b"citra_render_3d" => c"off".as_ptr(),
         b"citra_factor_3d" => c"0".as_ptr(),
-        b"citra_filter_mode" => c"disabled".as_ptr(),
+        b"citra_filter_mode" => c"enabled".as_ptr(),
         b"citra_texture_filter" => c"none".as_ptr(),
         b"citra_custom_textures" => c"disabled".as_ptr(),
         b"citra_use_vsync_new" => c"disabled".as_ptr(),
@@ -237,6 +253,13 @@ pub(crate) fn lookup_hardcoded_core_var_for_platform(
             3 => c"x3 (1920 x 1584)".as_ptr(),
             _ => c"x2 (1280 x 1056)".as_ptr(),
         },
+        b"dolphin_anisotropy" => {
+            if get_core_resolution("dolphin", default_3d_scale) >= 2 {
+                c"4x".as_ptr()
+            } else {
+                c"1x".as_ptr()
+            }
+        }
         b"dolphin_shader_compilation_mode" => {
             if is_android {
                 c"a-sync Skip Rendering".as_ptr()

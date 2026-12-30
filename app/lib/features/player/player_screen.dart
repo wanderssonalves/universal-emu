@@ -635,10 +635,11 @@ class _PlayerScreenState extends State<PlayerScreen>
         final activeDualLayout = dualProfile != null
             ? _activeDualLayout(screenSize)
             : DualScreenLayoutMode.hybridLandscape;
-        final filterQuality = (_session.aspect == AspectMode.pixelPerfect ||
-                _session.isLowResPixelArt)
+        final filterQuality = _session.aspect == AspectMode.pixelPerfect
             ? FilterQuality.none
-            : FilterQuality.high;
+            : (_session.isLowResPixelArt
+                ? FilterQuality.medium
+                : FilterQuality.high);
         final textureId = _session.videoTexture.textureId;
         final hasLiveTexture = _session.hasTextureFrame && textureId != null;
 

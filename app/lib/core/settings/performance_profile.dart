@@ -69,6 +69,7 @@ class PerformanceProfiles {
     'azahar',
     'flycast',
     'mupen64plus_next',
+    'pcsx_rearmed',
     'pcsx2',
     'play',
   };

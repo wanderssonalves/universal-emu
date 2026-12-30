@@ -669,7 +669,7 @@ fn citra_3ds_and_android_core_defaults_eliminate_stutters_and_create_cache_dirs(
     let expected_android = [
         // 3DS (Citra)
         (b"citra_is_new_3ds".as_slice(), "enabled"),
-        (b"citra_use_disk_shader_cache".as_slice(), "enabled"),
+        (b"citra_use_disk_shader_cache".as_slice(), "disabled"),
         (b"citra_use_async_shader_compilation".as_slice(), "enabled"),
         (b"citra_use_async_presentation".as_slice(), "enabled"),
         (b"citra_render_3d".as_slice(), "off"),

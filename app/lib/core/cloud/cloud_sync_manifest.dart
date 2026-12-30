@@ -247,7 +247,7 @@ class CloudSyncManifest {
     Set<String>? pendingUploads,
     this.lastSyncUtc,
     this.autoSync = true,
-    this.includeSaveStates = false,
+    this.includeSaveStates = true,
     this.maxSaveStateBytes = defaultMaxSaveStateBytes,
   })  : entries = entries ?? <String, CloudSyncManifestEntry>{},
         pendingUploads = pendingUploads ?? <String>{};
@@ -310,7 +310,7 @@ class CloudSyncManifest {
       lastSyncUtc:
           lastSyncStr != null ? DateTime.tryParse(lastSyncStr)?.toUtc() : null,
       autoSync: (json['autoSync'] as bool?) ?? true,
-      includeSaveStates: (json['includeSaveStates'] as bool?) ?? false,
+      includeSaveStates: (json['includeSaveStates'] as bool?) ?? true,
       maxSaveStateBytes:
           (json['maxSaveStateBytes'] as num?)?.toInt() ??
               defaultMaxSaveStateBytes,

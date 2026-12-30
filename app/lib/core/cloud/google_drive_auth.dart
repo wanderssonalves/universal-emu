@@ -21,7 +21,8 @@ class GoogleDriveAuthStore {
   static const Duration refreshMargin = Duration(seconds: 60);
   static const Duration _androidGisTokenLifetime = Duration(minutes: 55);
 
-  final String dataRootDir;
+  final String? _fixedDataRootDir;
+  final String Function()? _dataRootDirProvider;
   final SecretProtectFn _protectSecret;
   final SecretUnprotectFn _unprotectSecret;
   final HttpClient Function() _httpClientFactory;
@@ -36,7 +37,8 @@ class GoogleDriveAuthStore {
   Future<String>? _refreshInFlight;
 
   GoogleDriveAuthStore({
-    required this.dataRootDir,
+    String? dataRootDir,
+    String Function()? dataRootDirProvider,
     SecretProtectFn? protectSecret,
     SecretUnprotectFn? unprotectSecret,
     HttpClient Function()? httpClientFactory,
@@ -46,7 +48,13 @@ class GoogleDriveAuthStore {
     AndroidNativeAuthorizeFn? androidNativeAuthorizeOverride,
     bool? isAndroidOverride,
     OpenBrowserFn? openBrowserOverride,
-  })  : _protectSecret = protectSecret ?? NativeBridge.instance.protectSecret,
+  })  : assert(
+          dataRootDir != null || dataRootDirProvider != null,
+          'Either dataRootDir or dataRootDirProvider must be supplied.',
+        ),
+        _fixedDataRootDir = dataRootDir,
+        _dataRootDirProvider = dataRootDirProvider,
+        _protectSecret = protectSecret ?? NativeBridge.instance.protectSecret,
         _unprotectSecret =
             unprotectSecret ?? NativeBridge.instance.unprotectSecret,
         _httpClientFactory = httpClientFactory ?? HttpClient.new,
@@ -56,6 +64,10 @@ class GoogleDriveAuthStore {
         _androidNativeAuthorizeOverride = androidNativeAuthorizeOverride,
         _isAndroid = isAndroidOverride ?? Platform.isAndroid,
         _openBrowserOverride = openBrowserOverride;
+
+  String get dataRootDir => _dataRootDirProvider != null
+      ? _dataRootDirProvider()
+      : _fixedDataRootDir!;
 
   GoogleDriveTokens? get currentTokens => _tokens;
   bool get isConnected => _tokens != null;
@@ -125,11 +137,13 @@ class GoogleDriveAuthStore {
       try {
         return await _authenticateAndroidGis(timeout: timeout);
       } on PlatformException catch (e) {
-        if (e.code == 'PLAY_SERVICES_UNAVAILABLE') {
-          final config = await GoogleDriveOAuthConfig.load(dataRootDir);
-          if (config.desktopClientId.isEmpty) {
-            throw const GoogleDriveMissingConfigException();
-          }
+        if (e.code == 'CANCELLED') {
+          throw const GoogleDriveAuthException('Autenticação cancelada.');
+        }
+        // Fallback automatically to RFC 8252 loopback OAuth whenever GIS is
+        // unavailable or lacks a registered Android SHA-1 OAuth client.
+        final config = await GoogleDriveOAuthConfig.load(dataRootDir);
+        if (config.desktopClientId.isNotEmpty) {
           return _authenticateLoopback(
             clientId: config.desktopClientId,
             clientSecret: config.desktopClientSecret,
@@ -137,8 +151,8 @@ class GoogleDriveAuthStore {
             launchViaAndroidChannel: true,
           );
         }
-        if (e.code == 'CANCELLED') {
-          throw const GoogleDriveAuthException('Autenticação cancelada.');
+        if (e.code == 'PLAY_SERVICES_UNAVAILABLE') {
+          throw const GoogleDriveMissingConfigException();
         }
         throw GoogleDriveAuthException(
           e.message ?? 'Falha na autorização Google Drive (${e.code}).',
@@ -312,7 +326,10 @@ class GoogleDriveAuthStore {
   Future<String> getValidAccessToken() async {
     final current = _tokens ?? await load();
     if (current == null) {
-      throw const GoogleDriveAuthException('Google Drive não está conectado.');
+      throw const GoogleDriveAuthException(
+        'Google Drive não está conectado.',
+        statusCode: 401,
+      );
     }
     if (!current.isExpiringWithin(refreshMargin)) {
       return current.accessToken;
@@ -320,6 +337,32 @@ class GoogleDriveAuthStore {
     return _refreshInFlight ??= _refreshAccessToken(current).whenComplete(() {
       _refreshInFlight = null;
     });
+  }
+
+  /// Forces an immediate token refresh when Google Drive returns HTTP 401
+  /// (e.g. early access token invalidation or Android GIS token rotation).
+  Future<String> forceRefreshAccessToken() async {
+    final current = _tokens ?? await load();
+    if (current == null) {
+      throw const GoogleDriveAuthException(
+        'Google Drive não está conectado.',
+        statusCode: 401,
+      );
+    }
+    return _refreshInFlight ??= _refreshAccessToken(current).whenComplete(() {
+      _refreshInFlight = null;
+    });
+  }
+
+  /// Clears dead/expired credentials locally without calling network revoke.
+  Future<void> clearExpiredCredentials() async {
+    _tokens = null;
+    final file = _credentialsFile;
+    if (file.existsSync()) {
+      try {
+        await file.delete();
+      } catch (_) {}
+    }
   }
 
   /// Revokes the token at Google's revoke endpoint and deletes local credentials.

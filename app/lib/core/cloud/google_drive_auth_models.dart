@@ -84,6 +84,19 @@ class GoogleDriveAuthException implements Exception {
 
   const GoogleDriveAuthException(this.message, {this.statusCode});
 
+  /// True when the stored OAuth session/refresh token was permanently expired
+  /// or revoked by Google (e.g. `invalid_grant` or `RESOLUTION_REQUIRED`) and
+  /// requires interactive reconnection.
+  bool get isSessionExpired {
+    if (statusCode == 401) return true;
+    final lower = message.toLowerCase();
+    return lower.contains('invalid_grant') ||
+        lower.contains('expired or revoked') ||
+        lower.contains('sessão do google drive expirada') ||
+        lower.contains('resolution_required') ||
+        lower.contains('unauthorized_client');
+  }
+
   @override
   String toString() => statusCode != null
       ? 'GoogleDriveAuthException($statusCode): $message'

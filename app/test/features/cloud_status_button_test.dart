@@ -199,13 +199,15 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey<String>('cloud-status-button')),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(
         find.byKey(const ValueKey<String>('cloud-sheet-connect-btn')),
         findsOneWidget,
       );
       Navigator.of(tester.element(find.byType(CloudStatusSheet))).pop();
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
 
       // 2. Synced state
       final connectedSvc = CloudSyncService.forTest(
@@ -270,7 +272,8 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey<String>('cloud-status-button')),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(
         find.byKey(const ValueKey<String>('cloud-sheet-resolve-btn')),
         findsOneWidget,

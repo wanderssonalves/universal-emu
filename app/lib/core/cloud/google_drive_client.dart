@@ -121,6 +121,7 @@ class GoogleDriveClient implements CloudDriveApi {
       'id,name,size,modifiedTime,mimeType,parents,appProperties';
 
   final AccessTokenProvider _accessTokenProvider;
+  final AccessTokenProvider? _onUnauthorizedRefresh;
   final HttpClient Function() _httpClientFactory;
   final String _apiBaseUrl;
   final String _uploadBaseUrl;
@@ -133,6 +134,7 @@ class GoogleDriveClient implements CloudDriveApi {
 
   GoogleDriveClient({
     required AccessTokenProvider accessTokenProvider,
+    AccessTokenProvider? onUnauthorizedRefresh,
     HttpClient Function()? httpClientFactory,
     String apiBaseUrl = kDriveApiBaseUrl,
     String uploadBaseUrl = kDriveUploadBaseUrl,
@@ -141,6 +143,7 @@ class GoogleDriveClient implements CloudDriveApi {
     RetryDelayFn? delayFn,
     Duration requestTimeout = const Duration(seconds: 30),
   })  : _accessTokenProvider = accessTokenProvider,
+        _onUnauthorizedRefresh = onUnauthorizedRefresh,
         _httpClientFactory = httpClientFactory ?? HttpClient.new,
         _apiBaseUrl = apiBaseUrl,
         _uploadBaseUrl = uploadBaseUrl,
@@ -373,9 +376,12 @@ class GoogleDriveClient implements CloudDriveApi {
     Uint8List? bodyBytes,
   }) async {
     var attempt = 0;
+    var refreshedOn401 = false;
+    String? forcedToken;
     while (true) {
       attempt++;
-      final token = await _accessTokenProvider();
+      final token = forcedToken ?? await _accessTokenProvider();
+      forcedToken = null;
       final client = _httpClientFactory();
       try {
         final request = await client.openUrl(method, uri).timeout(_requestTimeout);
@@ -393,6 +399,14 @@ class GoogleDriveClient implements CloudDriveApi {
 
         if (status >= 200 && status < 300) {
           return _HttpResult(statusCode: status, bodyBytes: data);
+        }
+
+        if (status == 401 &&
+            !refreshedOn401 &&
+            _onUnauthorizedRefresh != null) {
+          refreshedOn401 = true;
+          forcedToken = await _onUnauthorizedRefresh();
+          continue;
         }
 
         final retryable = status == 429 || (status >= 500 && status < 600);

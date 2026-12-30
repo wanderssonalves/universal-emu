@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'core/bridge/native_bridge.dart';
 import 'core/cloud/cloud_sync_service.dart';
 import 'core/controllers/gamepad_navigation_controller.dart';
 import 'core/controllers/library_controller.dart';
@@ -17,7 +18,9 @@ import 'features/profile/profile_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'l10n/app_localizations.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await NativeBridge.instance.initPlatformStorage();
   runApp(const UniversalEmuApp());
 }
 

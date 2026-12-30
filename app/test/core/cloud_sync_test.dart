@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:universal_emu/core/cloud/cloud_save_scanner.dart';
 import 'package:universal_emu/core/cloud/cloud_sync_manifest.dart';
 import 'package:universal_emu/core/cloud/cloud_sync_service.dart';
 import 'package:universal_emu/core/cloud/google_drive_auth.dart';
@@ -545,10 +547,16 @@ void main() {
     test('respects includeSaveStates toggle and quickSyncBeforeLaunch timeout', () async {
       await writeLocalSave('snes', 'mario.state0', 'state-bytes');
 
-      // Disabled by default -> skipped.
+      // Enabled by default -> uploaded on first sync.
+      expect(service.includeSaveStates, isTrue);
+      expect((await service.syncAll()).uploaded, 1);
+
+      // Disable save states -> new state file is skipped.
+      await service.setIncludeSaveStates(false);
+      await writeLocalSave('snes', 'mario.state1', 'state-bytes-2');
       expect((await service.syncAll()).uploaded, 0);
 
-      // Enable save states -> uploaded.
+      // Re-enable save states -> uploaded.
       await service.setIncludeSaveStates(true);
       expect((await service.syncAll()).uploaded, 1);
 
@@ -562,6 +570,145 @@ void main() {
       sw.stop();
       expect(quick.hasErrors, isTrue);
       expect(sw.elapsedMilliseconds, lessThan(450));
+    });
+
+    test(
+        'recursively syncs nested Citra 3DS sdmc & PSP SAVEDATA while excluding shaders, backups, and PSP NAND firmware',
+        () async {
+      final sep = Platform.pathSeparator;
+      // 1. Real 3DS Pokémon Y extensionless save 9 levels deep + excluded shader cache
+      final citraSave = File(
+        '${savesDir.path}${sep}Citra${sep}sdmc${sep}Nintendo 3DS${sep}0000${sep}0000${sep}title${sep}00040000${sep}00055e00${sep}data${sep}00000001${sep}main',
+      );
+      await citraSave.parent.create(recursive: true);
+      await citraSave.writeAsString('pokemon-y-3ds-save', flush: true);
+
+      final citraShader = File(
+        '${savesDir.path}${sep}Citra${sep}shaders${sep}opengl${sep}transferable.cache',
+      );
+      await citraShader.parent.create(recursive: true);
+      await citraShader.writeAsString('huge-shader-cache', flush: true);
+
+      // 2. PSP SAVEDATA + excluded PSP NAND flash0 .prx firmware
+      final pspSave = File(
+        '${savesDir.path}${sep}PSP${sep}SAVEDATA${sep}ULUS10565DATA00${sep}DATA.BIN',
+      );
+      await pspSave.parent.create(recursive: true);
+      await pspSave.writeAsString('psp-save-data', flush: true);
+
+      final pspFirmware = File(
+        '${savesDir.path}${sep}PSP${sep}NAND${sep}flash0${sep}kd${sep}pspnet.prx',
+      );
+      await pspFirmware.parent.create(recursive: true);
+      await pspFirmware.writeAsString('psp-firmware-binary', flush: true);
+
+      // 3. Root save + excluded .state.bak backup
+      final rootSave = File('${savesDir.path}${sep}emerald_slot0.state');
+      await rootSave.writeAsString('emerald-slot0', flush: true);
+      final rootBak = File('${savesDir.path}${sep}emerald_slot0.state.bak');
+      await rootBak.writeAsString('emerald-bak', flush: true);
+
+      final res = await service.syncAll();
+      expect(res.errors, isEmpty);
+      expect(res.uploaded, 3); // citra main + psp DATA.BIN + root emerald_slot0.state
+
+      // Verify nested Citra save round-trips cleanly onto a second fresh device!
+      final savesDir2 =
+          Directory('${tempRoot.path}${sep}saves_device2')..createSync();
+      final dataDir2 =
+          Directory('${tempRoot.path}${sep}data_device2')..createSync();
+      final device2 = CloudSyncService.forTest(
+        api: fakeApi,
+        savesDir: savesDir2.path,
+        dataRootDir: dataDir2.path,
+        deviceName: 'android-mobile',
+      );
+      await device2.initialize();
+      final dl = await device2.syncAll();
+      expect(dl.downloaded, 3);
+
+      final downloaded3ds = File(
+        '${savesDir2.path}${sep}Citra${sep}sdmc${sep}Nintendo 3DS${sep}0000${sep}0000${sep}title${sep}00040000${sep}00055e00${sep}data${sep}00000001${sep}main',
+      );
+      expect(downloaded3ds.existsSync(), isTrue);
+      expect(await downloaded3ds.readAsString(), 'pokemon-y-3ds-save');
+      expect(
+        CloudSaveScanner.decodeRemoteName('../evil.sav'),
+        isNull,
+      );
+    });
+
+    test(
+        'resolves dynamic savesDir/dataRootDir after async Android storage init and clears expired invalid_grant session',
+        () async {
+      final sep = Platform.pathSeparator;
+      var storageReady = false;
+      final earlyCacheSaves =
+          Directory('${tempRoot.path}${sep}early_cache_saves')..createSync();
+      final realAndroidSaves =
+          Directory('${tempRoot.path}${sep}real_android_saves')..createSync();
+      await File('${realAndroidSaves.path}${sep}zelda.srm')
+          .writeAsString('zelda-android-save', flush: true);
+
+      // Expired refresh_token endpoint returning Google 400 invalid_grant.
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((HttpRequest req) async {
+        req.response.statusCode = 400;
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(jsonEncode(<String, dynamic>{
+          'error': 'invalid_grant',
+          'error_description': 'Token has been expired or revoked.',
+        }));
+        await req.response.close();
+      });
+
+      await GoogleDriveOAuthConfig.save(
+        dataRootDir.path,
+        desktopClientId: 'test-client.apps.googleusercontent.com',
+      );
+
+      final authStore = GoogleDriveAuthStore(
+        dataRootDirProvider: () => dataRootDir.path,
+        protectSecret: (p) async => p,
+        unprotectSecret: (c) async => c,
+        tokenEndpoint: 'http://127.0.0.1:${server.port}/token',
+      );
+      await authStore.save(GoogleDriveTokens(
+        accessToken: 'expired_access',
+        refreshToken: 'expired_refresh',
+        expiresAtUtc: DateTime.now().toUtc().subtract(const Duration(hours: 1)),
+        accountEmail: 'expired@example.com',
+      ));
+
+      final dynamicSvc = CloudSyncService.forTest(
+        api: fakeApi,
+        savesDirProvider: () =>
+            storageReady ? realAndroidSaves.path : earlyCacheSaves.path,
+        dataRootDirProvider: () => dataRootDir.path,
+        authStore: authStore,
+      );
+
+      // Flip storageReady before initialize/sync, simulating initPlatformStorage().
+      storageReady = true;
+      await dynamicSvc.initialize();
+
+      // Expired invalid_grant token must immediately mark service as disconnected
+      // instead of showing fake "Conectado" and silently failing uploads!
+      expect(dynamicSvc.isConnected, isFalse);
+      expect(dynamicSvc.lastError, contains('expirada'));
+
+      // Reconnect (valid session) -> dynamic savesDirProvider sees realAndroidSaves!
+      await authStore.save(GoogleDriveTokens(
+        accessToken: 'valid_access',
+        refreshToken: 'valid_refresh',
+        expiresAtUtc: DateTime.now().toUtc().add(const Duration(hours: 1)),
+        accountEmail: 'active@example.com',
+      ));
+      await dynamicSvc.initialize();
+      expect(dynamicSvc.isConnected, isTrue);
+      final synced = await dynamicSvc.syncAll();
+      expect(synced.uploaded, 1);
     });
   });
 
@@ -607,6 +754,121 @@ void main() {
         Duration(milliseconds: 100),
         Duration(milliseconds: 200),
       ]);
+    });
+
+    test('refreshes access token once on HTTP 401 and retries automatically',
+        () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      final authHeaders = <String>[];
+      server.listen((HttpRequest req) async {
+        final auth = req.headers.value(HttpHeaders.authorizationHeader) ?? '';
+        authHeaders.add(auth);
+        if (auth == 'Bearer stale-token') {
+          req.response.statusCode = 401;
+          req.response.write('Invalid Credentials');
+          await req.response.close();
+          return;
+        }
+        req.response.statusCode = 200;
+        req.response.add(utf8.encode('fresh-save-payload'));
+        await req.response.close();
+      });
+
+      var currentToken = 'stale-token';
+      var forceRefreshCalls = 0;
+      final client = GoogleDriveClient(
+        accessTokenProvider: () async => currentToken,
+        onUnauthorizedRefresh: () async {
+          forceRefreshCalls++;
+          currentToken = 'refreshed-token';
+          return currentToken;
+        },
+        apiBaseUrl: 'http://127.0.0.1:${server.port}',
+        uploadBaseUrl: 'http://127.0.0.1:${server.port}',
+      );
+
+      final bytes = await client.downloadFile('file_401');
+      expect(utf8.decode(bytes), 'fresh-save-payload');
+      expect(forceRefreshCalls, 1);
+      expect(authHeaders, <String>[
+        'Bearer stale-token',
+        'Bearer refreshed-token',
+      ]);
+    });
+
+    test(
+        'Android GoogleDriveAuthStore falls back to RFC 8252 loopback when GIS fails with GIS_AUTH_FAILED',
+        () async {
+      final tmp = await Directory.systemTemp.createTemp('ue_gis_fallback_');
+      addTearDown(() async {
+        if (tmp.existsSync()) await tmp.delete(recursive: true);
+      });
+
+      await GoogleDriveOAuthConfig.save(
+        tmp.path,
+        desktopClientId: 'desktop-fallback-id.apps.googleusercontent.com',
+        desktopClientSecret: 'GOCSPX-fallback',
+      );
+
+      final tokenServer =
+          await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => tokenServer.close(force: true));
+      tokenServer.listen((HttpRequest req) async {
+        await utf8.decodeStream(req);
+        req.response.statusCode = 200;
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(jsonEncode(<String, dynamic>{
+          'access_token': 'loopback_android_access',
+          'refresh_token': 'loopback_android_refresh',
+          'expires_in': 3600,
+        }));
+        await req.response.close();
+      });
+
+      var gisAttempted = false;
+      var loopbackBrowserOpened = false;
+      final store = GoogleDriveAuthStore(
+        dataRootDir: tmp.path,
+        isAndroidOverride: true,
+        protectSecret: (p) async => p,
+        unprotectSecret: (c) async => c,
+        tokenEndpoint: 'http://127.0.0.1:${tokenServer.port}/token',
+        aboutEndpoint: 'http://127.0.0.1:${tokenServer.port}/about',
+        androidNativeAuthorizeOverride: (_) async {
+          gisAttempted = true;
+          throw PlatformException(
+            code: 'GIS_AUTH_FAILED',
+            message: '10: Developer console is not set up correctly',
+          );
+        },
+        openBrowserOverride: (authUrl) async {
+          loopbackBrowserOpened = true;
+          final uri = Uri.parse(authUrl);
+          final redirectUri = Uri.parse(uri.queryParameters['redirect_uri']!);
+          final state = uri.queryParameters['state']!;
+          final cbClient = HttpClient();
+          try {
+            final req = await cbClient.getUrl(
+              redirectUri.replace(queryParameters: <String, String>{
+                'code': 'auth_code_777',
+                'state': state,
+              }),
+            );
+            final res = await req.close();
+            await res.drain<void>();
+          } finally {
+            cbClient.close(force: true);
+          }
+        },
+      );
+
+      final tokens = await store.authenticate();
+      expect(gisAttempted, isTrue);
+      expect(loopbackBrowserOpened, isTrue);
+      expect(tokens.accessToken, 'loopback_android_access');
+      expect(tokens.refreshToken, 'loopback_android_refresh');
     });
   });
 

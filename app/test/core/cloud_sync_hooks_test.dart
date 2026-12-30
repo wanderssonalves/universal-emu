@@ -389,4 +389,27 @@ void main() {
     expect(pendingStatus.state, GameCloudState.pendingOffline);
     expect(pendingStatus.pendingCount, 1);
   });
+
+  test(
+      'syncAfterGameSaveOrExit for 3DS (citra) automatically uploads nested Citra/sdmc saves via extraBucketsForCore',
+      () async {
+    final sep = Platform.pathSeparator;
+    final nested3dsSave = File(
+      '${savesDir.path}${sep}Citra${sep}sdmc${sep}Nintendo 3DS${sep}0000${sep}0000${sep}title${sep}00040000${sep}00055e00${sep}data${sep}00000001${sep}main',
+    );
+    await nested3dsSave.parent.create(recursive: true);
+    await nested3dsSave.writeAsBytes(<int>[42, 43, 44, 45]);
+
+    final summary = await service.syncAfterGameSaveOrExit(
+      coreId: 'citra',
+      gameStem: 'pokemon_y',
+      debounce: Duration.zero,
+    );
+    expect(summary.errors, isEmpty);
+    expect(summary.uploaded, 1);
+    expect(
+      service.getGameCloudStatus('citra', 'pokemon_y').state,
+      GameCloudState.synced,
+    );
+  });
 }

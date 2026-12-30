@@ -369,12 +369,24 @@ extension CloudSyncHooksExtension on CloudSyncService {
     final slash = relativePath.indexOf('/');
     if (slash <= 0) return false;
     final bucket = relativePath.substring(0, slash);
-    final fileName = relativePath.substring(slash + 1);
-    if (bucket != coreId && bucket != CloudSyncService.rootSavesBucket) {
+    final subPath = relativePath.substring(slash + 1);
+    final extraBuckets = CloudSaveScanner.extraBucketsForCore(coreId);
+    final bucketLower = bucket.toLowerCase();
+    final isExtraBucket =
+        extraBuckets.any((b) => b.toLowerCase() == bucketLower);
+    if (bucketLower != coreId.toLowerCase() &&
+        bucket != CloudSyncService.rootSavesBucket &&
+        !isExtraBucket) {
       return false;
     }
+    if (isExtraBucket && subPath.contains('/')) {
+      return true;
+    }
+    final baseFile = subPath.contains('/')
+        ? subPath.substring(subPath.lastIndexOf('/') + 1)
+        : subPath;
     return _fileMatchesGame(
-      fileName,
+      baseFile,
       gameStem: gameStem,
       gameTitle: gameTitle,
     );
@@ -387,12 +399,77 @@ extension CloudSyncHooksExtension on CloudSyncService {
     required bool queueOnFailure,
     required bool checkRemoteRoot,
   }) async {
+    var uploaded = 0;
+    var downloaded = 0;
+    var conflicts = 0;
+    var skipped = 0;
+    var queued = 0;
+    final errors = <String>[];
+
+    void accumulate(CloudSyncSummary res) {
+      uploaded += res.uploaded;
+      downloaded += res.downloaded;
+      conflicts += res.conflicts;
+      skipped += res.skipped;
+      queued += res.queued;
+      errors.addAll(res.errors);
+    }
+
+    final syncedBucketsLower = <String>{coreId.toLowerCase()};
     final primary = await _syncCoreInternal(
       coreId,
       queueOnFailure: queueOnFailure,
     );
-    if (coreId == CloudSyncService.rootSavesBucket) {
+    accumulate(primary);
+    if (coreId == CloudSyncService.rootSavesBucket || !_isConnected) {
       return primary;
+    }
+
+    final extraBuckets = CloudSaveScanner.extraBucketsForCore(coreId);
+    Set<String>? remoteFolderNames;
+    Future<Set<String>> getRemoteFolders() async {
+      if (remoteFolderNames != null) return remoteFolderNames!;
+      try {
+        final savesFolderId = await _api.ensureFolderPath(
+          const <String>['UniversalEmu', 'Saves'],
+        );
+        final children = await _api.listFiles(savesFolderId);
+        remoteFolderNames = <String>{
+          for (final c in children)
+            if (c.isFolder) c.name,
+        };
+      } catch (_) {
+        remoteFolderNames = const <String>{};
+      }
+      return remoteFolderNames!;
+    }
+
+    for (final extra in extraBuckets) {
+      if (!_isConnected) break;
+      if (!syncedBucketsLower.add(extra.toLowerCase())) continue;
+      final localExtraDir = _coreDirectoryFor(extra);
+      var shouldSyncExtra = localExtraDir.existsSync();
+      if (!shouldSyncExtra && checkRemoteRoot && errors.isEmpty) {
+        final remoteFolders = await getRemoteFolders();
+        shouldSyncExtra =
+            remoteFolders.any((r) => r.toLowerCase() == extra.toLowerCase());
+      }
+      if (shouldSyncExtra) {
+        accumulate(
+          await _syncCoreInternal(extra, queueOnFailure: queueOnFailure),
+        );
+      }
+    }
+
+    if (!_isConnected) {
+      return CloudSyncSummary(
+        uploaded: uploaded,
+        downloaded: downloaded,
+        conflicts: conflicts,
+        skipped: skipped,
+        queued: queued,
+        errors: errors,
+      );
     }
 
     var shouldSyncRoot = await _hasMatchingLocalRootSave(
@@ -400,27 +477,28 @@ extension CloudSyncHooksExtension on CloudSyncService {
       gameTitle: gameTitle,
     );
 
-    if (!shouldSyncRoot &&
-        checkRemoteRoot &&
-        primary.errors.isEmpty) {
-      shouldSyncRoot = await _hasRemoteRootBucket();
+    if (!shouldSyncRoot && checkRemoteRoot && errors.isEmpty) {
+      final remoteFolders = await getRemoteFolders();
+      shouldSyncRoot = remoteFolders.contains(CloudSyncService.rootSavesBucket);
     }
 
-    if (!shouldSyncRoot) {
-      return primary;
+    if (shouldSyncRoot &&
+        syncedBucketsLower.add(CloudSyncService.rootSavesBucket.toLowerCase())) {
+      accumulate(
+        await _syncCoreInternal(
+          CloudSyncService.rootSavesBucket,
+          queueOnFailure: queueOnFailure,
+        ),
+      );
     }
 
-    final rootRes = await _syncCoreInternal(
-      CloudSyncService.rootSavesBucket,
-      queueOnFailure: queueOnFailure,
-    );
     return CloudSyncSummary(
-      uploaded: primary.uploaded + rootRes.uploaded,
-      downloaded: primary.downloaded + rootRes.downloaded,
-      conflicts: primary.conflicts + rootRes.conflicts,
-      skipped: primary.skipped + rootRes.skipped,
-      queued: primary.queued + rootRes.queued,
-      errors: <String>[...primary.errors, ...rootRes.errors],
+      uploaded: uploaded,
+      downloaded: downloaded,
+      conflicts: conflicts,
+      skipped: skipped,
+      queued: queued,
+      errors: errors,
     );
   }
 
@@ -443,19 +521,5 @@ extension CloudSyncHooksExtension on CloudSyncService {
       }
     }
     return false;
-  }
-
-  Future<bool> _hasRemoteRootBucket() async {
-    try {
-      final savesFolderId = await _api.ensureFolderPath(
-        const <String>['UniversalEmu', 'Saves'],
-      );
-      final children = await _api.listFiles(savesFolderId);
-      return children.any(
-        (c) => c.isFolder && c.name == CloudSyncService.rootSavesBucket,
-      );
-    } catch (_) {
-      return false;
-    }
   }
 }

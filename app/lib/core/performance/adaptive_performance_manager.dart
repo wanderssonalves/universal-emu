@@ -215,13 +215,24 @@ class AdaptivePerformanceManager {
     final avgSpeed = averageSpeedPercent;
     final thermal = thermalManager.advice;
 
+    // Respect native 30 FPS titles on 3D consoles (3DS, N64, GC/Wii, PS2):
+    // a core holding >= 28.5 FPS with stable p95 <= 38ms and no audio underruns
+    // is running at full speed for a 30 FPS game and must NOT be downgraded.
+    final isStableNative30Fps = policy.is3d &&
+        sample.fps >= 28.5 &&
+        sample.fps <= 34.0 &&
+        p95 <= 38.5 &&
+        thermal == ThermalAdvice.normal &&
+        newUnderruns < 4;
+
     // Hysteresis thresholds:
     // Degrade only when speed < 92% OR p95 > 1.32x target OR thermal throttle/critical OR sustained underruns.
-    final isUnderperforming = avgSpeed < 92.0 ||
-        p95 > (targetMs * 1.32) ||
-        thermal == ThermalAdvice.throttle ||
-        thermal == ThermalAdvice.critical ||
-        newUnderruns >= 4;
+    final isUnderperforming = !isStableNative30Fps &&
+        (avgSpeed < 92.0 ||
+            p95 > (targetMs * 1.32) ||
+            thermal == ThermalAdvice.throttle ||
+            thermal == ThermalAdvice.critical ||
+            newUnderruns >= 4);
 
     // Recover only when comfortably healthy: speed >= 98.5% AND p95 <= 1.08x target AND thermal normal.
     final hasClearHeadroom = avgSpeed >= 98.5 &&

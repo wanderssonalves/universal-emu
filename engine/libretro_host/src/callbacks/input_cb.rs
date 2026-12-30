@@ -222,6 +222,9 @@ pub unsafe extern "C" fn input_state_callback(
                     2 /* RETRO_DEVICE_ID_POINTER_PRESSED */ => {
                         i16::from(live_pressed || pulse_pressed)
                     }
+                    3 /* RETRO_DEVICE_ID_POINTER_COUNT */ => {
+                        i16::from(live_pressed || pulse_pressed)
+                    }
                     _ => 0,
                 }
             }

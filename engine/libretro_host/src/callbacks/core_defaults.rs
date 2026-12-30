@@ -54,7 +54,7 @@ fn normalize_resolution_core_key(core_id: &str) -> String {
 
 pub fn set_core_resolution(core_id: &str, scale: u32) {
     let key = normalize_resolution_core_key(core_id);
-    let clamped = scale.clamp(1, 3);
+    let clamped = scale.clamp(1, 4);
     let lock = CORE_RESOLUTIONS.get_or_init(|| RwLock::new(HashMap::new()));
     if let Ok(mut map) = lock.write() {
         map.insert(key, clamped);
@@ -69,7 +69,7 @@ pub fn get_core_resolution(core_id: &str, default_scale: u32) -> u32 {
         .and_then(|lock| lock.read().ok())
         .and_then(|map| map.get(&key).copied())
         .unwrap_or(default_scale)
-        .clamp(1, 3)
+        .clamp(1, 4)
 }
 
 /// Resolve valores padrão hardcoded para variáveis conhecidas de cores libretro.
@@ -101,7 +101,8 @@ pub(crate) fn lookup_hardcoded_core_var_for_platform(
         b"ppsspp_internal_resolution" => match get_core_resolution("ppsspp", default_3d_scale) {
             1 => c"480x272".as_ptr(),
             2 => c"960x544".as_ptr(),
-            _ => c"1440x816".as_ptr(),
+            3 => c"1440x816".as_ptr(),
+            _ => c"1920x1088".as_ptr(),
         },
         b"ppsspp_gpu_hardware_transform" => c"enabled".as_ptr(),
         b"ppsspp_vertex_cache" => c"enabled".as_ptr(),
@@ -222,22 +223,33 @@ pub(crate) fn lookup_hardcoded_core_var_for_platform(
                 _ => c"2x".as_ptr(),
             }
         }
-        // Nintendo 3DS (Citra)
+        // Nintendo 3DS (Citra) — exact keys verified against libcitra_libretro_android.so
         b"citra_resolution_factor" => match get_core_resolution("citra", default_3d_scale) {
             1 => c"1x (Native)".as_ptr(),
-            2 => c"2x (800x480)".as_ptr(),
-            _ => c"3x (1200x720)".as_ptr(),
+            2 => c"2x".as_ptr(),
+            3 => c"3x".as_ptr(),
+            _ => c"4x".as_ptr(),
         },
         b"citra_is_new_3ds" => c"enabled".as_ptr(),
         b"citra_use_cpu_jit" => c"enabled".as_ptr(),
         b"citra_use_hw_renderer" => c"enabled".as_ptr(),
-        b"citra_use_hw_shader" => c"enabled".as_ptr(),
+        b"citra_use_hw_shaders" | b"citra_use_hw_shader" => c"enabled".as_ptr(),
         b"citra_use_shader_jit" => c"enabled".as_ptr(),
-        b"citra_use_disk_shader_cache" => c"enabled".as_ptr(),
+        b"citra_use_hw_shader_cache" | b"citra_use_disk_shader_cache" => c"enabled".as_ptr(),
         b"citra_use_async_shader_compilation" => c"enabled".as_ptr(),
         b"citra_use_async_presentation" => c"enabled".as_ptr(),
-        b"citra_shaders_accurate_mul" => c"disabled".as_ptr(),
+        b"citra_use_acc_mul" | b"citra_shaders_accurate_mul" => c"disabled".as_ptr(),
         b"citra_use_acc_geo_shaders" => c"disabled".as_ptr(),
+        b"citra_touch_touchscreen" => c"enabled".as_ptr(),
+        b"citra_mouse_touchscreen" => {
+            if is_android {
+                c"disabled".as_ptr()
+            } else {
+                c"enabled".as_ptr()
+            }
+        }
+        b"citra_render_touchscreen" => c"disabled".as_ptr(),
+        b"citra_texture_sampling" => c"Linear".as_ptr(),
         b"citra_render_3d" => c"off".as_ptr(),
         b"citra_factor_3d" => c"0".as_ptr(),
         b"citra_filter_mode" => c"enabled".as_ptr(),
@@ -250,8 +262,9 @@ pub(crate) fn lookup_hardcoded_core_var_for_platform(
         // GameCube / Wii (Dolphin)
         b"dolphin_efb_scale" => match get_core_resolution("dolphin", default_3d_scale) {
             1 => c"x1 (640 x 528)".as_ptr(),
+            2 => c"x2 (1280 x 1056)".as_ptr(),
             3 => c"x3 (1920 x 1584)".as_ptr(),
-            _ => c"x2 (1280 x 1056)".as_ptr(),
+            _ => c"x4 (2560 x 2112)".as_ptr(),
         },
         b"dolphin_anisotropy" => {
             if get_core_resolution("dolphin", default_3d_scale) >= 2 {

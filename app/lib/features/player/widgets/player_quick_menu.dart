@@ -10,8 +10,21 @@ import '../../../l10n/app_localizations.dart';
 import '../player_screen.dart';
 import 'dual_screen_viewport.dart';
 
-/// Slide-over quick menu for in-game controls, save states, video/audio options, and disc swap.
-class PlayerQuickMenu extends StatelessWidget {
+enum _SideSection {
+  none,
+  saveStates,
+  performance,
+  graphics,
+  audio,
+  controls,
+  dualLayout,
+  more,
+}
+
+/// Compact, Mandarine-inspired slide-over side menu for gameplay.
+/// Keeps the live game visible in the background, uses inline submenus, and
+/// avoids heavy blur so entry-level Android phones remain smooth.
+class PlayerQuickMenu extends StatefulWidget {
   final ConsoleBrand brand;
   final String gameTitle;
   final bool isMobile;
@@ -53,17 +66,24 @@ class PlayerQuickMenu extends StatelessWidget {
   final bool dualScreenSwapped;
   final double dualScreenPrimaryRatio;
   final bool dualScreenPrimaryOnRight;
+  final bool dualLidClosed;
+  final bool dualMicActive;
   final ValueChanged<DualScreenLayoutMode>? onDualScreenLayoutChanged;
   final VoidCallback? onDualScreenSwap;
   final ValueChanged<double>? onDualScreenRatioChanged;
   final VoidCallback? onDualScreenToggleSide;
   final VoidCallback? onDualScreenEditCustom;
   final VoidCallback? onDualScreenSavePerGame;
+  final VoidCallback? onToggleDualLid;
+  final ValueChanged<bool>? onDualMicBlowChanged;
   final bool showCloudSyncAction;
   final bool isCloudSyncing;
   final VoidCallback? onSyncCloudSave;
   final bool showPerformanceHud;
   final VoidCallback? onTogglePerformanceHud;
+  final bool supportsInternalScale;
+  final int currentInternalScale;
+  final ValueChanged<int>? onInternalScaleChanged;
 
   const PlayerQuickMenu({
     super.key,
@@ -108,627 +128,664 @@ class PlayerQuickMenu extends StatelessWidget {
     this.dualScreenSwapped = false,
     this.dualScreenPrimaryRatio = 0.68,
     this.dualScreenPrimaryOnRight = false,
+    this.dualLidClosed = false,
+    this.dualMicActive = false,
     this.onDualScreenLayoutChanged,
     this.onDualScreenSwap,
     this.onDualScreenRatioChanged,
     this.onDualScreenToggleSide,
     this.onDualScreenEditCustom,
     this.onDualScreenSavePerGame,
+    this.onToggleDualLid,
+    this.onDualMicBlowChanged,
     this.showCloudSyncAction = false,
     this.isCloudSyncing = false,
     this.onSyncCloudSave,
     this.showPerformanceHud = false,
     this.onTogglePerformanceHud,
+    this.supportsInternalScale = false,
+    this.currentInternalScale = 1,
+    this.onInternalScaleChanged,
   });
 
-  String _formatSlotTimestamp(DateTime dt) {
-    final h = dt.hour.toString().padLeft(2, '0');
-    final m = dt.minute.toString().padLeft(2, '0');
-    final s = dt.second.toString().padLeft(2, '0');
-    return '$h:$m:$s';
+  @override
+  State<PlayerQuickMenu> createState() => _PlayerQuickMenuState();
+}
+
+class _PlayerQuickMenuState extends State<PlayerQuickMenu> {
+  _SideSection _openSection = _SideSection.none;
+
+  void _toggle(_SideSection section) {
+    setState(() {
+      _openSection = _openSection == section ? _SideSection.none : section;
+    });
   }
 
-  Widget _buildSaveSlotCard(int slot) {
-    final thumbPath = thumbPathForSlot(slot);
-    final hasThumb = !kIsWeb && File(thumbPath).existsSync();
-    final isBusy = busySlots.contains(slot);
-    final savedAt = slotSavedAt[slot];
-    final controlsEnabled = canSaveState && !isBusy;
-
-    return Container(
-      padding: const EdgeInsets.all(Spacing.sm),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceAlt,
-        borderRadius: Radii.smAll,
-        border: Border.all(
-          color: (hasThumb || savedAt != null)
-              ? AppColors.accent.withValues(alpha: 0.55)
-              : AppColors.border,
+  Widget _menuRow({
+    required IconData icon,
+    required String label,
+    String? trailing,
+    VoidCallback? onTap,
+    bool expanded = false,
+    Color? color,
+  }) {
+    final fg = color ?? AppColors.text;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: Radii.smAll,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        child: Row(
+          children: [
+            Icon(icon, size: 17, color: color ?? AppColors.textMuted),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.body.copyWith(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                ),
+              ),
+            ),
+            if (trailing != null)
+              Text(
+                trailing,
+                style: AppTypography.mono.copyWith(
+                  fontSize: 11,
+                  color: AppColors.textMuted,
+                ),
+              ),
+            if (expanded)
+              const Padding(
+                padding: EdgeInsets.only(left: 4),
+                child: Icon(
+                  Icons.expand_less_rounded,
+                  size: 16,
+                  color: AppColors.textMuted,
+                ),
+              ),
+          ],
         ),
       ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: Radii.xsAll,
-            child: Container(
-              width: 64,
-              height: 48,
-              color: AppColors.bg,
-              alignment: Alignment.center,
-              child: hasThumb
-                  ? Image.file(
-                      File(thumbPath),
-                      key: ValueKey('$thumbPath-$thumbVersion'),
-                      width: 64,
-                      height: 48,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const Icon(
-                        Icons.photo_camera_outlined,
-                        size: 20,
-                        color: AppColors.textDisabled,
-                      ),
-                    )
-                  : const Icon(
-                      Icons.photo_camera_outlined,
-                      size: 20,
-                      color: AppColors.textDisabled,
-                    ),
+    );
+  }
+
+  Widget _chipChoice<T>({
+    required List<({T value, String label})> options,
+    required T selected,
+    required ValueChanged<T> onSelected,
+  }) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final opt in options)
+          ChoiceChip(
+            label: Text(opt.label),
+            selected: opt.value == selected,
+            visualDensity: VisualDensity.compact,
+            labelStyle: AppTypography.caption.copyWith(
+              fontWeight: FontWeight.w600,
+              color: opt.value == selected ? Colors.black : AppColors.text,
             ),
-          ),
-          const SizedBox(width: Spacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'Slot $slot',
-                      style: AppTypography.mono.copyWith(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.text,
-                      ),
-                    ),
-                    if (savedAt != null) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        _formatSlotTimestamp(savedAt),
-                        style: AppTypography.mono.copyWith(
-                          fontSize: 10.5,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 4,
-                          ),
-                          minimumSize: const Size(0, 28),
-                          textStyle: const TextStyle(fontSize: 11),
-                        ),
-                        onPressed:
-                            controlsEnabled ? () => onSaveSlot(slot) : null,
-                        child: Text(isBusy ? '...' : 'Salvar $slot'),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: FilledButton.tonal(
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 4,
-                          ),
-                          minimumSize: const Size(0, 28),
-                          textStyle: const TextStyle(fontSize: 11),
-                        ),
-                        onPressed:
-                            controlsEnabled ? () => onLoadSlot(slot) : null,
-                        child: Text('Carregar $slot'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+            selectedColor: AppColors.accent,
+            backgroundColor: AppColors.surfaceAlt,
+            side: BorderSide(
+              color: opt.value == selected
+                  ? AppColors.accent
+                  : AppColors.borderSubtle,
             ),
+            onSelected: (_) => onSelected(opt.value),
           ),
-        ],
+      ],
+    );
+  }
+
+  Widget _buildSaveSlotRow(int slot) {
+    final thumbPath = widget.thumbPathForSlot(slot);
+    final hasThumb = !kIsWeb && File(thumbPath).existsSync();
+    final isBusy = widget.busySlots.contains(slot);
+    final enabled = widget.canSaveState && !isBusy;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceAlt.withValues(alpha: 0.85),
+          borderRadius: Radii.smAll,
+          border: Border.all(color: AppColors.borderSubtle),
+        ),
+        child: Row(
+          children: [
+            Text(
+              'Slot $slot',
+              style: AppTypography.mono.copyWith(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: hasThumb ? AppColors.accent : AppColors.textMuted,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                ),
+                onPressed: enabled ? () => widget.onSaveSlot(slot) : null,
+                child: Text(
+                  'Salvar $slot',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                ),
+                onPressed: enabled ? () => widget.onLoadSlot(slot) : null,
+                child: Text(
+                  'Carregar $slot',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Positioned(
-      top: 0,
-      bottom: 0,
-      right: 0,
-      width: isMobile ? MediaQuery.sizeOf(context).width * 0.84 : 340,
+    final size = MediaQuery.sizeOf(context);
+    final isLandscape = size.width > size.height;
+    final panelWidth = isLandscape
+        ? (size.width * 0.32).clamp(260.0, 340.0)
+        : (size.width * 0.74).clamp(260.0, 320.0);
+    final l10n = AppLocalizations.of(context);
+
+    return Positioned.fill(
       child: FocusScope(
-        node: menuFocusScope,
+        node: widget.menuFocusScope,
         autofocus: true,
-        child: Material(
-          color: AppColors.surface.withValues(alpha: 0.97),
-          elevation: 16,
-          child: Container(
-            decoration: const BoxDecoration(
-              border: Border(left: BorderSide(color: AppColors.border)),
-            ),
-            child: SafeArea(
-              child: ListView(
-                padding: const EdgeInsets.all(Spacing.lg),
-                children: [
-                  Row(
-                    children: [
-                      ConsoleLogo(brand: brand, size: 42),
-                      const SizedBox(width: Spacing.md),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${brand.deviceCode} • ${brand.deviceName}',
-                              style: AppTypography.label.copyWith(
-                                color: brand.primary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            Text(
-                              gameTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.title.copyWith(
-                                fontSize: 15,
-                                color: AppColors.text,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.close,
-                          color: AppColors.textMuted,
-                        ),
-                        onPressed: onClose,
-                      ),
-                    ],
-                  ),
-                  const Divider(
-                    height: Spacing.xl,
-                    color: AppColors.borderSubtle,
-                  ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.accent,
-                            foregroundColor: AppColors.onAccent,
-                          ),
-                          onPressed: onTogglePause,
-                          icon: Icon(paused ? Icons.play_arrow : Icons.pause),
-                          label: Text(paused ? 'Retomar' : 'Pausar'),
-                        ),
-                      ),
-                      const SizedBox(width: Spacing.sm),
-                      OutlinedButton.icon(
-                        onPressed: onReset,
-                        icon: const Icon(Icons.refresh, size: 18),
-                        label: const Text('Reset'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: Spacing.sm),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: onShakeOrTouch,
-                      icon: const Icon(
-                        Icons.vibration,
-                        size: 18,
-                        color: AppColors.accent,
-                      ),
-                      label: const Text('Agitar Controle (Shake) / Toque'),
-                    ),
-                  ),
-                  const SizedBox(height: Spacing.sm),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: onOpenAchievements,
-                      icon: const Icon(
-                        Icons.emoji_events,
-                        size: 18,
-                        color: AppColors.accent,
-                      ),
-                      label: const Text('Conquistas RetroAchievements'),
-                    ),
-                  ),
-                  if (onOpenCoreOptions != null) ...[
-                    const SizedBox(height: Spacing.sm),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: onOpenCoreOptions,
-                        icon: const Icon(
-                          Icons.tune_rounded,
-                          size: 18,
-                          color: AppColors.accent,
-                        ),
-                        label: const Text('Opções do Motor'),
-                      ),
-                    ),
-                  ],
-                  if (onOpenCheats != null) ...[
-                    const SizedBox(height: Spacing.sm),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: onOpenCheats,
-                        icon: const Icon(
-                          Icons.bolt_rounded,
-                          size: 18,
-                          color: AppColors.accent,
-                        ),
-                        label: const Text('Cheats'),
-                      ),
-                    ),
-                  ],
-                  if (onOpenPerGameSettings != null) ...[
-                    const SizedBox(height: Spacing.sm),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: onOpenPerGameSettings,
-                        icon: const Icon(
-                          Icons.settings_applications_outlined,
-                          size: 18,
-                          color: AppColors.accent,
-                        ),
-                        label: const Text('Configurações deste Jogo'),
-                      ),
-                    ),
-                  ],
-                  if (showCloudSyncAction && onSyncCloudSave != null) ...[
-                    const SizedBox(height: Spacing.sm),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        key: const ValueKey<String>(
-                          'player-quick-sync-cloud-btn',
-                        ),
-                        onPressed: isCloudSyncing ? null : onSyncCloudSave,
-                        icon: isCloudSyncing
-                            ? const SizedBox(
-                                width: 15,
-                                height: 15,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: AppColors.accent,
-                                ),
-                              )
-                            : const Icon(
-                                Icons.cloud_upload_outlined,
-                                size: 18,
-                                color: AppColors.accent,
-                              ),
-                        label: Text(
-                          AppLocalizations.of(context)?.playerSyncCloudSave ??
-                              'Sincronizar Save na Nuvem',
-                        ),
-                      ),
-                    ),
-                  ],
-                  if (isMobile) ...[
-                    const SizedBox(height: Spacing.sm),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: onEditTouchLayout,
-                            icon: const Icon(
-                              Icons.open_with,
-                              size: 16,
-                              color: AppColors.accent,
-                            ),
-                            label: const Text('Editar Layout'),
-                          ),
-                        ),
-                        const SizedBox(width: Spacing.sm),
-                        OutlinedButton.icon(
-                          onPressed: onToggleVirtualControls,
-                          icon: Icon(
-                            showVirtualControls
-                                ? Icons.visibility_off_outlined
-                                : Icons.gamepad_outlined,
-                            size: 16,
-                          ),
-                          label: Text(
-                            showVirtualControls ? 'Ocultar' : 'Mostrar',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: Spacing.lg),
-                  Text(
-                    'Save States (Slots 1–4)',
-                    style: AppTypography.title.copyWith(
-                      fontSize: 13.5,
-                      color: AppColors.text,
-                    ),
-                  ),
-                  const SizedBox(height: Spacing.sm),
-                  if (!canSaveState) ...[
-                    Container(
-                      padding: const EdgeInsets.all(Spacing.sm),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceAlt,
-                        borderRadius: Radii.smAll,
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Text(
-                        'Save states indisponíveis neste motor. O save interno do jogo continua funcionando normalmente de forma separada.',
-                        style: AppTypography.caption
-                            .copyWith(color: AppColors.textMuted),
-                      ),
-                    ),
-                    const SizedBox(height: Spacing.sm),
-                  ],
-                  for (int slot = 1; slot <= 4; slot++) ...[
-                    _buildSaveSlotCard(slot),
-                    if (slot < 4) const SizedBox(height: Spacing.sm),
-                  ],
-                  if (isDualScreen) ...[
-                    const SizedBox(height: Spacing.lg),
-                    Text(
-                      'Telas DS / 3DS',
-                      style: AppTypography.title.copyWith(
-                        fontSize: 13.5,
-                        color: AppColors.text,
-                      ),
-                    ),
-                    const SizedBox(height: Spacing.sm),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final entry in const <(DualScreenLayoutMode, String)>[
-                          (DualScreenLayoutMode.hybridLandscape, 'Híbrido'),
-                          (DualScreenLayoutMode.topBottom, 'Vertical'),
-                          (DualScreenLayoutMode.sideBySide, 'Lado a Lado'),
-                          (DualScreenLayoutMode.singleScreen, 'Tela Única'),
-                          (DualScreenLayoutMode.custom, 'Livre'),
-                        ])
-                          ChoiceChip(
-                            label: Text(entry.$2),
-                            selected: dualScreenLayout == entry.$1,
-                            onSelected: (_) =>
-                                onDualScreenLayoutChanged?.call(entry.$1),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: Spacing.sm),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: onDualScreenSwap,
-                            icon: const Icon(Icons.swap_vert_rounded, size: 16),
-                            label: Text(
-                              dualScreenSwapped ? 'Invertido' : 'Trocar Telas',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: Spacing.sm),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: onDualScreenToggleSide,
-                            icon: const Icon(Icons.swap_horiz_rounded, size: 16),
-                            label: Text(
-                              dualScreenPrimaryOnRight ? 'Direita' : 'Esquerda',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (dualScreenLayout ==
-                        DualScreenLayoutMode.hybridLandscape) ...[
-                      const SizedBox(height: Spacing.sm),
-                      Text(
-                        'Tela Principal (${(dualScreenPrimaryRatio * 100).round()}%)',
-                        style: AppTypography.caption.copyWith(
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                      Slider(
-                        value: dualScreenPrimaryRatio.clamp(0.55, 0.80),
-                        min: 0.55,
-                        max: 0.80,
-                        divisions: 25,
-                        activeColor: AppColors.accent,
-                        inactiveColor: AppColors.border,
-                        onChanged: onDualScreenRatioChanged,
-                      ),
-                    ],
-                    if (dualScreenLayout == DualScreenLayoutMode.custom &&
-                        onDualScreenEditCustom != null) ...[
-                      const SizedBox(height: Spacing.xs),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          onPressed: onDualScreenEditCustom,
-                          icon: const Icon(Icons.open_with_rounded, size: 16),
-                          label: const Text('Editar Posição das Telas'),
-                        ),
-                      ),
-                    ],
-                    if (onDualScreenSavePerGame != null) ...[
-                      const SizedBox(height: Spacing.xs),
-                      SizedBox(
-                        width: double.infinity,
-                        child: TextButton.icon(
-                          onPressed: onDualScreenSavePerGame,
-                          icon: const Icon(Icons.bookmark_add_outlined, size: 16),
-                          label: const Text('Salvar layout para este jogo'),
-                        ),
-                      ),
-                    ],
-                  ],
-                  const SizedBox(height: Spacing.lg),
-                  if (onTogglePerformanceHud != null) ...[
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        'Painel de Desempenho',
-                        style: AppTypography.title.copyWith(
-                          fontSize: 13.5,
-                          color: AppColors.text,
-                        ),
-                      ),
-                      subtitle: Text(
-                        'FPS, frametime, RAM e térmico na tela',
-                        style: AppTypography.caption.copyWith(
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                      value: showPerformanceHud,
-                      activeTrackColor: brand.primary,
-                      onChanged: (_) => onTogglePerformanceHud?.call(),
-                    ),
-                    const SizedBox(height: Spacing.sm),
-                  ],
-                  Text(
-                    'Proporção da Tela',
-                    style: AppTypography.title.copyWith(
-                      fontSize: 13.5,
-                      color: AppColors.text,
-                    ),
-                  ),
-                  const SizedBox(height: Spacing.sm),
-                  SegmentedButton<AspectMode>(
-                    segments: const [
-                      ButtonSegment(
-                        value: AspectMode.original,
-                        label: Text('4:3'),
-                      ),
-                      ButtonSegment(
-                        value: AspectMode.widescreen,
-                        label: Text('16:9'),
-                      ),
-                      ButtonSegment(
-                        value: AspectMode.pixelPerfect,
-                        label: Text('Pixel'),
-                      ),
-                    ],
-                    selected: {aspect},
-                    onSelectionChanged: (s) => onAspectChanged(s.first),
-                  ),
-                  const SizedBox(height: Spacing.lg),
-                  Text(
-                    'Filtro Visual',
-                    style: AppTypography.title.copyWith(
-                      fontSize: 13.5,
-                      color: AppColors.text,
-                    ),
-                  ),
-                  const SizedBox(height: Spacing.sm),
-                  SegmentedButton<FilterMode>(
-                    segments: const [
-                      ButtonSegment(
-                        value: FilterMode.crisp,
-                        label: Text('Nítido'),
-                      ),
-                      ButtonSegment(
-                        value: FilterMode.crtScanlines,
-                        label: Text('CRT'),
-                      ),
-                      ButtonSegment(
-                        value: FilterMode.lcdGrid,
-                        label: Text('LCD'),
-                      ),
-                    ],
-                    selected: {filter},
-                    onSelectionChanged: (s) => onFilterChanged(s.first),
-                  ),
-                  const SizedBox(height: Spacing.lg),
-                  Text(
-                    'Volume (${(volume * 100).round()}%)',
-                    style: AppTypography.title.copyWith(
-                      fontSize: 13.5,
-                      color: AppColors.text,
-                    ),
-                  ),
-                  Slider(
-                    value: volume,
-                    activeColor: AppColors.accent,
-                    inactiveColor: AppColors.border,
-                    onChanged: onVolumeChanged,
-                    onChangeEnd: (_) => onVolumeChangeEnd(),
-                  ),
-                  Text(
-                    'Velocidade',
-                    style: AppTypography.title.copyWith(
-                      fontSize: 13.5,
-                      color: AppColors.text,
-                    ),
-                  ),
-                  const SizedBox(height: Spacing.sm),
-                  SegmentedButton<double>(
-                    segments: const [
-                      ButtonSegment(value: 1.0, label: Text('1x')),
-                      ButtonSegment(value: 2.0, label: Text('2x')),
-                      ButtonSegment(value: 4.0, label: Text('4x')),
-                    ],
-                    selected: {speed},
-                    onSelectionChanged: (s) => onSpeedChanged(s.first),
-                  ),
-                  if (discs.length > 1) ...[
-                    const SizedBox(height: Spacing.lg),
-                    Text(
-                      'Trocar Disco',
-                      style: AppTypography.title.copyWith(
-                        fontSize: 13.5,
-                        color: AppColors.text,
-                      ),
-                    ),
-                    const SizedBox(height: Spacing.sm),
-                    Wrap(
-                      spacing: Spacing.sm,
-                      children: [
-                        for (int i = 0; i < discs.length; i++)
-                          ChoiceChip(
-                            label: Text(discs[i]),
-                            selected: activeDisc == i,
-                            onSelected: (_) => onSelectDisc(i),
-                          ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: Spacing.xl),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.danger,
-                      side: const BorderSide(color: AppColors.danger),
-                    ),
-                    onPressed: onExitPlayer,
-                    icon: const Icon(Icons.exit_to_app),
-                    label: const Text('Sair para Biblioteca'),
-                  ),
-                ],
+        child: Row(
+          children: [
+            // Translucent scrim on the left — game stays clearly visible; tap to close.
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onClose,
+                child: ColoredBox(
+                  color: Colors.black.withValues(alpha: 0.30),
+                ),
               ),
             ),
-          ),
+            SafeArea(
+              left: false,
+              child: Container(
+                key: const ValueKey('player-side-menu'),
+                width: panelWidth,
+                margin: const EdgeInsets.fromLTRB(0, 6, 6, 6),
+                decoration: BoxDecoration(
+                  color: AppColors.surface.withValues(alpha: 0.93),
+                  borderRadius: Radii.mdAll,
+                  border: Border.all(
+                    color: AppColors.border.withValues(alpha: 0.75),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    // Compact Header
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 6, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Universal Emu • ${widget.brand.deviceName}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.mono.copyWith(
+                                    fontSize: 10.5,
+                                    color: AppColors.accent,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  widget.gameTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.title.copyWith(
+                                    fontSize: 13.5,
+                                    color: AppColors.text,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: widget.onClose,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1, color: AppColors.borderSubtle),
+                    // Scrollable compact actions & inline submenus
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 6,
+                        ),
+                        children: [
+                          _menuRow(
+                            icon: Icons.play_arrow_rounded,
+                            label: 'Continuar',
+                            color: AppColors.accent,
+                            onTap: widget.onClose,
+                          ),
+                          _menuRow(
+                            icon: widget.paused
+                                ? Icons.play_circle_outline_rounded
+                                : Icons.pause_circle_outline_rounded,
+                            label: widget.paused ? 'Retomar' : 'Pausar',
+                            onTap: widget.onTogglePause,
+                          ),
+                          if (widget.canSaveState) ...[
+                            _menuRow(
+                              icon: Icons.save_outlined,
+                              label: 'Salvar / Carregar estado',
+                              expanded: _openSection == _SideSection.saveStates,
+                              onTap: () => _toggle(_SideSection.saveStates),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              child: Column(
+                                children: [
+                                  _buildSaveSlotRow(1),
+                                  if (_openSection == _SideSection.saveStates) ...[
+                                    _buildSaveSlotRow(2),
+                                    _buildSaveSlotRow(3),
+                                    _buildSaveSlotRow(4),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ] else ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+                              child: Text(
+                                'Save states indisponíveis neste motor. O save interno do jogo continua funcionando normalmente.',
+                                style: AppTypography.caption.copyWith(
+                                  fontSize: 11,
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              child: _buildSaveSlotRow(1),
+                            ),
+                          ],
+                          _menuRow(
+                            icon: Icons.refresh_rounded,
+                            label: 'Reiniciar',
+                            onTap: widget.onReset,
+                          ),
+                          const Divider(height: 12, color: AppColors.borderSubtle),
+                          // Desempenho inline submenu
+                          _menuRow(
+                            icon: Icons.bolt_rounded,
+                            label: 'Desempenho',
+                            trailing: widget.supportsInternalScale
+                                ? '${widget.currentInternalScale}x'
+                                : (widget.showPerformanceHud ? 'HUD' : null),
+                            expanded: _openSection == _SideSection.performance,
+                            onTap: () => _toggle(_SideSection.performance),
+                          ),
+                          if (_openSection == _SideSection.performance)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (widget.supportsInternalScale &&
+                                      widget.onInternalScaleChanged != null) ...[
+                                    Text(
+                                      'Resolução Interna 3D',
+                                      style: AppTypography.caption.copyWith(
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    _chipChoice<int>(
+                                      selected: widget.currentInternalScale,
+                                      options: const [
+                                        (value: 1, label: '1x Nativo'),
+                                        (value: 2, label: '2x HD'),
+                                        (value: 3, label: '3x FHD'),
+                                        (value: 4, label: '4x QHD'),
+                                      ],
+                                      onSelected: widget.onInternalScaleChanged!,
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
+                                  if (widget.onTogglePerformanceHud != null)
+                                    SwitchListTile.adaptive(
+                                      dense: true,
+                                      contentPadding: EdgeInsets.zero,
+                                      title: const Text(
+                                        'Exibir FPS e Telemetria',
+                                        style: TextStyle(fontSize: 12.5),
+                                      ),
+                                      value: widget.showPerformanceHud,
+                                      onChanged: (_) =>
+                                          widget.onTogglePerformanceHud!(),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          // Gráficos inline submenu
+                          _menuRow(
+                            icon: Icons.monitor_rounded,
+                            label: 'Gráficos',
+                            expanded: _openSection == _SideSection.graphics,
+                            onTap: () => _toggle(_SideSection.graphics),
+                          ),
+                          if (_openSection == _SideSection.graphics)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Proporção',
+                                    style: AppTypography.caption.copyWith(
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  _chipChoice<AspectMode>(
+                                    selected: widget.aspect,
+                                    options: const [
+                                      (value: AspectMode.original, label: 'Original'),
+                                      (value: AspectMode.widescreen, label: '16:9'),
+                                      (value: AspectMode.pixelPerfect, label: 'Pixel'),
+                                    ],
+                                    onSelected: widget.onAspectChanged,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Filtro Visual',
+                                    style: AppTypography.caption.copyWith(
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  _chipChoice<FilterMode>(
+                                    selected: widget.filter,
+                                    options: const [
+                                      (value: FilterMode.crisp, label: 'Nítido'),
+                                      (value: FilterMode.crtScanlines, label: 'CRT'),
+                                      (value: FilterMode.lcdGrid, label: 'LCD'),
+                                    ],
+                                    onSelected: widget.onFilterChanged,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          // Áudio & Velocidade inline submenu
+                          _menuRow(
+                            icon: Icons.volume_up_rounded,
+                            label: 'Áudio',
+                            trailing: '${(widget.volume * 100).round()}%',
+                            expanded: _openSection == _SideSection.audio,
+                            onTap: () => _toggle(_SideSection.audio),
+                          ),
+                          if (_openSection == _SideSection.audio)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+                              child: Slider(
+                                value: widget.volume,
+                                onChanged: widget.onVolumeChanged,
+                                onChangeEnd: (_) => widget.onVolumeChangeEnd(),
+                              ),
+                            ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Velocidade',
+                                  style: AppTypography.caption.copyWith(
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                _chipChoice<double>(
+                                  selected: widget.speed,
+                                  options: const [
+                                    (value: 1.0, label: '1x'),
+                                    (value: 2.0, label: '2x'),
+                                    (value: 4.0, label: '4x'),
+                                  ],
+                                  onSelected: widget.onSpeedChanged,
+                                ),
+                              ],
+                            ),
+                          ),
+                          // Controles inline submenu
+                          if (widget.isMobile) ...[
+                            _menuRow(
+                              icon: Icons.sports_esports_rounded,
+                              label: 'Controles',
+                              expanded: _openSection == _SideSection.controls,
+                              onTap: () => _toggle(_SideSection.controls),
+                            ),
+                            if (_openSection == _SideSection.controls)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    OutlinedButton.icon(
+                                      onPressed: widget.onEditTouchLayout,
+                                      icon: const Icon(Icons.tune_rounded, size: 15),
+                                      label: const Text('Editar Layout'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      onPressed: widget.onToggleVirtualControls,
+                                      icon: Icon(
+                                        widget.showVirtualControls
+                                            ? Icons.visibility_off_rounded
+                                            : Icons.visibility_rounded,
+                                        size: 15,
+                                      ),
+                                      label: Text(
+                                        widget.showVirtualControls
+                                            ? 'Ocultar'
+                                            : 'Mostrar',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                          // Layout das telas (DS / 3DS)
+                          if (widget.isDualScreen &&
+                              widget.onDualScreenLayoutChanged != null) ...[
+                            _menuRow(
+                              icon: Icons.view_quilt_rounded,
+                              label: 'Layout das telas',
+                              expanded: _openSection == _SideSection.dualLayout,
+                              onTap: () => _toggle(_SideSection.dualLayout),
+                            ),
+                            if (_openSection == _SideSection.dualLayout)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _chipChoice<DualScreenLayoutMode>(
+                                      selected: widget.dualScreenLayout,
+                                      options: const [
+                                        (
+                                          value: DualScreenLayoutMode.hybridLandscape,
+                                          label: 'Principal Ampliada',
+                                        ),
+                                        (
+                                          value: DualScreenLayoutMode.topBottom,
+                                          label: 'Vertical',
+                                        ),
+                                        (
+                                          value: DualScreenLayoutMode.sideBySide,
+                                          label: 'Lado a Lado',
+                                        ),
+                                        (
+                                          value: DualScreenLayoutMode.singleScreen,
+                                          label: 'Tela Única',
+                                        ),
+                                        (
+                                          value: DualScreenLayoutMode.custom,
+                                          label: 'Livre',
+                                        ),
+                                      ],
+                                      onSelected:
+                                          widget.onDualScreenLayoutChanged!,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        if (widget.onDualScreenSwap != null)
+                                          OutlinedButton.icon(
+                                            onPressed: widget.onDualScreenSwap,
+                                            icon: const Icon(
+                                              Icons.swap_vert_rounded,
+                                              size: 15,
+                                            ),
+                                            label: const Text('Trocar telas'),
+                                          ),
+                                        if (widget.onDualScreenToggleSide != null)
+                                          OutlinedButton.icon(
+                                            onPressed:
+                                                widget.onDualScreenToggleSide,
+                                            icon: const Icon(
+                                              Icons.swap_horiz_rounded,
+                                              size: 15,
+                                            ),
+                                            label: Text(
+                                              widget.dualScreenPrimaryOnRight
+                                                  ? 'Direita'
+                                                  : 'Esquerda',
+                                            ),
+                                          ),
+                                        if (widget.onToggleDualLid != null)
+                                          OutlinedButton.icon(
+                                            onPressed: widget.onToggleDualLid,
+                                            icon: const Icon(
+                                              Icons.menu_book_rounded,
+                                              size: 15,
+                                            ),
+                                            label: Text(
+                                              widget.dualLidClosed
+                                                  ? 'Abrir Tampa'
+                                                  : 'Fechar Tampa',
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                          // Mais configurações
+                          _menuRow(
+                            icon: Icons.settings_outlined,
+                            label: 'Configurações',
+                            expanded: _openSection == _SideSection.more,
+                            onTap: () => _toggle(_SideSection.more),
+                          ),
+                          if (_openSection == _SideSection.more)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (widget.onOpenCoreOptions != null)
+                                    _menuRow(
+                                      icon: Icons.memory_rounded,
+                                      label: 'Opções do Motor',
+                                      onTap: widget.onOpenCoreOptions,
+                                    ),
+                                  if (widget.onOpenCheats != null)
+                                    _menuRow(
+                                      icon: Icons.code_rounded,
+                                      label: 'Cheats',
+                                      onTap: widget.onOpenCheats,
+                                    ),
+                                  if (widget.onOpenPerGameSettings != null)
+                                    _menuRow(
+                                      icon: Icons.tune_rounded,
+                                      label: 'Configurações deste Jogo',
+                                      onTap: widget.onOpenPerGameSettings,
+                                    ),
+                                  if (widget.showCloudSyncAction &&
+                                      widget.onSyncCloudSave != null)
+                                    _menuRow(
+                                      icon: Icons.cloud_upload_outlined,
+                                      label: widget.isCloudSyncing
+                                          ? 'Sincronizando...'
+                                          : (l10n?.playerSyncCloudSave ??
+                                              'Sincronizar Save na Nuvem'),
+                                      onTap: widget.isCloudSyncing
+                                          ? null
+                                          : widget.onSyncCloudSave,
+                                    ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1, color: AppColors.borderSubtle),
+                    Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: _menuRow(
+                        icon: Icons.power_settings_new_rounded,
+                        label: 'Encerrar jogo',
+                        color: AppColors.danger,
+                        onTap: widget.onExitPlayer,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

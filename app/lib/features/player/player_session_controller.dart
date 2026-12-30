@@ -148,6 +148,7 @@ class PlayerSessionController extends ChangeNotifier {
   double _measuredFrametimeMs = 0.0;
   int _droppedFrames = 0;
   int _audioUnderruns = 0;
+  int _currentInternalScale = 1;
   AdaptivePerformanceManager? _adaptiveManager;
   Timer? _adaptiveTimer;
   PerformanceProfileId _activeProfile = PerformanceProfileId.automatico;
@@ -215,6 +216,18 @@ class PlayerSessionController extends ChangeNotifier {
       HardwareDetector.instance.currentTier.label;
   String? get lastAdaptiveAction =>
       _adaptiveManager?.lastAdjustment?.description;
+  bool get supportsInternalScale =>
+      CorePerformancePolicies.of(coreId).supportsInternalScale;
+  int get currentInternalScale =>
+      _adaptiveManager?.currentScale ?? _currentInternalScale;
+
+  void setInternalScale(int scale) {
+    final clamped = scale.clamp(1, 4);
+    _currentInternalScale = clamped;
+    NativeBridge.instance.setCoreResolution(coreId, clamped);
+    showToast('Resolução interna ${clamped}x');
+    _safeNotify();
+  }
   String get backendLabel {
     if (_canUseNativeZeroCopyPull) {
       return (!kIsWeb && Platform.isAndroid)
@@ -560,6 +573,7 @@ class PlayerSessionController extends ChangeNotifier {
         capabilities: caps,
         explicitScaleOverride: explicitScale,
       );
+      _currentInternalScale = resolved.scale;
       PerformanceProfiles.applyToBridge(
         profile: profile,
         coreId: coreId,

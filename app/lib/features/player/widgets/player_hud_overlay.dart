@@ -231,170 +231,37 @@ class PlayerMobileQuickBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Positioned(
       top: 6,
-      left: 0,
-      right: 0,
+      right: 10,
       child: SafeArea(
-        child: Center(
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            child: !expanded
-                ? GestureDetector(
-                    key: const ValueKey('quick-menu-pill'),
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      onExpand();
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.scrim.withValues(alpha: 0.62),
-                        borderRadius: Radii.lgAll,
-                        border: Border.all(
-                          color: brand.primary.withValues(alpha: 0.45),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.tune_rounded,
-                            size: 14,
-                            color: AppColors.text.withValues(alpha: 0.85),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            'Menu',
-                            style: AppTypography.mono.copyWith(
-                              fontSize: 10.5,
-                              color: AppColors.text.withValues(alpha: 0.85),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                : Material(
-                    key: const ValueKey('quick-menu-bar'),
-                    color: AppColors.surface.withValues(alpha: 0.94),
-                    borderRadius: Radii.lgAll,
-                    elevation: 6,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: Radii.lgAll,
-                        border: Border.all(
-                          color: brand.primary.withValues(alpha: 0.65),
-                        ),
-                      ),
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _QuickActionIcon(
-                              icon: Icons.save_outlined,
-                              label: 'Salvar',
-                              onTap: canSaveState ? onQuickSave : null,
-                            ),
-                            _QuickActionIcon(
-                              icon: Icons.restore_outlined,
-                              label: 'Carregar',
-                              onTap: canSaveState ? onQuickLoad : null,
-                            ),
-                            _QuickActionIcon(
-                              icon: Icons.fast_forward_rounded,
-                              label: speed > 1.0 ? '${speed.toInt()}x' : '2x',
-                              active: speed > 1.0,
-                              onTap: onToggleSpeed,
-                            ),
-                            _QuickActionIcon(
-                              icon: Icons.open_with_rounded,
-                              label: 'Layout',
-                              onTap: onEditLayout,
-                            ),
-                            _QuickActionIcon(
-                              icon: Icons.menu_rounded,
-                              label: 'Opções',
-                              onTap: onOpenMenu,
-                            ),
-                            _QuickActionIcon(
-                              icon: Icons.exit_to_app_rounded,
-                              label: 'Sair',
-                              danger: true,
-                              onTap: onExit,
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              iconSize: 16,
-                              onPressed: onCollapse,
-                              icon: const Icon(
-                                Icons.close,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickActionIcon extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-  final bool active;
-  final bool danger;
-
-  const _QuickActionIcon({
-    required this.icon,
-    required this.label,
-    this.onTap,
-    this.active = false,
-    this.danger = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final color = danger
-        ? AppColors.danger
-        : active
-            ? AppColors.accent
-            : (onTap == null ? AppColors.textDisabled : AppColors.text);
-    return InkWell(
-      borderRadius: Radii.smAll,
-      onTap: onTap == null
-          ? null
-          : () {
+        child: Tooltip(
+          message: 'Menu',
+          child: GestureDetector(
+            key: const ValueKey('quick-menu-pill'),
+            onTap: () {
               HapticFeedback.lightImpact();
-              onTap!();
+              onOpenMenu();
             },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 17, color: color),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: AppTypography.mono.copyWith(
-                fontSize: 9.5,
-                color: color,
+            child: Opacity(
+              opacity: 0.52,
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.scrim.withValues(alpha: 0.72),
+                  borderRadius: Radii.mdAll,
+                  border: Border.all(
+                    color: AppColors.border.withValues(alpha: 0.65),
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.menu_rounded,
+                  size: 18,
+                  color: AppColors.text,
+                ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

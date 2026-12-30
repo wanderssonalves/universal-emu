@@ -41,10 +41,10 @@ void main() {
       findsOneWidget,
     );
 
-    // Tapping the mobile quick menu pill inside PlayerHudOverlay still works.
+    // Tapping the minimalist corner menu button opens the compact slide-over side menu directly.
     await tester.tap(find.byKey(const ValueKey('quick-menu-pill')));
     await tester.pump(const Duration(milliseconds: 220));
-    expect(find.byKey(const ValueKey('quick-menu-bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('player-side-menu')), findsOneWidget);
   });
 
   test(

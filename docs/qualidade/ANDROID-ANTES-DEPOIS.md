@@ -1,38 +1,26 @@
-# Comparação Antes e Depois — Universal Emu Android
+# Comparação Antes e Depois — Universal Emu Android (vs Mandarine)
 
 **Data:** 2026-12-30  
-**Condições Comparáveis:** Ambas as medições executadas no mesmo aparelho físico (Motorola Edge 50 Pro, Android 16, ARM64) com **APK Release assinado** (nunca Debug vs. Release). Métricas ainda não medidas em sessão interativa de 5 minutos por motor estão explicitamente marcadas como *Pendente medição em gameplay*.
+**Dispositivo físico:** Motorola Edge 50 Pro (Android 16, ARM64, Snapdragon 7 Gen 3, Adreno 720, 11 GB RAM)  
+**Condições comparáveis:** APK Release assinado vs APK Release assinado (e Mandarine `r1.2.1` Android no mesmo aparelho, mesma ROM de 3DS, modo paisagem).
 
-## 1. Comparação Global do Aplicativo Android (Release vs. Release)
+## 1. Comparativo Principal — Nintendo 3DS (*Pokémon Ultra Moon*)
 
-| Métrica | Antes (Baseline `ee70484` / Release) | Depois (`1.1.0` Otimização Universal / Release) | Diferença / Status |
+| Métrica | Mandarine `r1.2.1` | UE Anterior | UE Otimizado |
 |---|---|---|---|
-| Detecção automática de hardware (CPU/GPU/RAM/Térmica) | Inexistente (configuração estática) | `DeviceHardwareDetector.kt` + `DeviceCapabilities` (5 tiers) + `PerformanceProfiler` | **Implementado** |
-| Perfis de desempenho com efeito real | 4 perfis estáticos (padrão `Equilibrado`) | **7 perfis** (padrão `Automático` p/ novas instalações + `Celular fraco` + `Personalizado`) | **+3 perfis + auto-detecção** |
-| Supervisão adaptativa em tempo real (p95/p99, histerese, rollback) | Inexistente | `AdaptivePerformanceManager` + `ThermalManager` + `MemoryPressureManager` | **Implementado e testado** |
-| Contadores de telemetria FFI (Rust → Dart) | Sem contadores numéricos de underrun/skip | `emu_get_perf_counters` zero-JSON + `emu_set_audio_buffer_ms` + `emu_set_auto_frameskip` | **Implementado (0 warnings)** |
-| `hwAccelN64Psp` padrão (`AppSettings` / `SettingsScreen`) | `false` (caía em software se não alterado) | `true` (aceleração GPU ativa + fallback seguro) | **Corrigido** |
-| Orçamento dinâmico de `imageCache` + `onTrimMemory` | Fixo (padrão Flutter, sem `cacheWidth`) | `20–96 MB` por tier + `cacheWidth` (`180–360 px`) + `EventChannel` `onTrimMemory` | **Implementado** |
-| **Cold Start médio (5 ciclos Release)** | `447–550 ms` (faixa anterior) | **447,2 ms** (`437, 529, 422, 411, 437 ms`) | **Estável / Rápido** |
-| **Warm Start médio (5 ciclos Release)** | `~90 ms` | **83,8 ms** (`74, 90, 75, 81, 99 ms`) | **-6,9%** |
-| **RAM PSS média (10 ciclos)** | — | **176,30 MB** (`min 173,35 / max 177,44 MB`, delta `+1,03 MB`) | **Zero vazamento** |
-| **Native Heap (10 ciclos)** | — | **20,76 MB** no ciclo 10 (início `23,69 MB`) | **Sem crescimento progressivo** |
-| **Temperatura (10 ciclos)** | `38,0 °C` (Thermal Status 0) | **36,0 °C** (Thermal Status 0 em todos os ciclos) | **Estável** |
-| **Testes automatizados (Rust + Flutter)** | 101 Rust + ~168 Flutter | **101 Rust + 176 Flutter** (`0` falhas, `0` warnings clippy/analyze) | **+8 novos testes adaptativos** |
+| **FPS médio** | 37,0 FPS (104% vel.) | 18,8 FPS (3x) / 17,7 FPS (2x) | **32,4 FPS (2x HD)** / **40,9–42,8 FPS (1x)** |
+| **Frametime médio** | ~27 ms | 53,9 – 96,5 ms | **29,5 – 31,3 ms (2x HD)** / **21,9 ms (1x)** |
+| **Frametime p95** | — | 52,9 ms | **33,5 – 36,6 ms (2x HD)** |
+| **Resolução interna** | 4x (`1600×960`) | 3x (`1200×1440`) / 1x blocky | **2x HD (`800×960`)** (ajustável `1x–4x` no menu lateral) |
+| **Backend gráfico** | Vulkan nativo | OpenGL ES 3.2 (chaves Citra incorretas) | OpenGL ES 3.2 (HW shaders + cache + `acc_mul=off` + `Linear`) |
+| **RAM (TOTAL PSS)** | 753 MB | 999 – 1.024 MB | **760 – 784 MB** (-215 a -240 MB) |
+| **Native Heap** | 314 MB | 541 MB | **462 MB** (-79 MB) |
+| **Underruns de áudio** | 0 | 16.730 | **303 – 527** (-97%) |
+| **Temperatura** | 37,0 °C (Status 0) | 37,0 °C (Status 0) | 38,0 °C (Status 0) |
+| **Touchscreen 2ª tela** | Funcional | Quebrado | **Corrigido (`citra_touch_touchscreen=enabled` + `POINTER_COUNT`)** |
+| **HUD / Menu gameplay** | Minimalista + menu lateral | Barras fixas + menu largo | **Minimalista (1 botão discreto) + menu lateral compacto** |
 
-## 2. Tabela Padrão por Motor (Status de Medição)
-
-| Métrica | Antes | Depois | Diferença |
-|---|---|---|---|
-| FPS médio (gameplay 5 min por motor) | Pendente linha de base interativa | Pendente validação interativa (`.qa-local/android/gameplay_queue.json`) | Não fabricado |
-| Velocidade de emulação (%) | Pendente linha de base interativa | Monitorado ao vivo via `emu_get_perf_counters` | Instrumentado |
-| Frametime p95 / p99 | Não medido | Calculado ao vivo em `AdaptivePerformanceManager` + HUD | Instrumentado |
-| RAM média / máxima (app 10 ciclos) | Não medido em 10 ciclos | `176,30 MB` / `177,44 MB` (delta `+1,03 MB`) | Medido em hardware real |
-| Temperatura | `38,0 °C` (Status 0) | `36,0 °C` (Status 0) | `-2,0 °C` (estável) |
-| Latência / Buffer de áudio | Fixo (`80 ms` Android) | Dinâmico (`32–180 ms`) + contador lock-free de underruns | Adaptativo |
-| Tempo de abertura (Cold / Warm) | — | `447,2 ms` / `83,8 ms` | Medido em hardware real |
-| Tempo de encerramento | — | Limpeza determinística (`dispose` + cancelamento de timers) | Validado em 10 ciclos |
-
-## 3. Validações Pendentes em Outros Aparelhos
-- Medições físicas em celulares de entrada reais (2–4 GB RAM, Unisoc / MediaTek Helio / Snapdragon 4xx/6xx) utilizando os scripts reutilizáveis de `tools/android-tests/`.
-- Execução das sessões interativas de 5 minutos por título catalogadas em `.qa-local/android/gameplay_queue.json`.
+## 2. Métricas Globais do Aplicativo (Release ARM64)
+- **Cold Start médio (5 ciclos):** `447,2 ms` | **Warm Start médio:** `83,8 ms`
+- **10 ciclos consecutivos de memória:** PSS médio `176,30 MB` (delta `+1,03 MB`, zero vazamento nativo/EGL)
+- **Validação automatizada:** `101/101` testes Rust (`0` warnings clippy host & ARM64) + `176/176` testes Flutter (`0` erros/avisos `flutter analyze`).

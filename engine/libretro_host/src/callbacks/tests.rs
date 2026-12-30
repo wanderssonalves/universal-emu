@@ -401,9 +401,11 @@ fn continuous_pointer_updates_lock_free_and_resets_on_clear() {
         assert_eq!(input_state_callback(0, 6, 0, 0), 12345);
         assert_eq!(input_state_callback(0, 6, 0, 1), -24576);
         assert_eq!(input_state_callback(0, 6, 0, 2), 1);
+        assert_eq!(input_state_callback(0, 6, 0, 3), 1);
 
         set_pointer(false, 12345, -24576);
         assert_eq!(input_state_callback(0, 6, 0, 2), 0);
+        assert_eq!(input_state_callback(0, 6, 0, 3), 0);
 
         // Pulse touch fallback continua funcionando.
         trigger_shake_or_touch(false, true);

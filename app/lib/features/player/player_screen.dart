@@ -694,7 +694,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ? SafeArea(
                     child: Padding(
                       padding: EdgeInsets.only(
-                        top: 46,
+                        top: 6,
                         bottom: screenSize.height * 0.42,
                       ),
                       child: primaryViewport,
@@ -763,10 +763,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   child: PlayerHudOverlay(
                     brand: brand,
                     isMobile: isMobile,
-                    showDualQuickBar: dualProfile != null &&
-                        !_showMenu &&
-                        !_editingTouchLayout &&
-                        !_editingDualCustomLayout,
+                    showDualQuickBar: false,
                     dualSwapped: _dualSwapped,
                     dualPrimaryOnRight: _dualPrimaryOnRight,
                     dualLidClosed: _dualLidClosed,
@@ -912,6 +909,13 @@ class _PlayerScreenState extends State<PlayerScreen>
                         dualScreenSwapped: _dualSwapped,
                         dualScreenPrimaryRatio: _dualPrimaryRatio,
                         dualScreenPrimaryOnRight: _dualPrimaryOnRight,
+                        dualLidClosed: _dualLidClosed,
+                        dualMicActive: _dualMicActive,
+                        onToggleDualLid: _toggleDualLid,
+                        onDualMicBlowChanged: _setDualMicBlow,
+                        supportsInternalScale: _session.supportsInternalScale,
+                        currentInternalScale: _session.currentInternalScale,
+                        onInternalScaleChanged: _session.setInternalScale,
                         onDualScreenLayoutChanged: (mode) =>
                             _setDualLayoutForOrientation(mode, screenSize),
                         onDualScreenSwap: _swapDualScreens,

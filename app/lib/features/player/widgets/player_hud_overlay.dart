@@ -129,8 +129,8 @@ class PlayerHudOverlay extends StatelessWidget {
           ),
         if (speed > 1.0)
           Positioned(
-            top: 12,
-            right: 12,
+            top: 10,
+            right: 54,
             child: SafeArea(
               child: IgnorePointer(
                 child: Container(

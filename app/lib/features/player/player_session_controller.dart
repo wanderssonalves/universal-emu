@@ -224,9 +224,29 @@ class PlayerSessionController extends ChangeNotifier {
   void setInternalScale(int scale) {
     final clamped = scale.clamp(1, 4);
     _currentInternalScale = clamped;
-    NativeBridge.instance.setCoreResolution(coreId, clamped);
-    showToast('Resolução interna ${clamped}x');
+    unawaited(_persistCoreResolution(clamped));
+    if (_emulationStarted && CorePerformancePolicies.of(coreId).supportsHwAccel) {
+      showToast('Resolução ${clamped}x salva — reinicie o jogo para aplicar');
+    } else {
+      NativeBridge.instance.setCoreResolution(coreId, clamped);
+      showToast('Resolução interna ${clamped}x');
+    }
     _safeNotify();
+  }
+
+  Future<void> _persistCoreResolution(int scale) async {
+    try {
+      final raw = await NativeBridge.instance.loadSettingsJson();
+      final map = (raw != null && raw.isNotEmpty)
+          ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+          : <String, dynamic>{};
+      final res = map['coreResolutions'] is Map
+          ? Map<String, dynamic>.from(map['coreResolutions'] as Map)
+          : <String, dynamic>{};
+      res[coreId] = scale;
+      map['coreResolutions'] = res;
+      await NativeBridge.instance.saveSettingsJson(jsonEncode(map));
+    } catch (_) {}
   }
   String get backendLabel {
     if (_canUseNativeZeroCopyPull) {
@@ -598,8 +618,15 @@ class PlayerSessionController extends ChangeNotifier {
               _safeNotify();
             }
           },
+          // Never hot-resize GLES FBO mid-session on HW-accelerated cores (causes black
+          // screens / viewport corruption on Citra/Dolphin/GLES drivers); persist for next boot.
           onSetInternalScale: (s) {
-            NativeBridge.instance.setCoreResolution(coreId, s);
+            _currentInternalScale = s;
+            if (!policy.supportsHwAccel) {
+              NativeBridge.instance.setCoreResolution(coreId, s);
+            } else {
+              unawaited(_persistCoreResolution(s));
+            }
           },
           onSetFrameskipMode: (m) {
             NativeBridge.instance.setAutoFrameskip(m);

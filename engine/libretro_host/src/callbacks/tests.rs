@@ -514,7 +514,7 @@ fn mobile_and_3d_core_performance_defaults_respect_user_overrides() {
         (c"citra_use_hw_renderer", "enabled"),
         (c"citra_use_hw_shader", "enabled"),
         (c"citra_use_shader_jit", "enabled"),
-        (c"citra_shaders_accurate_mul", "disabled"),
+        (c"citra_shaders_accurate_mul", "enabled"),
         (c"citra_use_acc_geo_shaders", "disabled"),
         (c"citra_use_vsync_new", "disabled"),
         (c"citra_audio_stretching", "enabled"),
@@ -545,7 +545,7 @@ fn mobile_and_3d_core_performance_defaults_respect_user_overrides() {
         }
 
         // User override via Core Options sheet must always take precedence over defaults.
-        assert!(set_core_option("citra_shaders_accurate_mul", "enabled"));
+        assert!(set_core_option("citra_shaders_accurate_mul", "disabled"));
         assert!(set_core_option("pcsx_rearmed_neon_enhancement_enable", "enabled"));
 
         let mut citra_mul = retro_variable {
@@ -556,7 +556,7 @@ fn mobile_and_3d_core_performance_defaults_respect_user_overrides() {
             RETRO_ENVIRONMENT_GET_VARIABLE,
             (&mut citra_mul as *mut retro_variable).cast(),
         ));
-        assert_eq!(CStr::from_ptr(citra_mul.value).to_str().unwrap(), "enabled");
+        assert_eq!(CStr::from_ptr(citra_mul.value).to_str().unwrap(), "disabled");
 
         let mut pcsx_enh = retro_variable {
             key: c"pcsx_rearmed_neon_enhancement_enable".as_ptr(),

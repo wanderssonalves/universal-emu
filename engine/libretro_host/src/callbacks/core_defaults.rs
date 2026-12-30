@@ -235,10 +235,18 @@ pub(crate) fn lookup_hardcoded_core_var_for_platform(
         b"citra_use_hw_renderer" => c"enabled".as_ptr(),
         b"citra_use_hw_shaders" | b"citra_use_hw_shader" => c"enabled".as_ptr(),
         b"citra_use_shader_jit" => c"enabled".as_ptr(),
-        b"citra_use_hw_shader_cache" | b"citra_use_disk_shader_cache" => c"enabled".as_ptr(),
+        // Adreno/Mali GLES glProgramBinary cache in older citra_libretro can produce
+        // blank white/black screens; disable disk binary cache on Android.
+        b"citra_use_hw_shader_cache" | b"citra_use_disk_shader_cache" => {
+            if is_android {
+                c"disabled".as_ptr()
+            } else {
+                c"enabled".as_ptr()
+            }
+        }
         b"citra_use_async_shader_compilation" => c"enabled".as_ptr(),
         b"citra_use_async_presentation" => c"enabled".as_ptr(),
-        b"citra_use_acc_mul" | b"citra_shaders_accurate_mul" => c"disabled".as_ptr(),
+        b"citra_use_acc_mul" | b"citra_shaders_accurate_mul" => c"enabled".as_ptr(),
         b"citra_use_acc_geo_shaders" => c"disabled".as_ptr(),
         b"citra_touch_touchscreen" => c"enabled".as_ptr(),
         b"citra_mouse_touchscreen" => {
@@ -249,7 +257,7 @@ pub(crate) fn lookup_hardcoded_core_var_for_platform(
             }
         }
         b"citra_render_touchscreen" => c"disabled".as_ptr(),
-        b"citra_texture_sampling" => c"Linear".as_ptr(),
+        b"citra_texture_sampling" => c"GameControlled".as_ptr(),
         b"citra_render_3d" => c"off".as_ptr(),
         b"citra_factor_3d" => c"0".as_ptr(),
         b"citra_filter_mode" => c"enabled".as_ptr(),

@@ -116,12 +116,11 @@ class VideoTextureHandler : MethodChannel.MethodCallHandler {
             if (newFrameId <= 0L || frameWidth <= 0 || frameHeight <= 0) {
                 return mapOf("updated" to false)
             }
-            // ANativeWindow_setBuffersGeometry in Rust already configured the exact buffer
-            // geometry before ANativeWindow_lock/unlockAndPost. Calling setDefaultBufferSize
-            // after unlockAndPost invalidates the posted buffer on Android 16/Impeller and
-            // can trigger black frames.
-            handle.width = frameWidth
-            handle.height = frameHeight
+            if (handle.width != frameWidth || handle.height != frameHeight) {
+                handle.entry.surfaceTexture().setDefaultBufferSize(frameWidth, frameHeight)
+                handle.width = frameWidth
+                handle.height = frameHeight
+            }
             return mapOf(
                 "updated" to true,
                 "frameId" to newFrameId,

@@ -453,13 +453,55 @@ class _PlayerQuickMenuState extends State<PlayerQuickMenu> {
                             onTap: widget.onReset,
                           ),
                           const Divider(height: 12, color: AppColors.borderSubtle),
+                          // Toggle direto de 1 toque para o Painel de Desempenho (opcional)
+                          if (widget.onTogglePerformanceHud != null)
+                            InkWell(
+                              onTap: widget.onTogglePerformanceHud,
+                              borderRadius: Radii.smAll,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.speed_rounded,
+                                      size: 17,
+                                      color: AppColors.textMuted,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        'Painel de Desempenho',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.body.copyWith(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.text,
+                                        ),
+                                      ),
+                                    ),
+                                    Transform.scale(
+                                      scale: 0.78,
+                                      child: Switch.adaptive(
+                                        value: widget.showPerformanceHud,
+                                        onChanged: (_) =>
+                                            widget.onTogglePerformanceHud!(),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           // Desempenho inline submenu
                           _menuRow(
                             icon: Icons.bolt_rounded,
                             label: 'Desempenho',
                             trailing: widget.supportsInternalScale
                                 ? '${widget.currentInternalScale}x'
-                                : (widget.showPerformanceHud ? 'HUD' : null),
+                                : null,
                             expanded: _openSection == _SideSection.performance,
                             onTap: () => _toggle(_SideSection.performance),
                           ),
